@@ -20,7 +20,9 @@ import AnnouncementBar from "@/storefront/AnnouncementBar";
 import FloatingWhatsApp from "@/storefront/FloatingWhatsApp";
 import StorePopup from "@/storefront/StorePopup";
 import SharePreviewBar from "@/storefront/SharePreviewBar";
+import MockDataBar from "@/storefront/MockDataBar";
 import { useStoreTheme } from "@/storefront/ThemeProvider";
+import { useStoreTemplate } from "@/storefront/templates";
 import dynamic from "next/dynamic";
 import WelcomeRewardModal from "@/components/user/WelcomeRewardModal";
 
@@ -121,6 +123,10 @@ export default function UserLayoutClient({ children, initialStore = null }) {
   // Store editor: header sticky off → neeche wale sticky bars ka offset user.css adjust karta hai
   const { theme: storeTheme, isPreview } = useStoreTheme();
   const headerSticky = storeTheme?.settings?.header?.sticky !== false;
+  // Store template (storefront/templates) — jo slot na de wahan built-in Header / Footer
+  const template = useStoreTemplate();
+  const StoreHeader = template.slots.Header || Header;
+  const StoreFooter = template.slots.Footer || Footer;
 
   // Session expired / guest 401: switch UI to logged-out state silently.
   // NOTE: setQueryData (not invalidate) to avoid a refetch loop —
@@ -181,23 +187,25 @@ export default function UserLayoutClient({ children, initialStore = null }) {
         <QuickBuyProvider>
         <div
           id="user-theme"
+          data-template={template.id}
           data-header-sticky={headerSticky ? "true" : "false"}
           dir={dir}
           lang={locale}
           className="user-theme min-h-screen w-full min-w-0 flex flex-col overflow-x-clip bg-user-page text-user-fg"
         >
+          <MockDataBar />
           <SharePreviewBar />
           {/* data-sf-anchor → store editor Edit mode element styles (storefront/elementStyles.js) */}
           <div data-sf-anchor="announcement" className="contents">
             <AnnouncementBar />
           </div>
           <div data-sf-anchor="header" className="contents">
-            <Header />
+            <StoreHeader />
           </div>
           <main data-sf-anchor="main" className="w-full min-w-0">{children}</main>
           {!hideFooter && (
             <div data-sf-anchor="footer" className="contents">
-              <Footer />
+              <StoreFooter />
             </div>
           )}
           {isPreview ? <VisualEditor /> : null}

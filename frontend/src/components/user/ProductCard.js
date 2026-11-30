@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { smartImageLoader } from "@/utils/smartImageLoader";
 import { formatPrice } from "@/utils/homeCatalog";
+import { useStoreTemplate } from "@/storefront/templates";
 import {
   Heart,
   ShoppingCart,
@@ -584,6 +585,16 @@ function ProductCardInner({
   );
 }
 
-const ProductCard = memo(ProductCardInner);
+const BuiltInProductCard = memo(ProductCardInner);
 
-export default ProductCard;
+// Store template (storefront/templates) apna card de to wahi, warna built-in.
+// Template cards built-in ko reuse karna chahein → named export BuiltInProductCard.
+function ProductCard(props) {
+  // Template registry module-level hai (stable components) — render me naya component nahi banta
+  const template = useStoreTemplate();
+  const Card = template.slots.ProductCard || BuiltInProductCard;
+  return <Card {...props} />;
+}
+
+export { BuiltInProductCard };
+export default memo(ProductCard);

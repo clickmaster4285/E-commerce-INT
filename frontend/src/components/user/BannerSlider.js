@@ -12,6 +12,8 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { dirForLocale } from "@/i18n/config";
 
+import { isMockMode } from "@/storefront/mock/mode";
+
 const API_ORIGIN = process.env.NEXT_PUBLIC_SERVERURL?.replace(/\/api\/?$/, "");
 const getImageUrl = (img) => {
   if (!img) return null;
@@ -157,15 +159,17 @@ export default function BannerSlider({
   const { locale, dir, t } = useTranslation();
   const usingCustom = Array.isArray(customSlides);
   const heightCls = HEIGHTS[height] || HEIGHTS.default;
+  // Store editor mock data mode: server ke asli banners (client navigation ka RSC payload) kabhi nahi
+  const ssrBanners = isMockMode() ? null : initialBanners;
   const { data: fetchedBanners = [], isLoading: bannersLoading } = useQuery({
     // Locale is part of the cache identity so switching languages never
     // keeps rendering the previous locale's banner snapshot.
     queryKey: ["activeBanners", locale],
     queryFn: () => bannerApi.getActive({ limit: 12, locale }),
     // ✅ SSR initialData (R1): key/fn/polling same; server fail → client fetch
-    initialData: initialBanners ?? undefined,
+    initialData: ssrBanners ?? undefined,
     staleTime: 60 * 1000,
-    refetchOnMount: initialBanners ? false : true,
+    refetchOnMount: ssrBanners ? false : true,
     refetchOnWindowFocus: false,
     enabled: !usingCustom,
   });

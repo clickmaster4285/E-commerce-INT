@@ -561,3 +561,42 @@ test("element styles: width / height (resize handles) clamped", () => {
   assert.equal(r.ok, true, JSON.stringify(r.errors));
   assert.deepEqual(r.data.elements, { "home~s:x~div.1": { width: 321, height: 2400 } });
 });
+
+// ───────────────────────── Store templates ─────────────────────────
+test("default theme uses the default store template", () => {
+  assert.equal(buildDefaultTheme().templateId, "default");
+});
+
+test("legacy theme without templateId is upgraded to default", () => {
+  const legacy = buildDefaultTheme();
+  delete legacy.templateId;
+  const r = validate(legacy);
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.equal(r.data.templateId, "default");
+});
+
+test("unknown templateId is rejected", () => {
+  const theme = buildDefaultTheme();
+  theme.templateId = "does-not-exist";
+  const r = validate(theme);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.startsWith("templateId:")));
+});
+
+test("template sectionTypes allowlist rejects other sections", () => {
+  const { TEMPLATES } = require("../config/storeTemplates");
+  TEMPLATES.__test_minimal = { id: "__test_minimal", name: "Test", description: "", sectionTypes: ["rich_text"] };
+  try {
+    const theme = buildDefaultTheme();
+    theme.templateId = "__test_minimal";
+    const r = validate(theme);
+    assert.equal(r.ok, false);
+    assert.ok(r.errors.some((e) => e.includes('not available in the "__test_minimal" template')));
+
+    const ok = validate({ templateId: "__test_minimal", order: ["t1"], sections: { t1: { type: "rich_text" } } });
+    assert.equal(ok.ok, true, JSON.stringify(ok.errors));
+    assert.equal(ok.data.templateId, "__test_minimal");
+  } finally {
+    delete TEMPLATES.__test_minimal;
+  }
+});

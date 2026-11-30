@@ -15,6 +15,8 @@
 //   menus khali → HomeNav / Footer ke purane hardcoded links
 // ==========================================================
 
+const { DEFAULT_TEMPLATE_ID, publicTemplates } = require("./storeTemplates");
+
 const LIMITS = {
   maxSections: 25,
   maxBlocks: 12,
@@ -639,6 +641,8 @@ function buildDefaultTheme() {
     };
   }
   return {
+    // Storefront design (config/storeTemplates.js) — customization isi ke upar
+    templateId: DEFAULT_TEMPLATE_ID,
     settings: Object.fromEntries(Object.entries(GLOBAL_SETTINGS).map(([group, fields]) => [group, defaultsOf(fields)])),
     sections,
     order: [...DEFAULT_ORDER],
@@ -675,6 +679,7 @@ function publicSchema() {
     globalSettings: GLOBAL_SETTINGS,
     sectionStyle: SECTION_STYLE,
     presets: PRESETS,
+    storeTemplates: publicTemplates(),
     sectionTypes: SECTION_TYPES,
     product: { blockTypes: PRODUCT_BLOCK_TYPES, settings: PRODUCT_TEMPLATE_SETTINGS, zones: PRODUCT_ZONES },
     collection: { settings: COLLECTION_TEMPLATE_SETTINGS },

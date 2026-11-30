@@ -162,7 +162,7 @@ export default function DealsSection({ embedded = false, heading = "" }) {
         @keyframes dealBarGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
         @media (prefers-reduced-motion: reduce) { .deal-anim { animation: none !important; } }
       `}</style>
-      <DealEngine deals={prioritizedDeals} />
+      <DealEngine deals={prioritizedDeals} heading={heading} />
     </section>
   );
 }
@@ -170,7 +170,7 @@ export default function DealsSection({ embedded = false, heading = "" }) {
 /* =====================================================
    DEAL ENGINE
 ===================================================== */
-function DealEngine({ deals }) {
+function DealEngine({ deals, heading = "" }) {
   const { locale, t } = useTranslation();
   const { fieldOf } = useLocalized();
   const [current, setCurrent] = useState(0);

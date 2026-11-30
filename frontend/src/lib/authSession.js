@@ -8,11 +8,15 @@
 // Logout / session khatam → backend marker hata deta hai.
 // ==========================================================
 
+import { isMockMode } from "@/storefront/mock/mode";
+
 const MARKERS = { user: "u_sess", admin: "a_sess", superadmin: "sa_sess" };
 
 export function hasAuthSession(aud) {
   // Server render par document nahi — wahan block nahi karte
   if (typeof document === "undefined") return true;
+  // Store editor mock data preview: test customer "logged in" (storefront/mock/server.js)
+  if (aud === "user" && isMockMode()) return true;
   const name = MARKERS[aud];
   if (!name) return false;
   return document.cookie.split(";").some((part) => part.trim().startsWith(`${name}=`));

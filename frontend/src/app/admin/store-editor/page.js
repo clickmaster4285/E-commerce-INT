@@ -27,11 +27,13 @@ import {
   CloudOff,
   ExternalLink,
   FileText,
+  FlaskConical,
   History,
   House,
   Keyboard,
   LayoutGrid,
   LayoutList,
+  LayoutTemplate,
   Link2,
   Loader2,
   Lock,
@@ -58,11 +60,15 @@ import AddSectionDialog from "./components/AddSectionDialog";
 import { ScheduleDialog, ShareDialog, ScheduleBanner } from "./components/PublishTools";
 import { ProductTemplatePanel, ProductBlockSettings } from "./components/productPanel";
 import { CollectionTemplatePanel } from "./components/collectionPanel";
+import { TemplatesPanel } from "./components/TemplatesPanel";
 import { adminProductApi } from "@/apis/admin/productApi";
+import { readMockModeFlag, setMockModeFlag } from "@/storefront/mock/mode";
+import { MOCK_PRODUCTS } from "@/storefront/mock/catalog";
 
 const AUTOSAVE_MS = 1500;
 
 const RAIL = [
+  { id: "templates", label: "Templates", icon: LayoutTemplate },
   { id: "sections", label: "Sections", icon: LayoutList },
   { id: "theme", label: "Theme settings", icon: Palette },
   { id: "menus", label: "Menus", icon: MenuIcon },
@@ -103,6 +109,13 @@ const subscribeOnline = (cb) => {
   };
 };
 const getOnline = () => navigator.onLine;
+
+// Mock data toggle (sessionStorage flag) — isi tab me change event
+const MOCK_FLAG_EVENT = "sf-mock-mode-change";
+const subscribeMockFlag = (cb) => {
+  window.addEventListener(MOCK_FLAG_EVENT, cb);
+  return () => window.removeEventListener(MOCK_FLAG_EVENT, cb);
+};
 
 function FullScreenMessage({ icon: Icon, title, children }) {
   return (
@@ -232,13 +245,21 @@ export default function StoreEditorPage() {
     enabled: editPage === "product",
     staleTime: 5 * 60 * 1000,
   });
-  const sampleProductId = sampleProductQuery.data?.products?.[0]?._id || null;
+  // "Load mock data" (storefront/mock) — preview iframe sample catalog se; kuch save nahi hota
+  const mockOn = useSyncExternalStore(subscribeMockFlag, readMockModeFlag, () => false);
+  const toggleMock = () => {
+    setMockModeFlag(!mockOn);
+    window.dispatchEvent(new Event(MOCK_FLAG_EVENT));
+    setPreviewKey((k) => k + 1);
+  };
+  const sampleProductId = mockOn ? MOCK_PRODUCTS[0]._id : sampleProductQuery.data?.products?.[0]?._id || null;
+  const mockQs = mockOn ? "&mock=1" : "";
   const previewSrc =
     editPage === "product" && sampleProductId
-      ? `/product/${sampleProductId}?preview=1`
+      ? `/product/${sampleProductId}?preview=1${mockQs}`
       : editPage === "collection"
-        ? "/filtering-product?preview=1"
-        : "/?preview=1";
+        ? `/filtering-product?preview=1${mockQs}`
+        : `/?preview=1${mockQs}`;
 
   // ── Server data → editor state (pehli baar / reload / restore) ──
   const loadedAt = useRef(null);
@@ -536,6 +557,8 @@ export default function StoreEditorPage() {
     panel = <ProductBlockSettings schema={schema} zone={selected.zone} id={selected.id} onBack={() => store.select(null)} />;
   } else if (selected?.kind === "section" && draft.sections[selected.id]) {
     panel = <SectionSettings key={selected.id} schema={schema} id={selected.id} onBack={() => store.select(null)} />;
+  } else if (tab === "templates") {
+    panel = <TemplatesPanel schema={schema} />;
   } else if (tab === "theme") {
     panel = <ThemeSettings schema={schema} focusGroup={focusGroup} onFocusHandled={clearFocusGroup} />;
   } else if (tab === "menus") {
@@ -554,7 +577,7 @@ export default function StoreEditorPage() {
   } else {
     panel = <SectionList schema={schema} onAddSection={() => setAddSection({ insertAt: null })} onOpenGlobal={openGlobalGroup} />;
   }
-  const panelTitle = selected ? null : tab === "theme" ? "Theme settings" : tab === "menus" ? "Menus" : EDIT_PAGES.find((p) => p.id === editPage)?.label;
+  const panelTitle = selected ? null : tab === "templates" ? "Templates" : tab === "theme" ? "Theme settings" : tab === "menus" ? "Menus" : EDIT_PAGES.find((p) => p.id === editPage)?.label;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-page text-fg">
@@ -611,6 +634,18 @@ export default function StoreEditorPage() {
           </button>
           <button type="button" onClick={() => setDialog("share")} className={topBtn} title="Share preview link" aria-label="Share preview link">
             <Link2 size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={toggleMock}
+            aria-pressed={mockOn}
+            title={mockOn ? "Preview is showing sample data. Click to show your real store data." : "Fill the preview with sample products, categories and brands (testing only, nothing is saved)"}
+            className={`hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition md:inline-flex ${
+              mockOn ? "bg-warning-soft text-warning hover:bg-warning-soft/70" : "text-fg-secondary hover:bg-subtle"
+            }`}
+          >
+            <FlaskConical size={15} />
+            {mockOn ? "Mock data on" : "Load mock data"}
           </button>
           <a href="/" target="_blank" rel="noopener noreferrer" className={`${topBtn} hidden sm:inline-flex`} title="Open live store" aria-label="Open live store">
             <ExternalLink size={16} />

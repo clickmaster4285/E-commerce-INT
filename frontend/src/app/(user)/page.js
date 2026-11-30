@@ -40,8 +40,10 @@ async function getInitialBanners() {
   }
 }
 
-export default async function Home() {
-  const initialBanners = await getInitialBanners();
+export default async function Home({ searchParams }) {
+  // Store editor "Load mock data" iframe (?mock=1) — asli banners SSR mat karo, client mock se laata hai
+  const mock = (await searchParams)?.mock === "1";
+  const initialBanners = mock ? null : await getInitialBanners();
   return (
     <>
       <HeroPreload banners={initialBanners} />

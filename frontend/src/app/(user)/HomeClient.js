@@ -43,6 +43,7 @@ import EditableSection from "@/storefront/EditableSection";
 import { hasCustomAccent, revealEnabled } from "@/storefront/themeCss";
 import { DEFAULT_SECTION_ORDER } from "@/storefront/themeDefaults";
 import { GENERIC_SECTIONS } from "@/storefront/sections/registry";
+import { useStoreTemplate } from "@/storefront/templates";
 import { SectionStyle, heroSlidesFromBlocks } from "@/storefront/sections/SectionStyle";
 
 /* Below-fold sections — code-split (initial JS chhota → LCP/INP fast).
@@ -187,6 +188,7 @@ function HomeContent({ initialBanners = null }) {
   const { dir } = useTranslation();
   const homeStyle = useHomeStyle();
   const { theme, isPreview, selectedSectionId } = useStoreTheme();
+  const template = useStoreTemplate();
   const {
     categories,
     brands,
@@ -385,7 +387,15 @@ function HomeContent({ initialBanners = null }) {
 
   const reveal = revealEnabled(theme);
   const renderSection = (id, section, index) => {
-    const builtin = renderBuiltin(section.type, section.settings, section.blocks);
+    // Store template apna section component de (storefront/templates) → wahi, catalog data props me
+    const TemplateSection = template.sections?.[section.type];
+    const builtin = TemplateSection ? (
+      <TemplateSection
+        settings={section.settings || {}}
+        blocks={section.blocks || []}
+        data={{ categoryTiles, brands, brandCounts, initialBanners, totalProducts, hasOffers, isLoading }}
+      />
+    ) : renderBuiltin(section.type, section.settings, section.blocks);
     let node = builtin;
     if (builtin === undefined) {
       const generic = GENERIC_SECTIONS[section.type];

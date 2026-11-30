@@ -4,6 +4,7 @@ import { notifySellerPendingLocked } from "@/apis/sellerPendingToast";
 import { alignBackendUrl } from "@/lib/tenantHost";
 import { hasAuthSession } from "@/lib/authSession";
 import { toUserMessage } from "@/lib/toUserMessage";
+import { isMockMode, installMockStorage } from "@/storefront/mock/mode";
 
 // ==========================================================
 // API BASE URL — single source of truth (frontend/.env driven)
@@ -138,6 +139,13 @@ function createAuthHttp({ refreshUrl, publicAuthPaths, mode, guestBlockedPaths =
 
   http.interceptors.request.use(
     (config) => {
+      // Store editor "Load mock data" (storefront/mock/mode.js) — sirf editor preview iframe me.
+      // Request network par jati hi nahi: in-memory mock server jawab deta hai (order asal me nahi banta).
+      if (mode === "user" && isMockMode()) {
+        installMockStorage();
+        config.adapter = (cfg) => import("@/storefront/mock/server").then((m) => m.handleMockRequest(cfg));
+        return config;
+      }
       config.baseURL = getBaseURL();
       // Backend ko batao kaun sa session (a_at admin / u_at customer) use kare —
       // ek hi browser me customer + admin dono logged-in reh sakte hain

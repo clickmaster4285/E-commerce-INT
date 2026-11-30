@@ -1,4 +1,7 @@
 {
+  "storefront.mockData.banner": "هذه بيانات تجريبية للاختبار فقط",
+  "storefront.mockData.hint": "لا شيء هنا حقيقي — لا يتم إنشاء طلبات.",
+  "storefront.mockData.orderPlaced": "تم تقديم طلب تجريبي (بيانات تجريبية — لم يتم إنشاء طلب حقيقي)",
   "storefront.sharePreview.active": "معاينة تغييرات غير منشورة",
   "storefront.sharePreview.expires": "ينتهي الرابط {date}",
   "storefront.sharePreview.exit": "إنهاء المعاينة",

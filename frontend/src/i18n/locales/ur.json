@@ -1,4 +1,7 @@
 {
+  "storefront.mockData.banner": "یہ صرف ٹیسٹنگ کے لیے فرضی ڈیٹا ہے",
+  "storefront.mockData.hint": "یہاں کچھ بھی اصلی نہیں — آرڈر نہیں بنتے۔",
+  "storefront.mockData.orderPlaced": "ٹیسٹ آرڈر دیا گیا (فرضی ڈیٹا — کوئی اصلی آرڈر نہیں بنا)",
   "storefront.sharePreview.active": "غیر شائع شدہ تبدیلیوں کا پیش منظر",
   "storefront.sharePreview.expires": "لنک کی میعاد {date}",
   "storefront.sharePreview.exit": "پیش منظر بند کریں",

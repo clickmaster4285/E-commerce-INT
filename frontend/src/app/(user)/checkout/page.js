@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { isMockMode } from "@/storefront/mock/mode";
 import { toUserMessage } from "@/lib/toUserMessage";
 import { userHttp } from "@/apis/axiosInstance";
 import { addressApi } from "@/apis/user/addressApi";
@@ -1035,6 +1036,8 @@ function CheckoutContent() {
           },
         }));
       }
+      // Store editor mock data preview — saaf batao ke order asal me nahi bana
+      if (isMockMode()) toast.info(t("storefront.mockData.orderPlaced"));
       router.push("/orders");
     } catch (e) {
       // 409 PRICE_CHANGED: server ne price khud nikali aur cart wali se alag thi

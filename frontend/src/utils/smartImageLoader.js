@@ -21,6 +21,8 @@ export function smartImageLoader({ src, width, quality }) {
   // Relative /uploads paths ko backend origin se absolute karo — warna
   // optimizer "not a valid image" 400 deta hai (plain <img> jaisa fallback
   // nahi, is liye yahan handle karna zaroori hai).
+  // Store editor mock data images (public/mock, storefront/mock) — Next static file, optimizer nahi
+  if (typeof src === "string" && /^(https?:\/\/[^/]+)?\/mock\//.test(src)) return `${src}?w=${width}`; // w: next/image loader warning se bacho
   let absolute = src;
   if (typeof src === "string" && src.startsWith("/")) {
     const base = (process.env.NEXT_PUBLIC_SERVERURL || "").replace(/\/api\/?$/, "");

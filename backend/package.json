@@ -22,6 +22,7 @@
     "backfill:category-ancestors": "node scripts/backfillCategoryAncestors.js",
     "migrate:run": "node scripts/migrations/run.js",
     "backfillSubdomains": "node scripts/backfillSubdomains.js --apply",
+    "backfill:theme-template": "node scripts/backfillThemeTemplate.js",
     "backfill:translations": "node scripts/backfillTranslations.js",
     "translation:check": "node scripts/backfillTranslations.js --check",
     "argos:serve": "uv run --python 3.13 --with ctranslate2 --with sentencepiece python scripts/argosTranslateServer.py"

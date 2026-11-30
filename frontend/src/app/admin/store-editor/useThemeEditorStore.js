@@ -194,6 +194,21 @@ export const useThemeEditorStore = create((set, get) => ({
       }
     }),
 
+  // Store template badlo (schema.storeTemplates ka entry). Colors / fonts / menus / content same
+  // rehte hain; template kuch section types allow na kare (sectionTypes) to wo sections hat jate hain
+  // (warna backend validator draft reject karta). Undo se wapas.
+  setTemplate: (template) =>
+    get().update((d) => {
+      d.templateId = template.id;
+      const allowed = Array.isArray(template.sectionTypes) ? template.sectionTypes : null;
+      if (!allowed) return;
+      d.order = (d.order || []).filter((id) => {
+        if (allowed.includes(d.sections?.[id]?.type)) return true;
+        delete d.sections[id];
+        return false;
+      });
+    }),
+
   setGlobalSetting: (group, key, value) =>
     get().update((d) => {
       d.settings[group] = { ...(d.settings[group] || {}), [key]: value };

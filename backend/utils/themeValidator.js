@@ -31,6 +31,7 @@ const {
   COLLECTION_TEMPLATE_SETTINGS,
 } = require("../config/themeSchema");
 const { validateElements } = require("./elementStyles");
+const { DEFAULT_TEMPLATE_ID, isKnownTemplate, getTemplate } = require("../config/storeTemplates");
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const SECTION_ID = /^[a-z0-9_-]{1,40}$/;
@@ -330,6 +331,11 @@ function validateThemeData(data, { storeId } = {}) {
     return { ok: false, errors: [`theme data too large (${bytes} > ${LIMITS.maxPayloadBytes} bytes)`] };
   }
 
+  // Store template (config/storeTemplates.js) — missing (purane themes) → default
+  const templateId = data.templateId === undefined || data.templateId === null ? DEFAULT_TEMPLATE_ID : data.templateId;
+  if (!isKnownTemplate(templateId)) ctx.errors.push(`templateId: unknown template "${String(templateId).slice(0, 40)}"`);
+  const template = getTemplate(templateId);
+
   // Global settings
   const settingsIn = isPlainObject(data.settings) ? data.settings : {};
   const settings = {};
@@ -366,6 +372,10 @@ function validateThemeData(data, { storeId } = {}) {
     const def = SECTION_TYPES[sec.type];
     if (!def) {
       ctx.errors.push(`sections.${id}.type: unknown section type "${String(sec.type).slice(0, 40)}"`);
+      continue;
+    }
+    if (template.sectionTypes && !template.sectionTypes.includes(sec.type)) {
+      ctx.errors.push(`sections.${id}: "${sec.type}" is not available in the "${template.id}" template`);
       continue;
     }
     perType[sec.type] = (perType[sec.type] || 0) + 1;
@@ -416,7 +426,7 @@ function validateThemeData(data, { storeId } = {}) {
   ctx.errors.push(...elementsResult.errors);
 
   if (ctx.errors.length) return { ok: false, errors: ctx.errors.slice(0, 50) };
-  return { ok: true, data: { settings, sections, order, menus, templates, elements: elementsResult.value } };
+  return { ok: true, data: { templateId: template.id, settings, sections, order, menus, templates, elements: elementsResult.value } };
 }
 
 module.exports = {

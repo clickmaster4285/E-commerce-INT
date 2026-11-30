@@ -21,6 +21,7 @@ export function buildDefaultTheme() {
     sections[type] = { type, disabled: false, settings: {}, blocks: [] };
   }
   return {
+    templateId: "default",
     settings: { colors: {}, typography: {}, layout: { radius: "default" }, branding: {}, announcement: {} },
     sections,
     order: [...DEFAULT_SECTION_ORDER],

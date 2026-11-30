@@ -1,4 +1,7 @@
 {
+  "storefront.mockData.banner": "This is only mock data for testing",
+  "storefront.mockData.hint": "Nothing here is real — orders are not created.",
+  "storefront.mockData.orderPlaced": "Test order placed (mock data — no real order was created)",
   "storefront.sharePreview.active": "Previewing unpublished changes",
   "storefront.sharePreview.expires": "Link expires {date}",
   "storefront.sharePreview.exit": "Exit preview",
