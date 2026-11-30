@@ -636,3 +636,30 @@ test("legacy theme without texts gets an empty object", () => {
   assert.equal(r.ok, true);
   assert.deepEqual(r.data.texts, {});
 });
+
+// ───────────────────────── Featured products: custom tabs ─────────────────────────
+test("featured products keeps standard tabs by default", () => {
+  const theme = buildDefaultTheme();
+  assert.equal(theme.sections.featured_products.settings.tabs, "default");
+  assert.deepEqual(theme.sections.featured_products.blocks, []);
+});
+
+test("featured products custom tabs validate source, filters and sort", () => {
+  const theme = buildDefaultTheme();
+  const s = theme.sections.featured_products;
+  s.settings.tabs = "custom";
+  s.blocks = [
+    { id: "t1", settings: { label: "Phones", icon: "star", source: "category", categoryId: "6b051705d76892a212e29fa5", sort: "price-asc" } },
+    { id: "t2", settings: { label: "Pro picks", source: "keyword", keyword: "pro" } },
+  ];
+  const r = validate(theme);
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  const [a, b] = r.data.sections.featured_products.blocks;
+  assert.equal(a.settings.source, "category");
+  assert.equal(a.settings.sort, "price-asc");
+  assert.equal(b.settings.keyword, "pro");
+  assert.equal(b.settings.icon, "grid"); // default
+
+  s.blocks = [{ id: "t3", settings: { label: "Bad", source: "everything" } }];
+  assert.equal(validate(theme).ok, false);
+});

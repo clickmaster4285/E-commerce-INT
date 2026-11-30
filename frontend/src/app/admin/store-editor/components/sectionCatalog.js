@@ -44,7 +44,7 @@ export const SECTION_CATALOG = {
   countdown: { icon: Timer, category: "hero", description: "Sale timer that counts down to a date." },
   category_tiles: { icon: LayoutGrid, category: "products", description: "Your categories as image tiles." },
   deals: { icon: Flame, category: "products", description: "Today's active deals with timers." },
-  featured_products: { icon: Star, category: "products", description: "Products you mark as featured." },
+  featured_products: { icon: Star, category: "products", description: "Product grid with tabs. Choose your own tabs and what each one shows." },
   popular_categories: { icon: Grid3x3, category: "products", description: "Best-selling categories with products." },
   product_carousel: { icon: GalleryHorizontal, category: "products", description: "Sliding row of new, sale, category or brand products." },
   brand_strip: { icon: Tags, category: "products", description: "Scrolling strip of brand logos." },
@@ -74,7 +74,7 @@ export function sectionLabel(schema, section) {
 
 /** Block ka title: pehla bhara text field (heading / question / author / caption) */
 export function blockTitle(def, block, index) {
-  for (const key of ["heading", "question", "name", "author", "caption", "eyebrow", "quote"]) {
+  for (const key of ["heading", "label", "question", "name", "author", "caption", "eyebrow", "quote"]) {
     const v = block?.settings?.[key];
     if (typeof v === "string" && v.trim()) return v.trim().slice(0, 40);
   }

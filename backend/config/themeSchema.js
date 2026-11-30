@@ -117,10 +117,77 @@ const SECTION_TYPES = {
     limit: 1,
     settings: [heading()],
   },
+  // Tabs "default" = aaj wale 4 tabs (All / Featured / New / Best offers) — purane stores same.
+  // "custom" = seller ke apne tabs (blocks): har tab ka naam + kaun se products (frontend FeaturedProducts)
   featured_products: {
     label: "Featured products",
     limit: 1,
-    settings: [heading()],
+    settings: [
+      heading(),
+      {
+        key: "tabs",
+        type: "select",
+        label: "Tabs",
+        options: ["default", "custom"],
+        optionLabels: { default: "Standard tabs", custom: "My own tabs" },
+        default: "default",
+      },
+    ],
+    blocks: {
+      label: "Tab",
+      showIf: { key: "tabs", equals: "custom" },
+      // "My own tabs" chunne par khali list nahi — standard tabs se shuru (editor seed karta hai)
+      defaults: [
+        { label: "All products", icon: "grid", source: "all" },
+        { label: "Featured", icon: "sparkles", source: "featured" },
+        { label: "New arrivals", icon: "trending", source: "new" },
+        { label: "Best offers", icon: "flame", source: "offers" },
+      ],
+      settings: [
+        { key: "label", type: "text", label: "Tab name", default: "New tab", translatable: true },
+        { key: "subtitle", type: "text", label: "Subtitle (shown when this tab is open)", default: "", translatable: true },
+        {
+          key: "icon",
+          type: "select",
+          label: "Icon",
+          options: ["grid", "sparkles", "trending", "flame", "tag", "star", "heart", "none"],
+          default: "grid",
+        },
+        {
+          key: "source",
+          type: "select",
+          label: "Products to show",
+          options: ["all", "featured", "new", "offers", "category", "brand", "keyword"],
+          optionLabels: {
+            all: "All products",
+            featured: "Featured products (marked in admin)",
+            new: "New arrivals",
+            offers: "Discounted products",
+            category: "From a category",
+            brand: "From a brand",
+            keyword: "Matching a search word",
+          },
+          default: "all",
+        },
+        { key: "categoryId", type: "category", label: "Category", default: "", showIf: { key: "source", equals: "category" } },
+        { key: "brandId", type: "brand", label: "Brand", default: "", showIf: { key: "source", equals: "brand" } },
+        { key: "keyword", type: "text", label: "Search word", default: "", showIf: { key: "source", equals: "keyword" } },
+        {
+          key: "sort",
+          type: "select",
+          label: "Order",
+          options: ["default", "newest", "price-asc", "price-desc", "discount-desc"],
+          optionLabels: {
+            default: "Best for this tab",
+            newest: "Newest first",
+            "price-asc": "Price: low to high",
+            "price-desc": "Price: high to low",
+            "discount-desc": "Biggest discount first",
+          },
+          default: "default",
+        },
+      ],
+    },
   },
   popular_categories: {
     label: "Popular categories",

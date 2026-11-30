@@ -322,6 +322,7 @@ const hasStyle = (style) => Boolean(style && Object.values(style).some((v) => v 
 export function SectionSettings({ schema, id, onBack }) {
   const draft = useThemeEditorStore((s) => s.draft);
   const setSectionSetting = useThemeEditorStore((s) => s.setSectionSetting);
+  const updateDraft = useThemeEditorStore((s) => s.update);
   const setSectionStyle = useThemeEditorStore((s) => s.setSectionStyle);
   const duplicateSection = useThemeEditorStore((s) => s.duplicateSection);
   const removeSection = useThemeEditorStore((s) => s.removeSection);
@@ -333,6 +334,22 @@ export function SectionSettings({ schema, id, onBack }) {
   const counts = draft.order.filter((x) => draft.sections[x]?.type === section.type).length;
   const Icon = catalogOf(section.type).icon;
   const contentFields = def ? def.settings.filter((field) => isVisible(field, section.settings, def.settings)) : [];
+  // Setting badalne se blocks dikhne lagein (jaise Featured products → "My own tabs") aur list khali ho →
+  // schema ke `blocks.defaults` se shuru karo (khali list nahi). Ek hi undo step.
+  const changeSetting = (key, value) => {
+    const next = { ...section.settings, [key]: value };
+    const seed = def?.blocks?.defaults?.length && !(section.blocks || []).length && isVisible(def.blocks, next, def.settings);
+    if (!seed) {
+      setSectionSetting(id, key, value);
+      return;
+    }
+    updateDraft((d) => {
+      const s = d.sections[id];
+      if (!s) return;
+      s.settings = { ...(s.settings || {}), [key]: value };
+      s.blocks = def.blocks.defaults.map((values) => ({ id: randomId("b"), settings: { ...defaultsOf(def.blocks.settings), ...values } }));
+    });
+  };
   const showBlocks = def?.blocks && isVisible(def.blocks, section.settings, def.settings);
 
   return (
@@ -379,7 +396,7 @@ export function SectionSettings({ schema, id, onBack }) {
                 key={field.key}
                 field={field}
                 value={section.settings?.[field.key]}
-                onChange={(v) => setSectionSetting(id, field.key, v)}
+                onChange={(v) => changeSetting(field.key, v)}
                 linkTypes={schema.linkTypes}
               />
             ))}

@@ -338,7 +338,8 @@ export function SettingField({ field, value, onChange, linkTypes }) {
         <FieldShell label={label} onReset={onReset} hint={field.hint}>
           <Combobox
             aria-label={label}
-            options={field.options.map((o) => ({ value: o, label: optionLabel(o) }))}
+            // Schema field apne labels de sakta hai (optionLabels) — warna generic humanize
+            options={field.options.map((o) => ({ value: o, label: field.optionLabels?.[o] || optionLabel(o) }))}
             value={value ?? field.default ?? null}
             onChange={onChange}
           />

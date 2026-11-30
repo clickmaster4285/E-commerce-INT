@@ -11,9 +11,9 @@
    Har tab me 24 products ke server-side pages aur Load More button.
    ========================================================== */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, Flame, LayoutGrid, LoaderCircle, PackageSearch, Sparkles, TrendingUp } from "lucide-react";
+import { ChevronDown, Flame, Heart, LayoutGrid, LoaderCircle, PackageSearch, Sparkles, Star, Tag, TrendingUp } from "lucide-react";
 import ProductCard from "./ProductCard";
 import SectionHeading from "./SectionHeading";
 import { idOf } from "@/utils/homeCatalog";
@@ -38,15 +38,56 @@ const TAB_PARAMS = {
   offers: { sort: "discount-desc", minDiscount: 1 },
 };
 
+/* ── Store editor "My own tabs" (theme section blocks) ──
+   Har block = ek tab: { label, subtitle, icon, source, categoryId, brandId, keyword, sort }
+   (backend config/themeSchema.js featured_products.blocks) */
+const TAB_ICONS = { grid: LayoutGrid, sparkles: Sparkles, trending: TrendingUp, flame: Flame, tag: Tag, star: Star, heart: Heart, none: null };
+const SOURCE_PARAMS = {
+  all: TAB_PARAMS.all,
+  featured: TAB_PARAMS.featured,
+  new: TAB_PARAMS.new,
+  offers: TAB_PARAMS.offers,
+  category: { sort: "featured" },
+  brand: { sort: "featured" },
+  keyword: { sort: "featured" },
+};
+const SORTS = ["newest", "featured", "price-asc", "price-desc", "discount-desc"];
+
+function customTabParams(s = {}) {
+  const params = { ...(SOURCE_PARAMS[s.source] || SOURCE_PARAMS.all) };
+  if (s.source === "category" && s.categoryId) params.categoryIds = [s.categoryId];
+  if (s.source === "brand" && s.brandId) params.brandIds = [s.brandId];
+  if (s.source === "keyword" && s.keyword?.trim()) params.search = s.keyword.trim();
+  if (SORTS.includes(s.sort)) params.sort = s.sort;
+  return params;
+}
+
+/** Tabs: editor ke custom blocks ya built-in 4 — { id, label | labelKey, icon, params, subtitle, source } */
+function buildTabs(customTabs) {
+  if (!Array.isArray(customTabs) || !customTabs.length) {
+    return TABS.map((tab) => ({ ...tab, params: TAB_PARAMS[tab.id], source: tab.id }));
+  }
+  return customTabs.map((block) => {
+    const s = block.settings || {};
+    return {
+      id: block.id,
+      label: s.label || "",
+      subtitle: s.subtitle || "",
+      icon: s.icon === undefined ? LayoutGrid : TAB_ICONS[s.icon] ?? null,
+      params: customTabParams(s),
+      source: s.source || "all",
+    };
+  });
+}
+
 /* Compact marketplace grid across storefront breakpoints */
 const GRID =
   "grid w-full grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-6 4xl:grid-cols-8 5xl:grid-cols-9";
 
-function TabGrid({ tab }) {
+function TabGrid({ params = TAB_PARAMS.featured }) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
   const [displayedProducts, setDisplayedProducts] = useState([]);
-  const params = TAB_PARAMS[tab] || TAB_PARAMS.featured;
 
   const { products, total, pagination, isLoading, isFetching, isError, refetch } = useShopProducts({
     page,
@@ -54,6 +95,9 @@ function TabGrid({ tab }) {
     sort: params.sort,
     minDiscount: params.minDiscount ?? null,
     featured: params.featured ? "true" : "",
+    categoryIds: params.categoryIds || [],
+    brandIds: params.brandIds || [],
+    search: params.search || "",
   });
 
   const totalPages = pagination?.pages || Math.max(1, Math.ceil(total / PER_PAGE));
@@ -145,37 +189,48 @@ function TabGrid({ tab }) {
   );
 }
 
-export default function FeaturedProducts({ titleOverride = null }) {
+export default function FeaturedProducts({ titleOverride = null, customTabs = null }) {
   const { t } = useTranslation();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const urlTab = searchParams?.get("tab");
-  const normalizedUrlTab =
-    urlTab === "all" || urlTab === "offers" || urlTab === "new" || urlTab === "featured" ? urlTab : null;
+  // Editor ke custom tabs (blocks) ya built-in 4
+  const tabs = useMemo(() => buildTabs(customTabs), [customTabs]);
+  const isCustom = Array.isArray(customTabs) && customTabs.length > 0;
+  const firstTabId = tabs[0]?.id || "all";
+  const findTab = (id) => tabs.find((x) => x.id === id) || null;
+  // HomeNav "Best offers / New products" (all | new | offers | featured) → custom tabs me usi source wala pehla tab
+  const tabForSource = (source) => (isCustom ? tabs.find((x) => x.source === source)?.id || null : findTab(source)?.id || null);
 
-  const [manualTab, setManualTab] = useState(normalizedUrlTab || "all");
+  const urlTab = searchParams?.get("tab");
+  const normalizedUrlTab = urlTab ? findTab(urlTab)?.id || tabForSource(urlTab) : null;
+
+  const [manualTab, setManualTab] = useState(null);
   const sectionRef = useRef(null);
 
   /* ?tab= URL param ho to wahi jeetta hai (nav / share / refresh),
      warna manual selection. Is se URL-sync ke liye effect me setState
-     nahi karna padta. */
-  const tab = normalizedUrlTab || manualTab;
+     nahi karna padta. Editor me tab hata diya → pehla tab. */
+  const tab = normalizedUrlTab || (manualTab && findTab(manualTab) ? manualTab : firstTabId);
 
   const syncUrlTab = (next) => {
     try {
       const sp = new URLSearchParams(searchParams?.toString() || "");
-      if (next === "all") sp.delete("tab");
+      if (next === firstTabId) sp.delete("tab");
       else sp.set("tab", next);
       const query = sp.toString();
       router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
     } catch {}
   };
 
+  const tabForSourceRef = useRef(tabForSource);
+  useEffect(() => {
+    tabForSourceRef.current = tabForSource;
+  });
   useEffect(() => {
     const onSelect = (event) => {
-      const next = event?.detail;
-      if (next === "all" || next === "offers" || next === "new" || next === "featured") {
+      const next = tabForSourceRef.current(event?.detail);
+      if (next) {
         setManualTab(next);
         requestAnimationFrame(() => {
           try {
@@ -190,7 +245,7 @@ export default function FeaturedProducts({ titleOverride = null }) {
 
   /* ?tab= ke sath page load / refresh ho to seedha Featured par scroll. */
   useEffect(() => {
-    if (normalizedUrlTab === "offers" || normalizedUrlTab === "new") {
+    if (normalizedUrlTab && normalizedUrlTab !== firstTabId) {
       const timer = setTimeout(() => {
         try {
           sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -208,9 +263,8 @@ export default function FeaturedProducts({ titleOverride = null }) {
     syncUrlTab(next);
   };
 
-  // Best Offers tab hamesha visible — Featured + New Arrivals ke sath
-  const tabs = TABS;
   const safeTab = tab;
+  const activeTab = findTab(safeTab) || tabs[0];
 
   const tabClass = (active) =>
     `relative shrink-0 px-1 pb-1.5 text-[0.6875rem] font-bold uppercase tracking-wider transition-colors ${
@@ -219,17 +273,21 @@ export default function FeaturedProducts({ titleOverride = null }) {
         : "text-user-fg-subtle hover:text-user-fg-muted"
     }`;
 
+  // Custom tabs: heading (section setting) ya khule tab ka naam; subtitle tab ka apna
   const title =
     titleOverride ||
-    (safeTab === "all"
+    (isCustom
+      ? activeTab?.label || ""
+      : safeTab === "all"
       ? t("storefront.navigation.allProducts")
       : safeTab === "new"
       ? t("storefront.navigation.newProducts")
       : safeTab === "offers"
         ? t("storefront.navigation.bestOffers")
         : t("admin.nav.item.featuredProducts"));
-  const subtitle =
-    safeTab === "all"
+  const subtitle = isCustom
+    ? activeTab?.subtitle || ""
+    : safeTab === "all"
       ? t("storefront.featured.allSubtitle")
       : safeTab === "new"
       ? t("storefront.featured.newSubtitle")
@@ -241,7 +299,7 @@ export default function FeaturedProducts({ titleOverride = null }) {
     <section id="featured-products" ref={sectionRef} className="user-featured-products scroll-mt-[7.5rem] lg:scroll-mt-[8.5rem]">
       <SectionHeading title={title} subtitle={subtitle}>
         <div className="flex items-center gap-3 overflow-x-auto scrollbar-hide">
-          {tabs.map(({ id, labelKey, icon: Icon }) => (
+          {tabs.map(({ id, label, labelKey, icon: Icon }) => (
             <button
               key={id}
               type="button"
@@ -249,8 +307,8 @@ export default function FeaturedProducts({ titleOverride = null }) {
               aria-pressed={safeTab === id}
               className={`${tabClass(safeTab === id)} flex items-center gap-1.5`}
             >
-              <Icon size={13} strokeWidth={2.2} />
-              {t(labelKey)}
+              {Icon ? <Icon size={13} strokeWidth={2.2} /> : null}
+              {labelKey ? t(labelKey) : label}
               <span
                 className={`absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-user-accent transition-opacity ${
                   safeTab === id ? "opacity-100" : "opacity-0"
@@ -261,7 +319,8 @@ export default function FeaturedProducts({ titleOverride = null }) {
         </div>
       </SectionHeading>
 
-      <TabGrid key={safeTab} tab={safeTab} />
+      {/* key me params bhi — editor me tab ka source / category badla to grid foran naya */}
+      <TabGrid key={`${safeTab}:${JSON.stringify(activeTab?.params || {})}`} params={activeTab?.params} />
     </section>
   );
 }

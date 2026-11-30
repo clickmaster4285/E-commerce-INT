@@ -359,7 +359,8 @@ function HomeContent({ initialBanners = null }) {
       case "featured_products":
         return (
           <ViewportSection minHeight={640}>
-            <FeaturedProducts hasOffers={hasOffers} titleOverride={heading || null} />
+            {/* Store editor: "My own tabs" → section blocks = tabs (naam + kaun se products) */}
+            <FeaturedProducts hasOffers={hasOffers} titleOverride={heading || null} customTabs={settings.tabs === "custom" ? blocks : null} />
           </ViewportSection>
         );
       case "popular_categories":
