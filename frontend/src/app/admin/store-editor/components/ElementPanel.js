@@ -97,7 +97,7 @@ const KIND_NOUN = { box: "container", area: "area" };
 function scopeText(key) {
   const scope = parseElementKey(key)?.scope;
   if (!scope) return "";
-  if (scope === "*") return "Every page (header, footer, announcement bar, mobile menu, WhatsApp button)";
+  if (scope === "*") return "Every page (header, footer, announcement bar, mobile menu, WhatsApp button, cart & quick-buy panels)";
   if (scope === "home") return "Homepage";
   if (scope === "product") return "All product pages";
   if (scope === "category") return "Category pages";

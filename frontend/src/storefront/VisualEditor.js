@@ -374,6 +374,9 @@ export default function VisualEditor() {
     localeRef.current = locale;
   }, [locale]);
   const justResized = useRef(false);
+  // Floating toolbar ka naapa hua size (rAF tick) — pehle 480px fixed maana jata tha, chauda toolbar screen se bahar jata
+  const toolbarRef = useRef(null);
+  const [barSize, setBarSize] = useState({ w: 480, h: 32 });
   const hoverMoved = useRef(false); // click ke baad same jagah par bhi hover dobara nikalo // resize drag ke foran baad wala click ignore
   useEffect(() => {
     fieldsRef.current = editableFields;
@@ -568,8 +571,10 @@ export default function VisualEditor() {
         sendToEditor("editor:shortcut", { key: k, shift: e.shiftKey });
         return;
       }
-      if (e.key === "Escape" && selectedRef.current) {
-        // Esc → ek level upar; section par → selection band
+      if (e.key === "Escape" && selectedRef.current && !isEditorUi(e.target)) {
+        // Esc → ek level upar; section par → selection band.
+        // Store ke apne Esc handlers (cart drawer band hona) tak na jaye — drawer khula reh kar edit ho sake
+        e.stopPropagation();
         const parent = parentTarget();
         if (parent && elementKeyFor(parent, pathname)) {
           select(parent);
@@ -591,7 +596,7 @@ export default function VisualEditor() {
     window.addEventListener("dblclick", onDblClick, true);
     window.addEventListener("submit", onSubmit, true);
     for (const type of RELEASE_EVENTS) window.addEventListener(type, onRelease, true);
-    document.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true); // capture: store ke window Esc handlers se pehle
     return () => {
       document.removeEventListener("mousemove", onMove, true);
       document.documentElement.removeEventListener("mouseleave", onLeave);
@@ -603,7 +608,7 @@ export default function VisualEditor() {
       window.removeEventListener("dblclick", onDblClick, true);
       window.removeEventListener("submit", onSubmit, true);
       for (const type of RELEASE_EVENTS) window.removeEventListener(type, onRelease, true);
-      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [active, pathname, select, startEditing, nextTarget, parentTarget]);
 
@@ -632,6 +637,13 @@ export default function VisualEditor() {
       if (hoverRef.current) {
         const next = rectOf(hoverRef.current);
         setHover((h) => (h && !sameRect(h.rect, next) ? { ...h, rect: next } : h));
+      }
+      // Toolbar ka asli size (buttons element kind ke hisaab se badalte hain) → screen ke andar rakhne ke liye
+      const tb = toolbarRef.current;
+      if (tb) {
+        const w = tb.offsetWidth;
+        const h = tb.offsetHeight;
+        setBarSize((s) => (s.w === w && s.h === h ? s : { w, h }));
       }
       frame = requestAnimationFrame(tick);
     };
@@ -667,8 +679,16 @@ export default function VisualEditor() {
   const r = sel?.rect;
   // Toolbar hamesha element ke BAHAR: upar jagah ho to upar, warna neeche; dono taraf jagah na ho
   // (element screen se bada) to screen ke top par chipka (tab hi andar dikhta hai)
-  const toolbarTop = !r ? 0 : r.top > 44 ? r.top - 38 : r.top + r.height + 46 <= window.innerHeight ? r.top + r.height + 6 : 4;
-  const toolbarLeft = r ? Math.max(4, Math.min(r.left, window.innerWidth - 480)) : 0;
+  // (asli naapa hua size: chauda toolbar right edge se bahar na jaye, 2 line ka ho to upar jagah bhi utni)
+  const gapY = 6;
+  const toolbarTop = !r
+    ? 0
+    : r.top - barSize.h - gapY >= 4
+      ? r.top - barSize.h - gapY
+      : r.top + r.height + gapY + barSize.h <= window.innerHeight - 4
+        ? r.top + r.height + gapY
+        : 4;
+  const toolbarLeft = r ? Math.max(4, Math.min(r.left, window.innerWidth - barSize.w - 4)) : 0;
 
   return createPortal(
     <div {...UI_ATTR}>
@@ -707,7 +727,9 @@ export default function VisualEditor() {
           ))}
           {!editing ? (
             <div
-              className="fixed z-[2147483001] flex items-center gap-0.5 rounded-lg bg-user-accent p-0.5 text-user-accent-fg shadow-lg"
+              ref={toolbarRef}
+              // Screen se chauda ho to buttons agli line me (kat-te nahi)
+              className="fixed z-[2147483001] flex w-max flex-wrap items-center gap-0.5 rounded-lg bg-user-accent p-0.5 text-user-accent-fg shadow-lg"
               style={{ top: toolbarTop, left: toolbarLeft, maxWidth: "calc(100vw - 8px)" }}
               onMouseDown={(e) => e.preventDefault()}
             >
@@ -731,7 +753,7 @@ export default function VisualEditor() {
               ) : null}
               {sel.field ? (
                 <button type="button" className={tbBtn} onClick={startEditing} title="Edit text (or click it again)">
-                  <PencilLine size={13} /> <span className="text-xs font-semibold">Edit text</span>
+                  <PencilLine size={13} /> <span className="whitespace-nowrap text-xs font-semibold">Edit text</span>
                 </button>
               ) : null}
               {canAlign ? (
@@ -817,7 +839,7 @@ export default function VisualEditor() {
           onClose={() => setTool(null)}
           // Panel selected box + toolbar (~32px uncha) ke BAHAR (EditorQuickTools placePanel)
           box={r}
-          bar={{ top: toolbarTop, left: toolbarLeft, height: 32 }}
+          bar={{ top: toolbarTop, left: toolbarLeft, height: barSize.h }}
         />
       ) : null}
       {r && resizable && !editing ? (

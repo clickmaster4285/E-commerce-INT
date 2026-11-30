@@ -11,7 +11,7 @@
    ========================================================== */
 
 const SCOPE_RE = /^(?:\*|[a-z0-9_-]{1,40}(?:\/[a-z0-9_-]{1,40}){0,4})$/;
-const ANCHOR_RE = /^(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|main|footer|mobilenav|whatsapp))$/;
+const ANCHOR_RE = /^(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|main|footer|mobilenav|whatsapp|cart|quickbuy))$/;
 // "div.3" = 3rd child; "div.*" = har div child (list ka har item — product cards, category tiles …)
 const SEGMENT_RE = /^([a-z][a-z0-9]{0,9})\.([1-9]\d{0,2}|\*)$/;
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -20,7 +20,7 @@ const MAX_DEPTH = 40;
 const MAX_KEY = 600;
 
 // Har page par (scope "*"): header / footer / announcement / mobile bottom nav / WhatsApp button
-export const GLOBAL_ANCHORS = ["announcement", "header", "footer", "mobilenav", "whatsapp"];
+export const GLOBAL_ANCHORS = ["announcement", "header", "footer", "mobilenav", "whatsapp", "cart", "quickbuy"];
 
 // Editor sliders + backend clamp ranges
 export const ELEMENT_RANGES = {

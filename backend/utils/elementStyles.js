@@ -17,7 +17,7 @@
 const ELEMENT_LIMITS = { maxElements: 300 };
 
 const SCOPE = "(?:\\*|[a-z0-9_-]{1,40}(?:\\/[a-z0-9_-]{1,40}){0,4})";
-const ANCHOR = "(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|main|footer|mobilenav|whatsapp))";
+const ANCHOR = "(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|main|footer|mobilenav|whatsapp|cart|quickbuy))";
 // "div.3" = 3rd child, "div.*" = list ka har item (frontend isRepeatItem)
 const SEGMENT = "[a-z][a-z0-9]{0,9}\\.(?:[1-9]\\d{0,2}|\\*)";
 // Max 40 levels + key 600 chars — frontend MAX_DEPTH / MAX_KEY ke saath

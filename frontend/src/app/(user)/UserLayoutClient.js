@@ -209,8 +209,13 @@ export default function UserLayoutClient({ children, initialStore = null }) {
             </div>
           )}
           {isPreview ? <VisualEditor /> : null}
-          <CartDrawer />
-          <VariantQuickBuyDrawer />
+          {/* Drawers bhi Edit mode me editable (anchor ke bina select hi nahi hote the) */}
+          <div data-sf-anchor="cart" className="contents">
+            <CartDrawer />
+          </div>
+          <div data-sf-anchor="quickbuy" className="contents">
+            <VariantQuickBuyDrawer />
+          </div>
           <SupportChatWidget />
           {/* Fixed widgets bhi Edit mode me select ho sakein (storefront/elementStyles.js GLOBAL_ANCHORS) */}
           <div data-sf-anchor="whatsapp" className="contents">

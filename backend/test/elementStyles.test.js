@@ -78,3 +78,9 @@ test("list keys with a wildcard step (every item) are accepted", () => {
 test("position offsets are clamped", () => {
   assert.deepEqual(sanitizeElementStyle({ x: 25, y: -5000 }), { x: 25, y: -1000 });
 });
+
+test("cart and quick-buy drawer anchors are accepted", () => {
+  const r = validateElements({ "*~a:cart~div.2/div.1/h2.1": { color: "#222222" }, "*~a:quickbuy~div.2": { radius: 16 } });
+  assert.deepEqual(r.errors, []);
+  assert.equal(Object.keys(r.value).length, 2);
+});
