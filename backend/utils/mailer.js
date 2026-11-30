@@ -5,6 +5,8 @@
 // circular dependency ke transport use kar saken. Behavior pehle jaisa.
 // ==========================================================
 
+const dns = require("node:dns");
+const net = require("node:net");
 const nodemailer = require("nodemailer");
 
 const trimEnv = (value) => String(value || "").trim().replace(/^["']|["']$/g, "");
@@ -35,18 +37,36 @@ const isSmtpConfigured = () => {
   return Boolean(host && user && pass);
 };
 
+// 🌐 SMTP host ka IP OS resolver (dns.lookup → hosts file + Windows DNS cache) se.
+// Nodemailer ka apna resolver seedha 8.8.8.8/1.1.1.1 ko A + AAAA query bhejta hai, jo
+// kuch networks par drop hoti hai → "DNS lookup for smtp.gmail.com timed out".
+// Lookup fail ho to hostname hi wapas — phir nodemailer khud try karega.
+const LOOKUP_TIMEOUT_MS = 5000;
+const lookupHost = (host) => new Promise((resolve) => {
+  if (!host || net.isIP(host)) return resolve(host);
+  const timer = setTimeout(() => resolve(host), LOOKUP_TIMEOUT_MS);
+  dns.lookup(host, (err, address) => {
+    clearTimeout(timer);
+    resolve(err || !address ? host : address);
+  });
+});
+
 let transporter = null;
 let cachedKey = "";
 
-const getTransporter = () => {
+// address = host ka resolved IP (optional). IP par connect, lekin TLS/SNI asal hostname se.
+const getTransporter = (address) => {
   if (!isSmtpConfigured()) return null;
   const { host, user, pass, port, secure } = getSmtpConfig();
-  const key = `${host}|${port}|${secure}|${user}`;
+  const connectHost = address || host;
+  const key = `${host}|${connectHost}|${port}|${secure}|${user}`;
   if (transporter && cachedKey === key) return transporter;
+  const servername = net.isIP(host) ? undefined : host;
   transporter = nodemailer.createTransport({
-    host,
+    host: connectHost,
     port,
     secure,
+    ...(servername ? { servername } : {}),
     auth: { user, pass },
     // ✅ Timeouts taake request hang na ho — fail fast aur clear error mile
     connectionTimeout: 15000,
@@ -54,15 +74,21 @@ const getTransporter = () => {
     socketTimeout: 20000,
     // ✅ Port 587 par STARTTLS force karo (Gmail/zyada providers ke liye zaroori)
     ...(secure === false && port === 587 ? { requireTLS: true } : {}),
-    tls: { minVersion: "TLSv1.2" },
+    tls: { minVersion: "TLSv1.2", ...(servername ? { servername } : {}) },
   });
   cachedKey = key;
   return transporter;
 };
 
+// Send/verify ke liye: pehle OS se IP resolve, phir usi IP wala transporter
+const getReadyTransporter = async () => {
+  if (!isSmtpConfigured()) return null;
+  return getTransporter(await lookupHost(getSmtpConfig().host));
+};
+
 // ✅ Server start / health check par SMTP login verify karne ke liye
 const verifySmtpConnection = async () => {
-  const mailer = getTransporter();
+  const mailer = await getReadyTransporter();
   if (!mailer) {
     const error = new Error(
       "SMTP is not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASS in .env.",
@@ -113,4 +139,6 @@ const toFriendlySmtpError = (error) => {
 };
 
 
-module.exports = { trimEnv, getSmtpConfig, isSmtpConfigured, getTransporter, verifySmtpConnection, toFriendlySmtpError };
+module.exports = {
+  trimEnv, getSmtpConfig, isSmtpConfigured, getTransporter, getReadyTransporter, verifySmtpConnection, toFriendlySmtpError,
+};

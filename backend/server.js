@@ -178,22 +178,8 @@ const startServer = async () => {
     // §3.9 stock reservation expiry + nightly money/stock drift alerts
     require("./jobs/reservationSweeper").start();
     require("./jobs/nightlyReconcile").start();
-    // §6.3 BullMQ / in-process workers (email, audit, stats, product summary)
+    // §6.3 in-process job workers (node-cron ticker for retries) (email, audit, stats, product summary)
     require("./jobs");
-
-    // 📧 SMTP check — BACKGROUND me (await NAHI): startup ~12s SMTP handshake par
-    // nahi rukta. Email bhejna is check par depend nahi karta — sirf early warning.
-    setImmediate(() => {
-      try {
-        const { isSmtpConfigured, verifySmtpConnection } = require("./utils/sendEmail");
-        if (!isSmtpConfigured()) return;
-        verifySmtpConnection().catch((smtpError) => {
-          console.warn(`⚠️  SMTP check failed: ${smtpError.message}`);
-        });
-      } catch (smtpError) {
-        console.warn(`⚠️  SMTP check failed: ${smtpError.message}`);
-      }
-    });
 
     const portAvailable = await checkPortAvailable(PORT);
     if (!portAvailable) {
@@ -221,17 +207,17 @@ const startServer = async () => {
         console.log(`🏬 Platform: http://${ROOT_DOMAIN}  ·  Stores: http://<subdomain>.${ROOT_DOMAIN}`);
       }
 
-      // SMTP is optional for serving pages and APIs. Verify it after the HTTP
-      // server is listening so a slow mail provider cannot delay startup.
+      // 📧 SMTP check — listen ke baad, background me (await NAHI), sirf early warning.
+      // Email bhejna is check par depend nahi karta; slow mail provider startup nahi rokta.
       try {
         const { isSmtpConfigured, verifySmtpConnection } = require("./utils/sendEmail");
         if (isSmtpConfigured()) {
           verifySmtpConnection().catch((smtpError) => {
-            log.error("❌ SMTP check failed:", smtpError.message);
+            console.warn(`⚠️  SMTP check failed: ${smtpError.message}`);
           });
         }
       } catch (smtpError) {
-        log.error("❌ SMTP check failed:", smtpError.message);
+        console.warn(`⚠️  SMTP check failed: ${smtpError.message}`);
       }
     });
   } catch (error) {

@@ -2,7 +2,7 @@
 // AUDIT SERVICE — non-blocking buffer, §3.5 / §6.3
 // ----------------------------------------------------------
 // record() kabhi caller ko throw nahi karta; events memory me queue
-// hokar ~200ms par insertMany / BullMQ flush hoti hain.
+// hokar ~200ms par insertMany (jobs queue) flush hoti hain.
 // ==========================================================
 
 const { getStoreId } = require("../utils/tenantContext");

@@ -1,6 +1,6 @@
 const log = require("./logger");
 const {
-  trimEnv, getSmtpConfig, isSmtpConfigured, getTransporter, verifySmtpConnection, toFriendlySmtpError,
+  trimEnv, getSmtpConfig, isSmtpConfigured, getReadyTransporter, verifySmtpConnection, toFriendlySmtpError,
 } = require("./mailer");
 const { buildOtpEmail } = require("../services/email/otpTemplate");
 
@@ -21,7 +21,7 @@ const SMTP_TIMEOUTS = Object.freeze({ connectionTimeout: 8000, greetingTimeout: 
  * @returns {Promise<{delivered: boolean, reason?: string}>}
  */
 const sendEmail = async ({ to, subject, html, text }) => {
-  const mailer = getTransporter();
+  const mailer = await getReadyTransporter();
   if (!mailer) {
     // 🧪 DEV FALLBACK — sirf development me console par (OTP text samehit).
     // Production me OTP/email text KABHI print nahi hota — sirf 1 compact warn.
@@ -60,7 +60,7 @@ const sendOtpEmail = async ({ to, otp, purpose = "email_verification", expiresIn
   return sendEmail({ to, subject, html, text });
 };
 
-/** Non-blocking OTP — see jobs/email.js (BullMQ / in-process queue). */
+/** Non-blocking OTP — see jobs/email.js (in-process queue). */
 const queueOtpEmail = (...args) => require("../jobs/email").queueOtpEmail(...args);
 
 module.exports = {

@@ -710,7 +710,7 @@ const TRANSLATION_JOB = "translation";
 let translationJobRegistered = false;
 function ensureTranslationJob(queue) {
   if (translationJobRegistered) return;
-  // Payload JSON-safe rakho (BullMQ Redis me save karta hai) — Model object nahi, sirf modelName.
+  // Payload JSON-safe rakho (queue sirf IDs rakhe) — Model object nahi, sirf modelName.
   queue.register(TRANSLATION_JOB, async ({ modelName, docId }) => {
     try {
       const Model = require("mongoose").model(modelName);
@@ -723,7 +723,7 @@ function ensureTranslationJob(queue) {
   translationJobRegistered = true;
 }
 
-/** jobId = model-id-<hash(fields)> — ":" nahi (BullMQ custom id me reject hota hai) */
+/** jobId = model-id-<hash(fields)> — ":" nahi (stable dedupe key) */
 function translationJobId(Model, docId, fields) {
   const list = Array.isArray(fields) ? [...fields].sort().join(",") : "";
   const hash = crypto.createHash("md5").update(list).digest("hex").slice(0, 8);

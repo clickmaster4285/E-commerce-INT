@@ -1,5 +1,5 @@
 // ==========================================================
-// AUDIT JOB (§6.3) — buffered flush via queue when Redis/BullMQ on
+// AUDIT JOB (§6.3) — buffered flush via in-process queue
 // ==========================================================
 const queue = require("./queue");
 const log = require("../utils/logger");
@@ -14,7 +14,7 @@ queue.register(AUDIT_JOB, async (batch) => {
 });
 
 /**
- * Persist a batch of audit events (queue when Bull/Redis available).
+ * Persist a batch of audit events (in-process queue, retry on failure).
  * @param {object[]} events
  */
 function enqueueAuditBatch(events, opts = {}) {
