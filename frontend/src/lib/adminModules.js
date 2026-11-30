@@ -30,6 +30,8 @@ import {
   Files,
   Mail,
   Inbox,
+  Award,
+  UserRoundPlus,
 } from "lucide-react";
 
 /** Section order — sidebarTitle uppercase labels i18n keys ke liye */

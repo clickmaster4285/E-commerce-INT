@@ -90,6 +90,10 @@ const nextConfig = {
   // Storefront/admin product images from backend /uploads (§9.4)
   images: {
     qualities: [75],
+    // LAN dev (nip.io root, jaise 192.168.88.35.nip.io): backend private IP par hai, Next 16
+    // optimizer private IP ko SSRF ki wajah se block karta hai (400). Sirf nip.io dev par allow —
+    // asli production domain par ye false rehta hai.
+    dangerouslyAllowLocalIP: /\.nip\.io$/.test(DEV_ROOT),
     remotePatterns: [
       { protocol: 'http', hostname: 'localhost', pathname: '/uploads/**' },
       { protocol: 'http', hostname: '127.0.0.1', pathname: '/uploads/**' },
