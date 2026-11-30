@@ -23,7 +23,7 @@ import { useTranslation } from "@/i18n/LanguageProvider";
 
 const TABS = [
   { id: "all", labelKey: "storefront.navigation.allProducts", icon: LayoutGrid },
-  { id: "featured", labelKey: "admin.featuredProducts.ui.featuredAria", icon: Sparkles },
+  { id: "featured", labelKey: "storefront.navigation.featured", icon: Sparkles },
   { id: "new", labelKey: "storefront.navigation.newProducts", icon: TrendingUp },
   { id: "offers", labelKey: "storefront.navigation.bestOffers", icon: Flame },
 ];
