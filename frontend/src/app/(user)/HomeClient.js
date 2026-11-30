@@ -33,7 +33,7 @@ import { useQuery } from "@tanstack/react-query";
 import { productApi } from "@/apis/user/productApi";
 import { SlidersHorizontal, X } from "lucide-react";
 import HomeNav from "@/components/user/HomeNav";
-import HomeSidebar from "@/components/user/HomeSidebar";
+import HomeSidebar, { SIDEBAR_WIDTH_CLASS } from "@/components/user/HomeSidebar";
 import BannerSlider from "@/components/user/BannerSlider";
 import ViewportSection from "@/components/user/ViewportSection";
 import { useHomeCatalog } from "../../hooks/user/useHomeCatalog";
@@ -449,7 +449,7 @@ function HomeContent({ initialBanners = null }) {
             {...sidebarProps}
             scrollable
             dir={dir}
-            className={`sticky top-[6.75rem] hidden w-[280px] shrink-0 lg:block ${dir === "rtl" ? "rounded-r-none border-r-0" : "rounded-l-none border-l-0"}`}
+            className={`sticky top-[6.75rem] hidden ${SIDEBAR_WIDTH_CLASS} shrink-0 lg:block ${dir === "rtl" ? "rounded-r-none border-r-0" : "rounded-l-none border-l-0"}`}
           />
 
           {/* MAIN COLUMN — sirf showcase (koi filter grid nahi → fast) */}

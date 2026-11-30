@@ -22,7 +22,7 @@ import { useQuery } from "@tanstack/react-query";
 import { productApi } from "@/apis/user/productApi";
 import { ChevronRight, ListFilter, SlidersHorizontal, X } from "lucide-react";
 import HomeNav from "@/components/user/HomeNav";
-import HomeSidebar from "@/components/user/HomeSidebar";
+import HomeSidebar, { SIDEBAR_WIDTH_CLASS } from "@/components/user/HomeSidebar";
 import { useCollectionTemplate } from "@/storefront/collectionTemplate";
 import { useStoreTheme } from "@/storefront/ThemeProvider";
 import { hasCustomAccent } from "@/storefront/themeCss";
@@ -550,14 +550,8 @@ function FilteringContent() {
 
         <div dir={dir} className={`flex w-full items-start gap-4 lg:gap-6 xl:gap-8 ${tpl.sidebar === "right" ? "flex-row-reverse" : ""}`}>
           {/* LEFT SIDEBAR — home wala same component */}
-          <div
-            className={`filters-sidebar-hover sticky top-[7.25rem] hidden min-w-0 shrink-0 self-start overflow-hidden ${
-              desktopSidebar ? "lg:block" : ""
-            }`}
-            style={{
-              width: "clamp(12rem, 14vw, 13rem)",
-            }}
-          >
+          {/* Width home jaisi (SIDEBAR_WIDTH_CLASS) — pehle clamp(12rem,14vw,13rem) ≈ 208px + overflow-hidden se design toot-ta tha */}
+          <div className={`sticky top-[7.25rem] hidden ${SIDEBAR_WIDTH_CLASS} shrink-0 self-start ${desktopSidebar ? "lg:block" : ""}`}>
             <HomeSidebar
               {...sidebarProps}
               scrollable

@@ -363,6 +363,10 @@ function PriceFilter({ bounds, filterMin, filterMax, onApply, t }) {
   );
 }
 
+// Har page par sidebar ki EK hi width (home, category/filter, shop). Andar ka design (price ke 2 box,
+// category naam + count) isi width ke liye bana hai — ~200px par naam toot-te aur price box ghus jate the.
+export const SIDEBAR_WIDTH_CLASS = "w-[280px]";
+
 export default function HomeSidebar({
   categories = [],
   brands = [],
