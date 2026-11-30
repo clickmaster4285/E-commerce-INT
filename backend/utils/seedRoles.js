@@ -123,12 +123,12 @@ async function seedRolesForStore(storeId) {
     for (const seed of SYSTEM_ROLE_SEEDS) {
       // eslint-disable-next-line no-await-in-loop
       const role = await Role.findOneAndUpdate(
-        { storeId, name: seed.name, is_system: true },
+        { name: seed.name, is_system: true }, // storeId tenantScope khud lagata hai
         {
           $set: { permissions: seed.permissions },
           $setOnInsert: { is_system: true, name: seed.name },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: "after" },
       );
       out.push(role);
     }
