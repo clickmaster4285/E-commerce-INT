@@ -213,6 +213,7 @@
   --radius-lg: 14px;
   --sidebar-width: 220px;
   --topbar-height: 64px;
+  --admin-topbar-height: 64px;
 
   /* ---- Sidebar: super-admin wala dark navy theme ---- */
   --sidebar-bg: var(--bg-sidebar);
@@ -921,6 +922,12 @@ html:has([lang="ar"]) .admin-panel :is(button, [role="button"]) .truncate {
   border-radius: calc(var(--radius-sm) - 2px);
 }
 
+.header-action-btn {
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  border-radius: 8px !important;
+}
+
 /* ============================================================
    COMPONENTS — FORMS
    ============================================================ */
@@ -959,6 +966,92 @@ html:has([lang="ar"]) .admin-panel :is(button, [role="button"]) .truncate {
 
 .input-field:focus-visible {
   outline: none;
+}
+
+.input-field,
+.select-field {
+  scroll-margin-top: 16px;
+}
+
+main:has(.product-editor-page) {
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+.input-affix {
+  position: relative;
+}
+
+.input-affix-icon {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.input-affixed {
+  padding-inline-start: 40px !important;
+}
+
+.input-affixed--search {
+  padding-inline-start: 36px !important;
+}
+
+input[class*="ps-8"],
+input[class*="pl-8"],
+select[class*="ps-8"],
+select[class*="pl-8"] {
+  padding-inline-start: 32px !important;
+}
+
+input[class*="ps-9"],
+input[class*="pl-9"],
+select[class*="ps-9"],
+select[class*="pl-9"] {
+  padding-inline-start: 36px !important;
+}
+
+input[class*="ps-10"],
+input[class*="pl-10"],
+select[class*="ps-10"],
+select[class*="pl-10"] {
+  padding-inline-start: 40px !important;
+}
+
+input[class*="pe-8"],
+input[class*="pr-8"],
+select[class*="pe-8"],
+select[class*="pr-8"] {
+  padding-inline-end: 32px !important;
+}
+
+input[class*="pe-9"],
+input[class*="pr-9"],
+select[class*="pe-9"],
+select[class*="pr-9"] {
+  padding-inline-end: 36px !important;
+}
+
+input[class*="pe-10"],
+input[class*="pr-10"],
+select[class*="pe-10"],
+select[class*="pr-10"] {
+  padding-inline-end: 40px !important;
+}
+
+input.no-spin {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+input.no-spin::-webkit-inner-spin-button,
+input.no-spin::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .label-field {

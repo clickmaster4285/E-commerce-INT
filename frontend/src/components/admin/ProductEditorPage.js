@@ -17,6 +17,7 @@ import {
   Image as ImageIcon,
   Layers,
   Package,
+  Pencil,
   Plus,
   Search,
   Tag,
@@ -49,16 +50,19 @@ const nextLocalKey = () => {
 const cardStyle = {
   backgroundColor: "var(--bg-card)",
   border: "1px solid var(--border-color)",
+  borderRadius: 12,
   boxShadow: "var(--shadow-sm)",
 };
 const modalCardStyle = {
   backgroundColor: "var(--bg-card)",
   border: "1px solid var(--border-color)",
+  borderRadius: 12,
   boxShadow: "var(--shadow-lg)",
 };
 const fieldClass = "input-field h-10 text-[13px]";
 const selectClass = "input-field select-field h-10 text-[13px]";
-const textareaClass = "input-field resize-none text-[13px] leading-5";
+const textareaClass = "input-field min-h-[112px] resize-y text-[13px] leading-6";
+const variantTextareaClass = "input-field min-h-[96px] resize-y text-[13px] leading-6";
 
 const blankProduct = () => ({
   category_id: "",
@@ -140,16 +144,20 @@ function handlePermissionError(error, defaultMessage, resource, t) {
   toast.error(toUserMessage(error, defaultMessage));
 }
 
-function Field({ label, required, hint, children, className = "" }) {
+function Field({ label, required, hint, error, tight = false, children, className = "" }) {
   return (
-    <div className={`space-y-1.5 ${className}`}>
-      <label className="block text-[12px] font-semibold leading-4" style={{ color: "var(--text-secondary)" }}>
+    <div className={`flex flex-col ${tight ? "gap-1.5" : "gap-2"} ${className}`}>
+      <label className="block text-[13px] font-medium leading-5" style={{ color: "var(--text-secondary)" }}>
         {label}
-        {required ? <span style={{ color: "var(--danger-text)" }}> *</span> : null}
+        {required ? <span className="ms-1" style={{ color: "var(--danger-text)" }}>*</span> : null}
       </label>
       {children}
-      {hint ? (
-        <p className="text-[11px] leading-4" style={{ color: "var(--text-muted)" }}>
+      {error ? (
+        <p className="text-[12px] leading-4" style={{ color: "var(--danger-text)" }}>
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="text-[12px] leading-4" style={{ color: "var(--text-muted)" }}>
           {hint}
         </p>
       ) : null}
@@ -157,17 +165,28 @@ function Field({ label, required, hint, children, className = "" }) {
   );
 }
 
-function SectionCard({ title, description, icon, badge, actions, children, className = "" }) {
+function CurrencyInput({ prefix = "Rs", inputRef, className = "", ...inputProps }) {
+  return (
+    <div className="input-affix">
+      <input {...inputProps} ref={inputRef} className={`${fieldClass} input-affixed no-spin ${className}`} />
+      <span className="input-affix-icon" aria-hidden="true">
+        {prefix}
+      </span>
+    </div>
+  );
+}
+
+function SectionCard({ title, description, icon, badge, actions, children, compact = false, className = "" }) {
   return (
     <section className={`overflow-visible rounded-xl ${className}`} style={cardStyle}>
       <div
-        className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3.5 sm:px-5"
+        className={`flex flex-wrap items-center justify-between gap-3 border-b px-5 ${compact ? "py-3" : "py-4"}`}
         style={{ borderColor: "var(--border-color)" }}
       >
         <div className="flex min-w-0 items-center gap-3">
           {icon ? (
             <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+              className={`flex shrink-0 items-center justify-center rounded-lg ${compact ? "h-9 w-9" : "h-10 w-10"}`}
               style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
             >
               {icon}
@@ -175,12 +194,12 @@ function SectionCard({ title, description, icon, badge, actions, children, class
           ) : null}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[14px] font-bold leading-5 tracking-tight" style={{ color: "var(--text-primary)" }}>
+              <h2 className="text-[15px] font-semibold leading-5 tracking-tight" style={{ color: "var(--text-primary)" }}>
                 {title}
               </h2>
               {badge ? (
                 <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-bold leading-4"
+                  className="rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4"
                   style={{ backgroundColor: "var(--bg-tertiary)", color: "var(--text-secondary)" }}
                 >
                   {badge}
@@ -188,7 +207,7 @@ function SectionCard({ title, description, icon, badge, actions, children, class
               ) : null}
             </div>
             {description ? (
-              <p className="mt-0.5 text-[11px] leading-4" style={{ color: "var(--text-muted)" }}>
+              <p className="mt-0.5 text-[12px] leading-4" style={{ color: "var(--text-muted)" }}>
                 {description}
               </p>
             ) : null}
@@ -196,19 +215,8 @@ function SectionCard({ title, description, icon, badge, actions, children, class
         </div>
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
-      <div className="p-4 sm:p-5">{children}</div>
+      <div className="p-5">{children}</div>
     </section>
-  );
-}
-
-function SubHeading({ children, className = "" }) {
-  return (
-    <p
-      className={`text-[10px] font-bold uppercase tracking-[0.08em] ${className}`}
-      style={{ color: "var(--text-muted)" }}
-    >
-      {children}
-    </p>
   );
 }
 
@@ -223,13 +231,15 @@ function IconButton({ onClick, title, children, danger = false, disabled = false
         event.stopPropagation();
         onClick?.(event);
       }}
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-40"
-      style={{ color: danger ? "var(--danger-text)" : "var(--text-muted)" }}
+      className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors duration-150 disabled:opacity-40"
+      style={{ color: "var(--text-muted)" }}
       onMouseEnter={(event) => {
         event.currentTarget.style.backgroundColor = danger ? "var(--danger-soft)" : "var(--bg-tertiary)";
+        event.currentTarget.style.color = danger ? "var(--danger-text)" : "var(--text-primary)";
       }}
       onMouseLeave={(event) => {
         event.currentTarget.style.backgroundColor = "transparent";
+        event.currentTarget.style.color = "var(--text-muted)";
       }}
     >
       {children}
@@ -242,7 +252,10 @@ function SaveButton({ onClick, disabled, saving, savingLabel, idleLabel, classNa
     <button type="button" onClick={onClick} disabled={disabled} className={`btn-primary ${className}`}>
       {saving ? (
         <>
-          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+          <span
+            className="h-3.5 w-3.5 animate-spin rounded-full border-2"
+            style={{ borderColor: "var(--accent-text)", borderTopColor: "transparent" }}
+          />
           {savingLabel}
         </>
       ) : (
@@ -252,6 +265,21 @@ function SaveButton({ onClick, disabled, saving, savingLabel, idleLabel, classNa
         </>
       )}
     </button>
+  );
+}
+
+function VariantGroupLabel({ children, count }) {
+  return (
+    <div className="mb-3 flex items-center gap-3">
+      <span
+        className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.08em]"
+        style={{ color: "var(--text-muted)" }}
+      >
+        {children}
+        {count ? <span className="ms-1 normal-case tracking-normal">({count})</span> : null}
+      </span>
+      <span className="h-px flex-1" style={{ backgroundColor: "var(--border-color)" }} />
+    </div>
   );
 }
 
@@ -306,28 +334,30 @@ function SearchPicker({ value, options, onChange, placeholder, searchPlaceholder
 
       {open ? (
         <div
-          className="absolute z-[120] mt-1.5 w-full overflow-hidden rounded-xl"
-          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border-color)", boxShadow: "var(--shadow-lg)" }}
+          className="absolute z-[120] mt-1 w-full overflow-hidden p-2"
+          style={{
+            backgroundColor: "var(--bg-card)",
+            border: "1px solid var(--border-color)",
+            borderRadius: 10,
+            boxShadow: "var(--shadow-lg)",
+          }}
         >
-          <div className="p-2" style={{ borderBottom: "1px solid var(--border-color)" }}>
-            <div className="relative">
-              <Search
-                className="absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
-                style={{ color: "var(--text-muted)" }}
-              />
+          <div className="pb-2" style={{ borderBottom: "1px solid var(--border-color)" }}>
+            <div className="input-affix">
+              <Search className="input-affix-icon h-4 w-4" aria-hidden="true" />
               <input
                 ref={searchRef}
                 type="text"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder={searchPlaceholder}
-                className="input-field h-9 ps-9 pe-2 text-[13px]"
+                className="input-field h-10 input-affixed--search pe-2 text-[13px]"
               />
             </div>
           </div>
-          <div className="max-h-60 overflow-y-auto py-1" style={{ scrollbarWidth: "thin" }}>
+          <div className="max-h-60 overflow-y-auto pt-2" style={{ scrollbarWidth: "thin" }}>
             {filtered.length === 0 ? (
-              <p className="px-3 py-5 text-center text-[12px]" style={{ color: "var(--text-muted)" }}>
+              <p className="p-3 text-center text-[12px]" style={{ color: "var(--text-muted)" }}>
                 {emptyLabel}
               </p>
             ) : (
@@ -342,7 +372,7 @@ function SearchPicker({ value, options, onChange, placeholder, searchPlaceholder
                       setOpen(false);
                       setSearch("");
                     }}
-                    className="mx-1 flex w-[calc(100%-8px)] items-center justify-between gap-2 rounded-md px-2.5 py-2 text-start text-[13px] transition-colors"
+                    className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-start text-[13px] transition-colors"
                     style={{
                       color: active ? "var(--accent)" : "var(--text-primary)",
                       fontWeight: active ? 600 : 400,
@@ -363,7 +393,7 @@ function SearchPicker({ value, options, onChange, placeholder, searchPlaceholder
             )}
           </div>
           {footer ? (
-            <div className="border-t p-1.5" style={{ borderColor: "var(--border-color)" }}>
+            <div className="border-t pt-2" style={{ borderColor: "var(--border-color)" }}>
               {footer}
             </div>
           ) : null}
@@ -520,7 +550,7 @@ function AttributeValueSelect({ attribute, values, selectedValue, onChange }) {
                           className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border"
                           style={active ? { backgroundColor: "var(--accent)", borderColor: "var(--accent)" } : { borderColor: "var(--border-color)" }}
                         >
-                          {active ? <Check className="h-2.5 w-2.5 text-white" /> : null}
+                          {active ? <Check className="h-2.5 w-2.5" style={{ color: "var(--accent-text)" }} /> : null}
                         </span>
                         <span className="truncate">{value}</span>
                       </button>
@@ -593,7 +623,11 @@ function AttributeValueSelect({ attribute, values, selectedValue, onChange }) {
           </button>
         </div>
       )}
-      {addError ? <p className="mt-1 text-[11px] text-red-500">{addError}</p> : null}
+      {addError ? (
+        <p className="mt-2 text-[12px]" style={{ color: "var(--danger-text)" }}>
+          {addError}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -708,7 +742,10 @@ function BrandCreateModal({ open, onClose, onCreated, existingBrands = [] }) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "var(--sidebar-overlay)" }}
+    >
       <div className="w-full max-w-lg overflow-hidden rounded-xl" style={modalCardStyle}>
         <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: "1px solid var(--border-color)" }}>
           <div>
@@ -778,7 +815,8 @@ function BrandCreateModal({ open, onClose, onCreated, existingBrands = [] }) {
                       setLogoFile(null);
                       setLogoPreview("");
                     }}
-                    className="absolute -end-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white"
+                    className="absolute -end-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full"
+                    style={{ backgroundColor: "var(--danger)", color: "var(--text-inverse)" }}
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -844,7 +882,7 @@ export default function ProductEditorPage({ mode = "create", productId = null })
 
   const [productForm, setProductForm] = useState(blankProduct);
   const [variants, setVariants] = useState(() => [blankVariant()]);
-  const [expandedVariantKey, setExpandedVariantKey] = useState(undefined);
+  const [expandedVariantKey, setExpandedVariantKey] = useState(() => variants[0]?.localKey);
   const [initialized, setInitialized] = useState(false);
   const [tagInput, setTagInput] = useState("");
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -852,8 +890,15 @@ export default function ProductEditorPage({ mode = "create", productId = null })
   const [removedVariantIds, setRemovedVariantIds] = useState([]);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [dragVariantKey, setDragVariantKey] = useState(null);
+  const [errorKeys, setErrorKeys] = useState([]);
+  const [savedKey, setSavedKey] = useState(null);
   const createdProductIdRef = useRef(null);
   const normalizedTreeRef = useRef(null);
+  const fieldRefs = useRef({});
+  const variantRefs = useRef({});
+  const editSnapshotRef = useRef(null);
+  const scrollToEditingRef = useRef(false);
+  const focusSkuRef = useRef(false);
 
   const { data: categories = [] } = useQuery({
     queryKey: ["category-options"],
@@ -1277,6 +1322,136 @@ export default function ProductEditorPage({ mode = "create", productId = null })
     router.push("/admin/products");
   };
 
+  const getVariantErrors = (variant) => {
+    const errors = {};
+    if (!(variant.sku || "").trim()) errors.sku = t("skuRequired");
+    if (!(variant.title || "").trim()) errors.title = t("titleRequired");
+    if (variant.selling_price === "") errors.selling_price = t("priceRequired");
+    else if (Number(variant.selling_price) <= (Number(variant.cost_price) || 0)) errors.selling_price = t("priceGreaterThanCost");
+    return errors;
+  };
+
+  const snapshotVariant = (variant) => ({
+    localKey: variant.localKey,
+    values: {
+      sku: variant.sku,
+      title: variant.title,
+      description: variant.description,
+      cost_price: variant.cost_price,
+      selling_price: variant.selling_price,
+      quantity: variant.quantity,
+      attributes: JSON.parse(JSON.stringify(variant.attributes || {})),
+      images: [...(variant.images || [])],
+    },
+  });
+
+  const revealVariantErrors = (variant, focus) => {
+    setErrorKeys((previous) => (previous.includes(variant.localKey) ? previous : [...previous, variant.localKey]));
+    if (!focus) return;
+    const errors = getVariantErrors(variant);
+    const first = ["title", "sku", "selling_price"].find((field) => errors[field]);
+    const element = first ? fieldRefs.current[`${variant.localKey}-${first}`] : null;
+    if (element) {
+      element.focus();
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  };
+
+  const handleSaveVariant = (variant) => {
+    if (Object.keys(getVariantErrors(variant)).length) {
+      revealVariantErrors(variant, true);
+      return;
+    }
+    setErrorKeys((previous) => previous.filter((key) => key !== variant.localKey));
+    setSavedKey(variant.localKey);
+    setExpandedVariantKey("");
+  };
+
+  const handleAddVariant = () => {
+    scrollToEditingRef.current = true;
+    focusSkuRef.current = true;
+    addVariant();
+  };
+
+  const handleEditVariant = (variant) => {
+    const editing = variants.find((item) => item.localKey === expandedVariantKey);
+    if (editing && editing.localKey === variant.localKey) {
+      const element = fieldRefs.current[`${variant.localKey}-title`] || fieldRefs.current[`${variant.localKey}-sku`];
+      if (element) {
+        element.focus();
+        element.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      return;
+    }
+    if (variant._id && editSnapshotRef.current?.localKey !== variant.localKey) {
+      editSnapshotRef.current = snapshotVariant(variant);
+    }
+    scrollToEditingRef.current = true;
+    setExpandedVariantKey(variant.localKey);
+  };
+
+  const handleToggleVariant = (variant) => {
+    setExpandedVariantKey(expandedVariantKey === variant.localKey ? "" : variant.localKey);
+  };
+
+  const handleCancelVariantEdits = (variant) => {
+    const snapshot = editSnapshotRef.current;
+    if (snapshot?.localKey === variant.localKey) {
+      setVariants((previous) =>
+        previous.map((item) => (item.localKey === variant.localKey ? { ...item, ...snapshot.values } : item))
+      );
+    }
+    editSnapshotRef.current = null;
+    setErrorKeys((previous) => previous.filter((key) => key !== variant.localKey));
+    setExpandedVariantKey("");
+  };
+
+  const handleProductSubmit = () => {
+    const error = validate();
+    if (error) {
+      const invalidVariants = variants.filter((variant) => Object.keys(getVariantErrors(variant)).length > 0);
+      if (invalidVariants.length) {
+        setErrorKeys((previous) => [...new Set([...previous, ...invalidVariants.map((variant) => variant.localKey)])]);
+        setExpandedVariantKey(invalidVariants[0].localKey);
+        scrollToEditingRef.current = true;
+      }
+      toast.error(error);
+      return;
+    }
+    handleSave();
+  };
+
+  useEffect(() => {
+    if (!savedKey) return undefined;
+    const timer = setTimeout(() => setSavedKey(null), 1400);
+    return () => clearTimeout(timer);
+  }, [savedKey]);
+
+  useEffect(() => {
+    if (!expandedVariantKey) return;
+    const variant = variants.find((item) => item.localKey === expandedVariantKey);
+    if (variant?._id && editSnapshotRef.current?.localKey !== expandedVariantKey) {
+      editSnapshotRef.current = snapshotVariant(variant);
+    }
+  }, [expandedVariantKey, variants]);
+
+  useEffect(() => {
+    if (!scrollToEditingRef.current || !expandedVariantKey) return;
+    scrollToEditingRef.current = false;
+    const element = variantRefs.current[expandedVariantKey];
+    if (element) element.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [expandedVariantKey]);
+
+  useEffect(() => {
+    if (!focusSkuRef.current || !expandedVariantKey) return;
+    focusSkuRef.current = false;
+    const element = fieldRefs.current[`${expandedVariantKey}-sku`];
+    if (element) {
+      element.focus();
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [expandedVariantKey]);
+
   const isSaving = saveMutation.isPending;
 
   if (isEdit && productLoading) {
@@ -1297,7 +1472,7 @@ export default function ProductEditorPage({ mode = "create", productId = null })
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="max-w-sm rounded-xl p-6 text-center" style={cardStyle}>
-          <AlertTriangle className="mx-auto mb-3 h-8 w-8 text-red-500" />
+          <AlertTriangle className="mx-auto mb-3 h-8 w-8" style={{ color: "var(--danger-text)" }} />
           <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{tp("notFound")}</p>
           <p className="mt-1 text-[12px]" style={{ color: "var(--text-muted)" }}>{tp("notFoundBody")}</p>
           <button type="button" onClick={handleCancel} className="btn-primary mx-auto mt-4 h-10 px-4">
@@ -1310,52 +1485,76 @@ export default function ProductEditorPage({ mode = "create", productId = null })
 
   return (
     <>
-      <div className="mx-auto w-full max-w-[1360px] pb-4" style={{ color: "var(--text-primary)" }}>
-        <header className="sticky top-0 z-40 mb-5 py-3.5" style={{ backgroundColor: "var(--bg-primary)" }}>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 items-center gap-3">
-              <button
-                type="button"
-                onClick={handleCancel}
-                aria-label={tp("backToProducts")}
-                title={tp("backToProducts")}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-subtle"
-                style={{ border: "1px solid var(--border-color)", color: "var(--text-secondary)" }}
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  <span className="font-semibold uppercase tracking-[0.06em]">{tp("products")}</span>
-                  <ChevronRight className="h-3 w-3 shrink-0" />
-                  <span className="truncate">{isEdit ? t("title.edit") : t("title.create")}</span>
-                </div>
-                <h1 className="mt-0.5 truncate text-[20px] font-bold leading-7 tracking-tight" style={{ color: "var(--text-primary)" }}>
+      <div
+        className="product-editor-page flex flex-col overflow-hidden"
+        style={{ height: "calc(100dvh - var(--admin-topbar-height))", color: "var(--text-primary)" }}
+      >
+        <header
+          className="flex h-16 shrink-0 items-center justify-between gap-4 border-b px-6"
+          style={{ backgroundColor: "var(--bg-secondary)", borderColor: "var(--border-color)" }}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <button
+              type="button"
+              onClick={handleCancel}
+              aria-label={tp("backToProducts")}
+              title={tp("backToProducts")}
+              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors duration-150 hover:bg-subtle"
+              style={{ border: "1px solid var(--border-color)", color: "var(--text-secondary)" }}
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <div className="hidden items-center gap-2 text-[12px] leading-4 md:flex" style={{ color: "var(--text-muted)" }}>
+                <span className="font-semibold uppercase tracking-[0.06em]">{tp("products")}</span>
+                <ChevronRight className="h-3 w-3 shrink-0" />
+                <span className="truncate font-medium normal-case tracking-normal" style={{ color: "var(--text-secondary)" }}>
                   {isEdit ? t("title.edit") : t("title.create")}
-                </h1>
-                <p className="mt-0.5 truncate text-[12px]" style={{ color: "var(--text-muted)" }}>
-                  {isEdit ? t("page.editSubtitle") : t("page.createSubtitle")}
-                </p>
+                </span>
               </div>
+              <h1
+                className="truncate text-[18px] font-semibold leading-7 tracking-tight md:text-[22px]"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {isEdit ? t("title.edit") : t("title.create")}
+              </h1>
             </div>
+          </div>
 
-            <div className="flex items-center gap-2 sm:justify-end">
-              <button type="button" onClick={handleCancel} disabled={isSaving} className="btn-secondary h-9 px-4">
-                {ts("action.cancel")}
-              </button>
-              <SaveButton onClick={handleSave} disabled={isSaving} saving={isSaving} savingLabel={ts("state.saving")} idleLabel={isEdit ? t("form.update") : t("form.create")} className="h-9 px-4" />
-            </div>
+          <div className="ms-auto flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={isSaving}
+              className="btn-secondary header-action-btn h-10 cursor-pointer px-3 md:px-4"
+            >
+              {ts("action.cancel")}
+            </button>
+            <SaveButton
+              onClick={handleProductSubmit}
+              disabled={isSaving}
+              saving={isSaving}
+              savingLabel={ts("state.saving")}
+              idleLabel={
+                <>
+                  <span className="hidden md:inline">{isEdit ? t("form.update") : t("form.create")}</span>
+                  <span className="md:hidden">{isEdit ? ts("action.save") : ts("action.create")}</span>
+                </>
+              }
+              className="header-action-btn h-10 cursor-pointer px-3 md:px-4"
+            />
           </div>
         </header>
 
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
-          <div className="space-y-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-8 pt-4">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
+          <div className="flex flex-col gap-6">
             <SectionCard
               title={t("section.productInformation")}
               description={t("section.productInformationHint")}
-              icon={<Package className="h-4 w-4" />}
+              icon={<Package className="h-[18px] w-[18px]" />}
             >
-              <div className="space-y-4">
+              <div className="flex flex-col gap-5">
                 <Field label={t("form.name")} required hint={t("section.nameHint")}>
                   <input
                     type="text"
@@ -1378,195 +1577,207 @@ export default function ProductEditorPage({ mode = "create", productId = null })
             </SectionCard>
 
             <SectionCard
+              compact
               title={t("section.variants")}
               description={t("section.variantsHint")}
-              icon={<Layers className="h-4 w-4" />}
+              icon={<Layers className="h-[18px] w-[18px]" />}
               badge={`${variants.length}`}
               actions={
-                <button type="button" onClick={addVariant} className="btn-primary h-8 px-3 text-[12px]">
-                  <Plus className="h-3.5 w-3.5" /> {tp("addVariant")}
+                <button type="button" onClick={handleAddVariant} className="btn-primary h-10 cursor-pointer px-4 text-[13px]">
+                  <Plus className="h-4 w-4" /> {tp("addVariant")}
                 </button>
               }
             >
               {variants.length === 0 ? (
-                <div className="rounded-lg border border-dashed px-4 py-10 text-center" style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-input)" }}>
-                  <span className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full" style={{ backgroundColor: "var(--bg-card)", color: "var(--text-muted)" }}>
+                <div
+                  className="rounded-xl border border-dashed px-4 py-8 text-center"
+                  style={{ borderColor: "var(--border-color)", backgroundColor: "var(--bg-input)" }}
+                >
+                  <span
+                    className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-lg"
+                    style={{ backgroundColor: "var(--bg-card)", color: "var(--text-muted)" }}
+                  >
                     <Layers className="h-5 w-5" />
                   </span>
                   <p className="text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{t("section.noVariants")}</p>
-                  <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>{t("section.noVariantsHint")}</p>
-                  <button type="button" onClick={addVariant} className="btn-primary mx-auto mt-3 h-9 px-4 text-[12px]">
-                    <Plus className="h-3.5 w-3.5" /> {tp("addVariant")}
+                  <p className="mt-2 text-[12px]" style={{ color: "var(--text-muted)" }}>{t("section.noVariantsHint")}</p>
+                  <button type="button" onClick={handleAddVariant} className="btn-primary mx-auto mt-4 h-10 cursor-pointer px-4 text-[13px]">
+                    <Plus className="h-4 w-4" /> {tp("addVariant")}
                   </button>
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="flex flex-col gap-3">
                   {variants.map((variant, index) => {
-                    const expanded = expandedVariantKey === variant.localKey;
+                    const editing = expandedVariantKey === variant.localKey;
+                    const showErrors = errorKeys.includes(variant.localKey);
+                    const errors = showErrors ? getVariantErrors(variant) : {};
+                    const invalid = Object.keys(getVariantErrors(variant)).length > 0;
                     const priceWarning = variant.selling_price !== "" && Number(variant.selling_price) <= (Number(variant.cost_price) || 0);
+                    const outOfStock = Number(variant.quantity || 0) <= 0;
+                    const stockLabel = outOfStock ? ts("status.outOfStock") : `${ts("status.inStock")}: ${variant.quantity || 0}`;
+                    const firstImage = variant.images?.[0];
+                    const priceSet = variant.selling_price !== "";
+                    const priceLabel = priceSet ? `Rs ${Number(variant.selling_price).toLocaleString(locale)}` : t("notSet");
                     return (
                       <div
                         key={variant.localKey}
-                        className="overflow-visible rounded-xl transition-colors"
+                        ref={(element) => {
+                          if (element) variantRefs.current[variant.localKey] = element;
+                        }}
+                        className="overflow-visible rounded-xl"
                         style={{
-                          border: `1px solid ${expanded ? "color-mix(in srgb, var(--accent) 40%, var(--border-color))" : "var(--border-color)"}`,
+                          border: `1px solid ${showErrors ? "var(--danger)" : "var(--border-color)"}`,
                           backgroundColor: "var(--bg-card)",
+                          boxShadow: "var(--shadow-sm)",
+                          scrollMarginTop: 16,
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" && event.target.tagName === "INPUT") event.preventDefault();
                         }}
                       >
                         <div
-                          className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-3.5 py-3 sm:flex-nowrap"
+                          className="flex min-h-16 cursor-pointer items-center justify-between gap-3 border-b px-4 py-2"
                           style={{
-                            backgroundColor: expanded ? "var(--bg-card)" : "var(--bg-card-alt)",
-                            borderRadius: expanded ? "12px 12px 0 0" : 12,
-                            borderBottom: expanded ? "1px solid var(--border-color)" : "none",
+                            backgroundColor: savedKey === variant.localKey ? "var(--success-soft)" : "var(--bg-card-alt)",
+                            borderColor: "var(--border-color)",
+                            borderTopLeftRadius: 12,
+                            borderTopRightRadius: 12,
                           }}
-                          onClick={() => setExpandedVariantKey(expanded ? "" : variant.localKey)}
+                          onClick={() => handleToggleVariant(variant)}
                         >
-                          <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex min-w-0 items-center gap-3">
                             <span
-                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
                               style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)", border: "1px solid color-mix(in srgb, var(--accent) 25%, transparent)" }}
                             >
                               {index + 1}
                             </span>
+                            <span
+                              className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg"
+                              style={{ border: "1px solid var(--border-color)", backgroundColor: "var(--bg-input)" }}
+                            >
+                              {firstImage ? (
+                                <FallbackImage
+                                  src={firstImage.preview || getImageUrl(firstImage.metadata?.img_url)}
+                                  alt=""
+                                  className="h-10 w-10 object-cover"
+                                />
+                              ) : (
+                                <ImageIcon className="h-4 w-4" style={{ color: "var(--text-muted)" }} />
+                              )}
+                            </span>
                             <div className="min-w-0">
-                              <p className="truncate font-mono text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>
-                                {variant.sku || tp("variantNumber", { number: index + 1 })}
+                              <div className="flex items-center gap-2">
+                                <p className="truncate text-[14px] font-semibold leading-5" style={{ color: "var(--text-primary)" }}>
+                                  {variant.title || t("untitledVariant")}
+                                </p>
+                                {showErrors ? (
+                                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: "var(--danger)" }} aria-hidden="true" />
+                                ) : null}
+                                {savedKey === variant.localKey ? (
+                                  <Check className="h-4 w-4 shrink-0" style={{ color: "var(--success-text)" }} />
+                                ) : null}
+                              </div>
+                              <p className="truncate text-[12px] leading-4" style={{ color: "var(--text-muted)" }}>
+                                SKU: {variant.sku || "—"}
                               </p>
-                              <p className="mt-0.5 truncate text-[11px]" style={{ color: "var(--text-muted)" }}>
-                                {variant.title || tp("variantDetails")}
+                              <p
+                                className="mt-0.5 truncate text-[12px] font-semibold leading-4 md:hidden"
+                                style={{ color: priceSet ? "var(--text-primary)" : "var(--text-muted)" }}
+                              >
+                                {priceLabel}
                               </p>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1">
+                          <div className="flex shrink-0 items-center gap-1">
+                            <div className="me-2 hidden shrink-0 flex-col items-end md:flex">
+                              <span className="text-[11px] font-medium uppercase tracking-[0.06em]" style={{ color: "var(--text-muted)" }}>
+                                {tp("sellingPrice")}
+                              </span>
+                              <span
+                                className="text-[14px] font-bold"
+                                style={{ color: priceSet ? "var(--text-primary)" : "var(--text-muted)" }}
+                              >
+                                {priceLabel}
+                              </span>
+                            </div>
                             <span
-                              className="mr-1 hidden rounded-full px-2 py-0.5 text-[10px] font-semibold sm:inline-flex"
-                              style={{ backgroundColor: "var(--bg-tertiary)", color: "var(--text-secondary)" }}
+                              className="rounded-full px-2 py-1 text-[11px] font-semibold"
+                              style={{
+                                backgroundColor: outOfStock ? "var(--danger-soft)" : "var(--success-soft)",
+                                color: outOfStock ? "var(--danger-text)" : "var(--success-text)",
+                              }}
                             >
-                              {variant.selling_price !== "" ? Number(variant.selling_price).toLocaleString(locale) : "—"}
+                              {stockLabel}
                             </span>
-                            <span
-                              className="mr-1 hidden rounded-full px-2 py-0.5 text-[10px] font-semibold sm:inline-flex"
-                              style={{ backgroundColor: "var(--bg-tertiary)", color: "var(--text-muted)" }}
-                            >
-                              {t("section.stock")}: {variant.quantity || 0}
-                            </span>
-                            <IconButton title={ts("action.duplicate")} onClick={() => duplicateVariant(variant)}>
-                              <Copy className="h-4 w-4" />
+                            <IconButton title={t("editVariant")} onClick={() => handleEditVariant(variant)}>
+                              <Pencil className="h-4 w-4" />
                             </IconButton>
-                            <IconButton title={ts("action.delete")} danger onClick={() => requestRemoveVariant(variant)}>
+                            <IconButton title={t("deleteVariant")} danger onClick={() => requestRemoveVariant(variant)}>
                               <Trash2 className="h-4 w-4" />
                             </IconButton>
-                            <ChevronDown
-                              className={`h-4 w-4 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`}
+                            <button
+                              type="button"
+                              title={editing ? t("collapseVariant") : t("expandVariant")}
+                              aria-label={editing ? t("collapseVariant") : t("expandVariant")}
+                              aria-expanded={editing}
+                              aria-controls={`variant-body-${variant.localKey}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                handleToggleVariant(variant);
+                              }}
+                              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors duration-150 hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                               style={{ color: "var(--text-muted)" }}
-                            />
+                            >
+                              <ChevronDown className={`h-4 w-4 transition-transform duration-150 ${editing ? "rotate-180" : ""}`} />
+                            </button>
                           </div>
                         </div>
 
-                        {expanded ? (
-                          <div className="space-y-6 p-4 sm:p-5">
-                            <div>
-                              <SubHeading className="mb-2.5">{t("identification")}</SubHeading>
-                              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                                <Field label="SKU" required hint={variant._id ? t("section.skuLocked") : undefined}>
+                        {editing ? (
+                          <div
+                            id={`variant-body-${variant.localKey}`}
+                            style={{ backgroundColor: "var(--bg-card-alt)", animation: "slideUp 180ms ease" }}
+                          >
+                            <div className="flex flex-col gap-5 p-5">
+                              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                <Field label="SKU" required hint={variant._id ? t("section.skuLocked") : undefined} error={errors.sku} tight>
                                   <input
+                                    ref={(element) => {
+                                      if (element) fieldRefs.current[`${variant.localKey}-sku`] = element;
+                                    }}
                                     type="text"
                                     value={variant.sku}
                                     readOnly={!!variant._id}
                                     onChange={(event) => updateVariant(variant.localKey, "sku", event.target.value)}
                                     placeholder={t("skuPlaceholder")}
                                     className={`${fieldClass} font-mono ${variant._id ? "cursor-not-allowed opacity-60" : ""}`}
+                                    style={errors.sku ? { borderColor: "var(--danger)" } : undefined}
                                   />
                                 </Field>
-                                <Field label={tp("variantTitle")} required>
+                                <Field label={tp("variantTitle")} required error={errors.title} tight>
                                   <input
+                                    ref={(element) => {
+                                      if (element) fieldRefs.current[`${variant.localKey}-title`] = element;
+                                    }}
                                     type="text"
                                     value={variant.title}
                                     onChange={(event) => updateVariant(variant.localKey, "title", event.target.value)}
                                     placeholder={t("titlePlaceholder")}
                                     className={fieldClass}
+                                    style={errors.title ? { borderColor: "var(--danger)" } : undefined}
                                   />
                                 </Field>
-                              </div>
-                              <div className="mt-3">
-                                <Field label={tp("variantDescription")}>
-                                  <textarea
-                                    rows={2}
-                                    value={variant.description}
-                                    onChange={(event) => updateVariant(variant.localKey, "description", event.target.value)}
-                                    placeholder={t("descPlaceholder")}
-                                    className={textareaClass}
-                                  />
-                                </Field>
-                              </div>
-                            </div>
-
-                            {attributeTree.length > 0 ? (
-                              <div>
-                                <SubHeading className="mb-2.5">{t("categoryAttributes")}</SubHeading>
-                                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                                  {attributeTree.map((mainAttribute) => {
-                                    const subAttributes = Array.isArray(mainAttribute.sub_attributes) ? mainAttribute.sub_attributes : [];
-                                    const directValues = Array.isArray(mainAttribute.values)
-                                      ? mainAttribute.values.map((value) => (typeof value === "string" ? value : value?.label || value?.value)).filter(Boolean)
-                                      : [];
-                                    const group = variant.attributes?.[mainAttribute.name] || {};
-
-                                    if (subAttributes.length) {
-                                      return subAttributes.map((subAttribute) => {
-                                        const values = Array.isArray(subAttribute.values)
-                                          ? subAttribute.values.map((value) => (typeof value === "string" ? value : value?.label || value?.value)).filter(Boolean)
-                                          : [];
-                                        return (
-                                          <Field key={`${mainAttribute._id}-${subAttribute._id}`} label={subAttribute.name}>
-                                            <AttributeValueSelect
-                                              attribute={subAttribute}
-                                              values={values}
-                                              selectedValue={group?.[subAttribute.name] || ""}
-                                              onChange={(value) => updateVariantAttribute(variant.localKey, mainAttribute.name, subAttribute.name, value)}
-                                            />
-                                          </Field>
-                                        );
-                                      });
-                                    }
-
-                                    if (directValues.length) {
-                                      return (
-                                        <Field key={mainAttribute._id} label={mainAttribute.name}>
-                                          <AttributeValueSelect
-                                            attribute={{ _id: mainAttribute._id, name: mainAttribute.name }}
-                                            values={directValues}
-                                            selectedValue={group?.[mainAttribute.name] || ""}
-                                            onChange={(value) => updateVariantAttribute(variant.localKey, mainAttribute.name, mainAttribute.name, value)}
-                                          />
-                                        </Field>
-                                      );
-                                    }
-
-                                    return null;
-                                  })}
-                                </div>
-                              </div>
-                            ) : null}
-
-                            <div>
-                              <SubHeading className="mb-2.5">{tp("pricingAndStock")}</SubHeading>
-                              <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-                                <Field label={tp("costPrice")}>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    inputMode="decimal"
-                                    value={variant.cost_price}
-                                    onChange={(event) => updateVariant(variant.localKey, "cost_price", event.target.value)}
-                                    placeholder="0.00"
-                                    className={fieldClass}
-                                  />
-                                </Field>
-                                <Field label={tp("sellingPrice")} required>
-                                  <input
+                                <Field
+                                  label={tp("sellingPrice")}
+                                  required
+                                  error={errors.selling_price || (priceWarning ? t("priceGreaterThanCost") : undefined)}
+                                  tight
+                                >
+                                  <CurrencyInput
+                                    inputRef={(element) => {
+                                      if (element) fieldRefs.current[`${variant.localKey}-selling_price`] = element;
+                                    }}
                                     type="number"
                                     min="0"
                                     step="0.01"
@@ -1574,10 +1785,10 @@ export default function ProductEditorPage({ mode = "create", productId = null })
                                     value={variant.selling_price}
                                     onChange={(event) => updateVariant(variant.localKey, "selling_price", event.target.value)}
                                     placeholder="0.00"
-                                    className={fieldClass}
+                                    style={errors.selling_price || priceWarning ? { borderColor: "var(--danger)" } : undefined}
                                   />
                                 </Field>
-                                <Field label={tp("quantity")} className="col-span-2 lg:col-span-1">
+                                <Field label={tp("quantity")} tight>
                                   <input
                                     type="number"
                                     min="0"
@@ -1595,27 +1806,94 @@ export default function ProductEditorPage({ mode = "create", productId = null })
                                     className={fieldClass}
                                   />
                                 </Field>
+                                <Field label={tp("variantDescription")} className="md:col-span-2" tight>
+                                  <textarea
+                                    rows={2}
+                                    value={variant.description}
+                                    onChange={(event) => updateVariant(variant.localKey, "description", event.target.value)}
+                                    placeholder={t("descPlaceholder")}
+                                    className={variantTextareaClass}
+                                  />
+                                </Field>
                               </div>
-                              {priceWarning ? (
-                                <div
-                                  className="mt-2.5 flex items-center gap-2 rounded-lg px-3 py-2"
-                                  style={{ backgroundColor: "var(--danger-soft)", border: "1px solid color-mix(in srgb, var(--danger) 24%, transparent)" }}
-                                >
-                                  <AlertTriangle className="h-4 w-4 shrink-0" style={{ color: "var(--danger)" }} />
-                                  <p className="text-[11px] font-medium" style={{ color: "var(--danger-text)" }}>{t("priceGreaterThanCost")}</p>
-                                </div>
-                              ) : null}
-                            </div>
 
+                          {attributeTree.length > 0 ? (
                             <div>
-                              <div className="mb-2.5 flex items-center justify-between">
-                                <SubHeading>{t("productImages")}</SubHeading>
-                                <span className="text-[10px] font-medium" style={{ color: "var(--text-muted)" }}>
-                                  {t("section.imageCount", { count: variant.images.length })}
-                                </span>
+                              <VariantGroupLabel count={attributeTree.length} className="mb-3">
+                                {t("categoryAttributes")}
+                              </VariantGroupLabel>
+                              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                {attributeTree.map((mainAttribute) => {
+                                  const subAttributes = Array.isArray(mainAttribute.sub_attributes) ? mainAttribute.sub_attributes : [];
+                                  const directValues = Array.isArray(mainAttribute.values)
+                                    ? mainAttribute.values.map((value) => (typeof value === "string" ? value : value?.label || value?.value)).filter(Boolean)
+                                    : [];
+                                  const group = variant.attributes?.[mainAttribute.name] || {};
+
+                                  if (subAttributes.length) {
+                                    return subAttributes.map((subAttribute) => {
+                                      const values = Array.isArray(subAttribute.values)
+                                        ? subAttribute.values.map((value) => (typeof value === "string" ? value : value?.label || value?.value)).filter(Boolean)
+                                        : [];
+                                      return (
+                                        <div
+                                          key={`${mainAttribute._id}-${subAttribute._id}`}
+                                          className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4"
+                                        >
+                                          <span
+                                            className="w-full shrink-0 text-[13px] font-medium leading-5 sm:w-[40%]"
+                                            style={{ color: "var(--text-secondary)" }}
+                                          >
+                                            {subAttribute.name}
+                                          </span>
+                                          <div className="min-w-0 flex-1">
+                                            <AttributeValueSelect
+                                              attribute={subAttribute}
+                                              values={values}
+                                              selectedValue={group?.[subAttribute.name] || ""}
+                                              onChange={(value) => updateVariantAttribute(variant.localKey, mainAttribute.name, subAttribute.name, value)}
+                                            />
+                                          </div>
+                                        </div>
+                                      );
+                                    });
+                                  }
+
+                                  if (directValues.length) {
+                                    return (
+                                      <div
+                                        key={mainAttribute._id}
+                                        className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4"
+                                      >
+                                        <span
+                                          className="w-full shrink-0 text-[13px] font-medium leading-5 sm:w-[40%]"
+                                          style={{ color: "var(--text-secondary)" }}
+                                        >
+                                          {mainAttribute.name}
+                                        </span>
+                                        <div className="min-w-0 flex-1">
+                                          <AttributeValueSelect
+                                            attribute={{ _id: mainAttribute._id, name: mainAttribute.name }}
+                                            values={directValues}
+                                            selectedValue={group?.[mainAttribute.name] || ""}
+                                            onChange={(value) => updateVariantAttribute(variant.localKey, mainAttribute.name, mainAttribute.name, value)}
+                                          />
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+
+                                  return null;
+                                })}
                               </div>
+                            </div>
+                          ) : null}
+
+                          <div>
+                            <VariantGroupLabel count={variant.images.length}>{t("productImages")}</VariantGroupLabel>
+                            <div className="flex flex-col gap-4">
                               <div
-                                className="rounded-xl border-2 border-dashed p-4 text-center transition-colors"
+                                className="flex min-h-[112px] flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition-colors duration-150"
                                 style={{
                                   borderColor: dragVariantKey === variant.localKey ? "var(--accent)" : "var(--border-color)",
                                   backgroundColor: dragVariantKey === variant.localKey ? "var(--accent-soft)" : "var(--bg-input)",
@@ -1642,7 +1920,7 @@ export default function ProductEditorPage({ mode = "create", productId = null })
                                   processVariantImages(variant.localKey, event.dataTransfer.files);
                                 }}
                               >
-                                <label className="flex cursor-pointer flex-col items-center gap-1.5">
+                                <label className="flex cursor-pointer flex-col items-center gap-2">
                                   <input
                                     type="file"
                                     multiple
@@ -1653,30 +1931,38 @@ export default function ProductEditorPage({ mode = "create", productId = null })
                                       event.target.value = "";
                                     }}
                                   />
-                                  <span className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ backgroundColor: "var(--bg-card)", color: "var(--text-muted)" }}>
-                                    <Upload className="h-4 w-4" />
+                                  <span
+                                    className="flex h-10 w-10 items-center justify-center rounded-lg"
+                                    style={{ backgroundColor: "var(--bg-card)", color: "var(--text-muted)" }}
+                                  >
+                                    <Upload className="h-5 w-5" />
                                   </span>
-                                  <span className="text-[12px] font-medium" style={{ color: "var(--text-secondary)" }}>{t("section.dropImages")}</span>
-                                  <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>{t("section.imageFormats")}</span>
+                                  <span className="text-[13px] font-medium" style={{ color: "var(--text-secondary)" }}>
+                                    {ts("media.upload")}
+                                  </span>
+                                  <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>
+                                    {t("section.imageFormats")}
+                                  </span>
                                 </label>
                               </div>
                               {variant.images.length > 0 ? (
-                                <div className="mt-3 flex flex-wrap gap-2.5">
+                                <div className="flex flex-wrap gap-2">
                                   {variant.images.map((image, imageIndex) => (
                                     <div
                                       key={`${image.file?.name || image.metadata?.img_url || "image"}-${imageIndex}`}
-                                      className="group relative overflow-hidden rounded-lg"
+                                      className="group relative h-20 w-20 overflow-hidden rounded-lg"
                                       style={{ border: "1px solid var(--border-color)", boxShadow: "var(--shadow-sm)" }}
                                     >
                                       <FallbackImage
                                         src={image.preview || getImageUrl(image.metadata?.img_url)}
                                         alt={image.file?.name || ts("label.image")}
-                                        className="h-[76px] w-[76px] object-cover"
+                                        className="h-20 w-20 object-cover"
                                       />
                                       <button
                                         type="button"
                                         onClick={() => removeVariantImage(variant.localKey, imageIndex)}
-                                        className="absolute end-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-white opacity-0 shadow transition-opacity group-hover:opacity-100"
+                                        className="absolute end-1 top-1 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full opacity-0 shadow transition-opacity duration-150 group-hover:opacity-100"
+                                        style={{ backgroundColor: "var(--danger)", color: "var(--text-inverse)" }}
                                         aria-label={ts("media.remove")}
                                       >
                                         <X className="h-3 w-3" />
@@ -1684,13 +1970,50 @@ export default function ProductEditorPage({ mode = "create", productId = null })
                                     </div>
                                   ))}
                                 </div>
-                              ) : (
-                                <div className="mt-2 flex items-center gap-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                                  <ImageIcon className="h-3.5 w-3.5" /> {tp("noImagesAvailable")}
-                                </div>
-                              )}
+                              ) : null}
                             </div>
                           </div>
+                        </div>
+
+                        <div
+                          className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-4"
+                          style={{
+                            backgroundColor: "var(--bg-card-alt)",
+                            borderColor: "var(--border-color)",
+                            borderBottomLeftRadius: 12,
+                            borderBottomRightRadius: 12,
+                          }}
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            {showErrors && invalid ? (
+                              <>
+                                <AlertTriangle className="h-4 w-4 shrink-0" style={{ color: "var(--text-muted)" }} />
+                                <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>
+                                  {t("fillRequiredToSave")}
+                                </span>
+                              </>
+                            ) : null}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {variant._id ? (
+                              <button
+                                type="button"
+                                onClick={() => handleCancelVariantEdits(variant)}
+                                className="btn-secondary h-10 cursor-pointer px-4"
+                              >
+                                {ts("action.cancel")}
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => handleSaveVariant(variant)}
+                              className="btn-primary h-10 cursor-pointer px-4"
+                            >
+                              <Check className="h-4 w-4" /> {t("saveVariant")}
+                            </button>
+                          </div>
+                        </div>
+                        </div>
                         ) : null}
                       </div>
                     );
@@ -1700,9 +2023,9 @@ export default function ProductEditorPage({ mode = "create", productId = null })
             </SectionCard>
           </div>
 
-          <div className="space-y-5">
-            <SectionCard title={t("section.organization")} description={t("section.organizationHint")} icon={<Tag className="h-4 w-4" />}>
-              <div className="space-y-4">
+          <div className="flex flex-col gap-6">
+            <SectionCard title={t("section.organization")} description={t("section.organizationHint")} icon={<Tag className="h-[18px] w-[18px]" />}>
+              <div className="flex flex-col gap-4">
                 <Field label={t("form.category")} required>
                   <SearchPicker
                     value={productForm.category_id}
@@ -1746,8 +2069,8 @@ export default function ProductEditorPage({ mode = "create", productId = null })
               </div>
             </SectionCard>
 
-            <SectionCard title={t("section.status")} description={t("section.statusHint")} icon={<Check className="h-4 w-4" />}>
-              <div className="space-y-4">
+            <SectionCard title={t("section.status")} description={t("section.statusHint")} icon={<Check className="h-[18px] w-[18px]" />}>
+              <div className="flex flex-col gap-4">
                 <Field label={ts("label.status")}>
                   <select
                     value={productForm.status}
@@ -1759,20 +2082,28 @@ export default function ProductEditorPage({ mode = "create", productId = null })
                   </select>
                 </Field>
                 <Field label={t("form.tax")} hint={t("section.taxHint")}>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={productForm.tax}
-                    onChange={(event) => updateProduct("tax", event.target.value)}
-                    placeholder="0"
-                    className={fieldClass}
-                  />
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={productForm.tax}
+                      onChange={(event) => updateProduct("tax", event.target.value)}
+                      placeholder="0"
+                      className={`${fieldClass} pe-8`}
+                    />
+                    <span
+                      className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-[13px] font-medium"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      %
+                    </span>
+                  </div>
                 </Field>
               </div>
             </SectionCard>
 
-            <SectionCard title={t("section.tags")} description={t("section.tagsHint")} icon={<Tag className="h-4 w-4" />}>
+            <SectionCard title={t("section.tags")} description={t("section.tagsHint")} icon={<Tag className="h-[18px] w-[18px]" />}>
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -1790,25 +2121,33 @@ export default function ProductEditorPage({ mode = "create", productId = null })
                 <button
                   type="button"
                   onClick={addTag}
-                  className="btn-secondary h-10 w-10 shrink-0 px-0"
+                  className="btn-primary h-10 w-10 shrink-0 cursor-pointer rounded-lg px-0"
+                  style={{ opacity: tagInput.trim() ? undefined : 0.55 }}
                   aria-label={ts("action.add")}
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-[18px] w-[18px]" strokeWidth={2.25} style={{ color: "var(--accent-text)" }} />
                 </button>
               </div>
               {productForm.tag_names.length > 0 ? (
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="mt-4 flex flex-wrap gap-2">
                   {productForm.tag_names.map((tagName) => (
                     <span
                       key={tagName}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium"
-                      style={{ backgroundColor: "var(--bg-tertiary)", border: "1px solid var(--border-color)", color: "var(--text-secondary)" }}
+                      className="inline-flex items-center gap-2 rounded-full py-1 ps-3 pe-2 text-[12px] font-medium"
+                      style={{ backgroundColor: "var(--accent-soft)", border: "1px solid color-mix(in srgb, var(--accent) 20%, transparent)", color: "var(--accent)" }}
                     >
                       {tagName}
                       <button
                         type="button"
                         onClick={() => removeTag(tagName)}
-                        className="flex h-4 w-4 items-center justify-center rounded transition-colors hover:bg-black/10"
+                        className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full transition-colors duration-150"
+                        style={{ color: "var(--accent)" }}
+                        onMouseEnter={(event) => {
+                          event.currentTarget.style.backgroundColor = "color-mix(in srgb, var(--accent) 16%, transparent)";
+                        }}
+                        onMouseLeave={(event) => {
+                          event.currentTarget.style.backgroundColor = "transparent";
+                        }}
                         aria-label={`${ts("action.remove")} ${tagName}`}
                       >
                         <X className="h-3 w-3" />
@@ -1817,12 +2156,12 @@ export default function ProductEditorPage({ mode = "create", productId = null })
                   ))}
                 </div>
               ) : (
-                <p className="mt-2 text-[11px]" style={{ color: "var(--text-muted)" }}>{t("section.noTags")}</p>
+                <p className="mt-2 text-[12px]" style={{ color: "var(--text-muted)" }}>{t("section.noTags")}</p>
               )}
             </SectionCard>
 
-            <SectionCard title={t("form.perishable")} description={t("form.perishableHint")} icon={<Clock3 className="h-4 w-4" />}>
-              <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2.5 transition-colors hover:bg-row-hover" style={{ border: "1px solid var(--border-color)" }}>
+            <SectionCard title={t("form.perishable")} description={t("form.perishableHint")} icon={<Clock3 className="h-[18px] w-[18px]" />}>
+              <label className="flex cursor-pointer items-center gap-3 rounded-lg p-3 transition-colors duration-150 hover:bg-row-hover" style={{ border: "1px solid var(--border-color)", backgroundColor: "var(--bg-input)" }}>
                 <input
                   type="checkbox"
                   checked={productForm.isPerishable}
@@ -1838,14 +2177,14 @@ export default function ProductEditorPage({ mode = "create", productId = null })
                   className="h-4 w-4 rounded"
                   style={{ accentColor: "var(--accent)" }}
                 />
-                <span className="text-[12px] font-medium" style={{ color: "var(--text-secondary)" }}>{t("form.perishable")}</span>
+                <span className="text-[13px] font-medium" style={{ color: "var(--text-secondary)" }}>{t("form.perishable")}</span>
               </label>
               <div
                 aria-hidden={!productForm.isPerishable}
                 className={`overflow-hidden transition-[max-height,opacity,margin] duration-200 ease-in-out ${productForm.isPerishable ? "mt-3 max-h-72 opacity-100" : "mt-0 max-h-0 opacity-0"}`}
               >
                 <div className="rounded-lg border p-3" style={{ borderColor: "color-mix(in srgb, var(--accent) 22%, var(--border-color))", backgroundColor: "var(--bg-input)" }}>
-                  <div className="grid grid-cols-[minmax(0,1fr)_112px] gap-2">
+                  <div className="grid grid-cols-[minmax(0,1fr)_112px] gap-3">
                     <Field label={t("form.expiryTitle")} required>
                       <input
                         type="number"
@@ -1870,10 +2209,11 @@ export default function ProductEditorPage({ mode = "create", productId = null })
                       </select>
                     </Field>
                   </div>
-                  <p className="mt-1.5 text-[10px] leading-4" style={{ color: "var(--text-muted)" }}>{t("form.expiryHint")}</p>
+                  <p className="mt-2 text-[12px] leading-4" style={{ color: "var(--text-muted)" }}>{t("form.expiryHint")}</p>
                 </div>
               </div>
             </SectionCard>
+          </div>
           </div>
         </div>
       </div>
@@ -1906,7 +2246,10 @@ export default function ProductEditorPage({ mode = "create", productId = null })
       />
 
       {deleteTarget ? (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 backdrop-blur-sm"
+          style={{ backgroundColor: "var(--sidebar-overlay)" }}
+        >
           <div className="w-full max-w-sm rounded-xl p-5" style={modalCardStyle}>
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: "var(--danger-soft)" }}>
@@ -1920,10 +2263,10 @@ export default function ProductEditorPage({ mode = "create", productId = null })
               </div>
             </div>
             <div className="mt-5 flex gap-2">
-              <button type="button" onClick={() => setDeleteTarget(null)} className="btn-secondary h-9 flex-1">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="btn-secondary h-10 flex-1 cursor-pointer">
                 {ts("action.cancel")}
               </button>
-              <button type="button" onClick={confirmRemoveVariant} className="btn-danger h-9 flex-1">
+              <button type="button" onClick={confirmRemoveVariant} className="btn-danger h-10 flex-1 cursor-pointer">
                 {ts("action.delete")}
               </button>
             </div>

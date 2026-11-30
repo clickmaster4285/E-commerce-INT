@@ -25,8 +25,8 @@ const productImagesUpload = createImageUpload({
 // req.files array, req.imageMetadata[i]). Files pehle hi validate + save ho chuki hoti hain.
 const validateProductImages = (req, res, next) => {
   const saved = Array.isArray(req.files) ? req.files : req.files?.images || [];
-  if (!saved.length) return next();
   req.files = saved;
+  if (!saved.length) return next();
   req.imageMetadata = saved.map((file) => ({
     originalName: file.originalname,
     img_size: file.img_size,
