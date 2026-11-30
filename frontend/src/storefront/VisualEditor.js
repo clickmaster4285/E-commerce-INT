@@ -7,8 +7,10 @@
    • Click → element select (editor sidebar me "Element" panel: color,
      background, font, spacing, alignment, scale ...). Links / buttons
      edit mode me kaam nahi karte (View mode me karte hain).
-   • Theme se aane wala text (heading, button label, FAQ ...) → dobara click /
-     double-click / "Edit text" → wahin text box. Har keystroke live draft me,
+   • Double click → pointer ke neeche wala asli element seedha select + toolbar
+     (parent levels se guzarna nahi).
+   • Theme / built-in text (heading, button label, "Shopping Cart" ...) → select ke
+     baad dobara click / "Edit text" → wahin text box. Har keystroke live draft me,
      poori editing = ek undo step. Enter = done, Esc = wapas.
    • Draft editor hi badalta hai (postMessage) — yahan sirf UI.
    Keys / CSS: storefront/elementStyles.js
@@ -17,10 +19,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
-import { AlignCenter, AlignLeft, AlignRight, ArrowUpLeft, Minus, PencilLine, Plus, RotateCcw, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowUpLeft, Layers, Minus, PencilLine, Plus, RotateCcw, Square, X } from "lucide-react";
 import { sendToEditor, useStoreTheme } from "./ThemeProvider";
 import { QuickToolButtons, QuickToolPanel } from "./EditorQuickTools";
-import { KIND_PROPS, editableTarget, elementKeyFor, elementKind, elementLabel, elementSelector, parseElementKey } from "./elementStyles";
+import { TEXT_MAX, keysForText } from "./textKeys";
+import { useTranslation } from "@/i18n/LanguageProvider";
+import { KIND_PROPS, countForKey, editableTarget, elementAtPoint, elementKeyFor, elementsForKey, elementKind, elementLabel, elementSelector, parseElementKey } from "./elementStyles";
 
 const UI_ATTR = { "data-sf-editor-ui": "" };
 
@@ -28,14 +32,26 @@ const UI_ATTR = { "data-sf-editor-ui": "" };
 const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
 const strip = (s) => s.replace(/^[\s“”"'«»—–-]+|[\s“”"'«»—–-]+$/g, "");
 
-/** Element ka text kisi theme field ki value se milta hai? → woh field (inline editing) */
-function findField(el, fields, sectionKey) {
-  const text = norm(el.textContent);
-  if (!text || text.length > 1200) return null;
+/** Element ka text kisi theme field ki value se milta hai? → woh field (inline editing).
+    Na mile to built-in store text (locales/*.json, storefront/textOverrides.js) — "Shopping Cart" jaise.
+    Product / category naam jaisa store data kabhi match nahi hota → editable nahi. */
+function findField(el, fields, sectionKey, locale) {
+  const full = norm(el.textContent);
+  if (!full || full.length > 1200) return null;
+  // Poora text, phir sirf element ka APNA text (bachchon ke bina) — "Cart" + badge "3" jaise button
+  const own = norm([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" "));
+  const candidates = own && own !== full ? [full, own] : [full];
   const pool = [...fields.filter((f) => f.sectionKey === sectionKey), ...fields.filter((f) => f.sectionKey === "*")];
-  for (const f of pool) {
-    const v = norm(f.value);
-    if (v && (v === text || strip(v) === strip(text))) return f;
+  for (const text of candidates) {
+    for (const f of pool) {
+      const v = norm(f.value);
+      if (v && (v === text || strip(v) === strip(text))) return f;
+    }
+  }
+  if (!locale) return null;
+  for (const text of candidates) {
+    const keys = keysForText(text);
+    if (keys.length) return { id: `i|${locale}|${keys.join(",")}`, sectionKey: "*", value: text, multiline: text.length > 60, max: TEXT_MAX };
   }
   return null;
 }
@@ -62,10 +78,17 @@ function computedInfo(el) {
     b: Math.round(parseFloat(cs[`${prop}Bottom`]) || 0),
     l: Math.round(parseFloat(cs[`${prop}Left`]) || 0),
   });
+  const fontPx = parseFloat(cs.fontSize) || 16;
+  const linePx = parseFloat(cs.lineHeight); // "normal" → NaN
+  const spacingPx = parseFloat(cs.letterSpacing); // "normal" → NaN
   return {
     color: toHex(cs.color),
     background: toHex(cs.backgroundColor),
-    fontSize: Math.round(parseFloat(cs.fontSize) || 16),
+    borderColor: toHex(cs.borderTopColor),
+    borderWidth: Math.round(parseFloat(cs.borderTopWidth) || 0),
+    lineHeight: Number.isFinite(linePx) ? Math.round((linePx / fontPx) * 100) : 120,
+    letterSpacing: Number.isFinite(spacingPx) ? Math.round((spacingPx / fontPx) * 100) : 0,
+    fontSize: Math.round(fontPx),
     fontWeight: Number(cs.fontWeight) || 400,
     textAlign: cs.textAlign,
     radius: Math.round(parseFloat(cs.borderTopLeftRadius) || 0),
@@ -82,6 +105,9 @@ const rectOf = (el) => {
   const r = el.getBoundingClientRect();
   return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) };
 };
+
+// Edit mode me store tak na pahunchne wale release / drag events (press wale alag handlers me)
+const RELEASE_EVENTS = ["pointerup", "mouseup", "dragstart"];
 
 const isEditorUi = (el) => Boolean(el?.closest?.("[data-sf-editor-ui],[data-editor-toolbar]"));
 
@@ -339,6 +365,14 @@ export default function VisualEditor() {
   const [editing, setEditing] = useState(null); // { el, field }
   const [tool, setTool] = useState(null); // { key, id } — toolbar ka khula quick panel
   const fieldsRef = useRef(editableFields);
+  // List item select karne par poori list (default) ya sirf woh ek — toolbar toggle, agli selections ke liye yaad
+  const groupRef = useRef(true);
+  // Built-in text overrides isi language ke liye save hote hain (preview ki language)
+  const { locale } = useTranslation();
+  const localeRef = useRef(locale);
+  useEffect(() => {
+    localeRef.current = locale;
+  }, [locale]);
   const justResized = useRef(false);
   const hoverMoved = useRef(false); // click ke baad same jagah par bhi hover dobara nikalo // resize drag ke foran baad wala click ignore
   useEffect(() => {
@@ -348,28 +382,45 @@ export default function VisualEditor() {
   const select = useCallback(
     (target) => {
       const el = editableTarget(target);
-      const key = el && elementKeyFor(el, pathname);
-      if (!key) return;
-      const field = findField(el, fieldsRef.current || [], sectionKeyOf(key));
-      selectedRef.current = { el, key };
+      const single = el && elementKeyFor(el, pathname);
+      if (!single) return;
+      // List item (product cards, category tiles, brand logos …) → poori list ek key ("tag.*")
+      const listKey = elementKeyFor(el, pathname, { group: true });
+      const canGroup = Boolean(listKey && listKey !== single);
+      const group = canGroup && groupRef.current;
+      const key = group ? listKey : single;
+      const groupCount = group ? countForKey(key) : 1;
+      const field = findField(el, fieldsRef.current || [], sectionKeyOf(key), localeRef.current);
+      selectedRef.current = { el, key, group };
       const info = computedInfo(el);
       const kind = elementKind(el);
       const label = elementLabel(el, kind);
-      setSel({ el, key, kind, label, rect: rectOf(el), field, fontSize: info.fontSize, computed: info });
-      sendToEditor("element:select", { key, kind, label, sectionKey: sectionKeyOf(key), fieldId: field?.id || null, computed: info });
+      setSel({ el, key, kind, label, rect: rectOf(el), others: [], field, fontSize: info.fontSize, computed: info, canGroup, groupCount });
+      sendToEditor("element:select", { key, kind, label, sectionKey: sectionKeyOf(key), fieldId: field?.id || null, computed: info, groupCount });
     },
     [pathname],
   );
 
   // Click kis level ko select karega: selection is chain me nahi → pehla level (section),
   // warna agla level (clicked cheez ki taraf)
-  const nextTarget = useCallback((target) => {
-    const chain = selectionChain(target);
-    if (!chain.length) return null;
-    const cur = selectedRef.current?.el;
-    const i = cur ? chain.indexOf(cur) : -1;
-    return i === -1 ? chain[0] : chain[Math.min(i + 1, chain.length - 1)];
-  }, []);
+  // Editable text (theme field / built-in text) pointer ke neeche ho → drill-down skip, seedha wahi text
+  // (pehle click pehle section select hota tha, text tak pahunchna pichli selection par depend karta tha).
+  // Icon par click → upar uska button / label (max 3 levels) jiska text match kare.
+  const nextTarget = useCallback(
+    (target) => {
+      const chain = selectionChain(target);
+      if (!chain.length) return null;
+      for (let i = chain.length - 1; i >= Math.max(1, chain.length - 3); i -= 1) {
+        const el = chain[i];
+        const key = elementKeyFor(el, pathname);
+        if (key && findField(el, fieldsRef.current || [], sectionKeyOf(key), localeRef.current)) return el;
+      }
+      const cur = selectedRef.current?.el;
+      const i = cur ? chain.indexOf(cur) : -1;
+      return i === -1 ? chain[0] : chain[Math.min(i + 1, chain.length - 1)];
+    },
+    [pathname],
+  );
 
   // Ek level upar (Esc / toolbar) — section par ho to null
   const parentTarget = useCallback(() => {
@@ -382,7 +433,7 @@ export default function VisualEditor() {
   const startEditing = useCallback(() => {
     const cur = selectedRef.current;
     if (!cur?.el?.isConnected) return;
-    const field = findField(cur.el, fieldsRef.current || [], sectionKeyOf(cur.key));
+    const field = findField(cur.el, fieldsRef.current || [], sectionKeyOf(cur.key), localeRef.current);
     if (field) setEditing({ el: cur.el, field });
   }, []);
 
@@ -412,13 +463,18 @@ export default function VisualEditor() {
   // ── Pointer / keyboard ──
   useEffect(() => {
     if (!active) return undefined;
-    let lastTarget = null;
-    const onMove = (e) => {
-      // Hover wahi dikhaye jo click select karega (drill-down)
-      if (e.target === lastTarget && !hoverMoved.current) return;
-      lastTarget = e.target;
+    // Pointer position → element (overlays / pointer-events:none / disabled ke peeche bhi) — elementStyles.elementAtPoint
+    let moveFrame = 0;
+    let lastDown = null; // { t, x, y } — double click pehchanne ke liye (onPointerDown)
+    let editTimer = 0; // selected text par single click → thodi der baad text edit (double click na ho to)
+    let lastPoint = null;
+    const hoverAt = () => {
+      moveFrame = 0;
+      if (!lastPoint) return;
       hoverMoved.current = false;
-      const el = e.target instanceof Element ? nextTarget(e.target) : null;
+      const hit = elementAtPoint(lastPoint.x, lastPoint.y);
+      // Hover wahi dikhaye jo click select karega (drill-down)
+      const el = hit ? nextTarget(hit) : null;
       if (!el || !elementKeyFor(el, pathname)) {
         if (hoverRef.current) {
           hoverRef.current = null;
@@ -429,6 +485,12 @@ export default function VisualEditor() {
       if (hoverRef.current === el) return;
       hoverRef.current = el;
       setHover({ el, rect: rectOf(el), label: elementLabel(el) });
+    };
+    const onMove = (e) => {
+      if (isEditorUi(e.target)) return;
+      lastPoint = { x: e.clientX, y: e.clientY };
+      // Har mousemove par nahi — ek frame me ek baar
+      if (!moveFrame) moveFrame = requestAnimationFrame(hoverAt);
     };
     const onLeave = () => {
       hoverRef.current = null;
@@ -442,36 +504,61 @@ export default function VisualEditor() {
       e.stopPropagation();
       return el;
     };
-    const onDown = (e) => {
+    const onMouseDown = (e) => {
       // mousedown preventDefault focus nahi hatata → inline editor ko khud blur (= save) karo
       if (block(e) && document.activeElement?.matches?.("textarea[data-sf-editor-ui]")) document.activeElement.blur();
     };
+    // Selection pointerdown par (click nahi): disabled button / input par click event aata hi nahi
+    const onPointerDown = (e) => {
+      if (!block(e)) return;
+      if (e.button !== 0) return;
+      if (document.activeElement?.matches?.("textarea[data-sf-editor-ui]")) document.activeElement.blur();
+      const hit = elementAtPoint(e.clientX, e.clientY);
+      if (!hit) return;
+      // Store ka element focus na pakde (focus ring / keyboard events page ko na jayein)
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && !isEditorUi(focused) && focused.closest?.("[data-sf-section],[data-sf-anchor]")) focused.blur();
+      // Double click (isi jagah 2 press, 400ms ke andar) → pointer ke neeche wala asli element + uska toolbar
+      // (parent levels se guzarna nahi). Browser ke dblclick event par depend nahi (disabled controls par aata hi nahi).
+      const now = e.timeStamp;
+      const isDouble = Boolean(lastDown && now - lastDown.t < 400 && Math.abs(e.clientX - lastDown.x) < 6 && Math.abs(e.clientY - lastDown.y) < 6);
+      lastDown = isDouble ? null : { t: now, x: e.clientX, y: e.clientY };
+      // Alt + click bhi → seedha asli element
+      const next = e.altKey || isDouble ? selectionChain(hit).at(-1) : nextTarget(hit);
+      if (!next) return;
+      // Selected text par click = text edit — lekin double click ka pehla press bhi yahi hota hai →
+      // double click window guzarne ke baad hi kholo (warna text box khul kar toolbar chhup jata, "deselect" lagta)
+      clearTimeout(editTimer);
+      if (isDouble) {
+        if (next !== selectedRef.current?.el) select(next);
+      } else if (next === selectedRef.current?.el) {
+        editTimer = setTimeout(() => {
+          if (selectedRef.current?.el === next) startEditing();
+        }, 400);
+      } else select(next);
+      hoverMoved.current = true; // hover outline agla level dikhaye
+      hoverRef.current = null;
+      setHover(null);
+    };
     const onClick = (e) => {
+      // Selection pointerdown me ho chuki — yahan sirf store ke links / buttons rokna
       if (justResized.current) {
         e.preventDefault();
         e.stopPropagation();
         return;
       }
-      const el = block(e);
-      if (!el) return;
-      // Alt + click → seedha asli element (levels skip)
-      const next = e.altKey ? selectionChain(el).at(-1) : nextTarget(el);
-      if (!next) return;
-      if (next === selectedRef.current?.el) startEditing(); // aakhri level par dobara click = text edit
-      else select(next);
-      hoverMoved.current = true; // hover outline agla level dikhaye
-      hoverRef.current = null;
-      setHover(null);
+      block(e);
     };
+    // Double click selection onPointerDown me hoti hai — yahan sirf store ke apne dblclick handlers rokna
     const onDblClick = (e) => {
-      // Double click → seedha clicked element + text editing
-      const el = block(e);
-      const deepest = el ? selectionChain(el).at(-1) : null;
-      if (!deepest) return;
-      if (selectedRef.current?.el !== deepest) select(deepest);
-      startEditing();
+      block(e);
     };
     const onSubmit = (e) => e.preventDefault();
+    // Chhodne (release) / drag par store ke apne handlers (banner swipe, carousel, links) bhi na chalein —
+    // warna press par select hua element release par slide badalne / navigate se kho jata
+    const onRelease = (e) => {
+      block(e);
+    };
     const onKey = (e) => {
       // Preview me focus ho tab bhi editor ke Ctrl+Z / Ctrl+Shift+Z / Ctrl+S chalein
       const mod = e.ctrlKey || e.metaKey;
@@ -498,20 +585,24 @@ export default function VisualEditor() {
     };
     document.addEventListener("mousemove", onMove, true);
     document.documentElement.addEventListener("mouseleave", onLeave);
-    document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("mousedown", onDown, true);
-    document.addEventListener("click", onClick, true);
-    document.addEventListener("dblclick", onDblClick, true);
-    document.addEventListener("submit", onSubmit, true);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("mousedown", onMouseDown, true);
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("dblclick", onDblClick, true);
+    window.addEventListener("submit", onSubmit, true);
+    for (const type of RELEASE_EVENTS) window.addEventListener(type, onRelease, true);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousemove", onMove, true);
       document.documentElement.removeEventListener("mouseleave", onLeave);
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("mousedown", onDown, true);
-      document.removeEventListener("click", onClick, true);
-      document.removeEventListener("dblclick", onDblClick, true);
-      document.removeEventListener("submit", onSubmit, true);
+      if (moveFrame) cancelAnimationFrame(moveFrame);
+      clearTimeout(editTimer);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("mousedown", onMouseDown, true);
+      window.removeEventListener("click", onClick, true);
+      window.removeEventListener("dblclick", onDblClick, true);
+      window.removeEventListener("submit", onSubmit, true);
+      for (const type of RELEASE_EVENTS) window.removeEventListener(type, onRelease, true);
       document.removeEventListener("keydown", onKey);
     };
   }, [active, pathname, select, startEditing, nextTarget, parentTarget]);
@@ -530,7 +621,13 @@ export default function VisualEditor() {
           if (found) cur.el = found;
         }
         const next = rectOf(cur.el);
-        setSel((s) => (s && (!sameRect(s.rect, next) || s.el !== cur.el) ? { ...s, el: cur.el, rect: next } : s));
+        // List selection: baaki items ke outlines bhi (scroll / lazy load ke saath)
+        const others = cur.group ? elementsForKey(cur.key).filter((e) => e !== cur.el).map(rectOf).filter(Boolean) : [];
+        setSel((s) => {
+          if (!s) return s;
+          const othersChanged = others.length !== s.others.length || others.some((o, i) => !sameRect(o, s.others[i]));
+          return !sameRect(s.rect, next) || s.el !== cur.el || othersChanged ? { ...s, el: cur.el, rect: next, others } : s;
+        });
       }
       if (hoverRef.current) {
         const next = rectOf(hoverRef.current);
@@ -562,15 +659,27 @@ export default function VisualEditor() {
     if (el && elementKeyFor(el, pathname)) select(el);
   };
 
-  const showHover = hover?.rect && (!sel || hover.el !== sel.el);
+  // Hover outline selection ke upar double line na bane: same element YA lagbhag same box (wrapper / andar wala)
+  const nearSame = (a, b) =>
+    a && b && Math.abs(a.top - b.top) <= 2 && Math.abs(a.left - b.left) <= 2 && Math.abs(a.width - b.width) <= 4 && Math.abs(a.height - b.height) <= 4;
+  const showHover = hover?.rect && (!sel || (hover.el !== sel.el && !nearSame(hover.rect, sel.rect)));
   const hoverRect = hover?.rect;
   const r = sel?.rect;
-  const toolbarTop = r ? (r.top > 44 ? r.top - 38 : Math.min(r.top + r.height + 6, window.innerHeight - 40)) : 0;
+  // Toolbar hamesha element ke BAHAR: upar jagah ho to upar, warna neeche; dono taraf jagah na ho
+  // (element screen se bada) to screen ke top par chipka (tab hi andar dikhta hai)
+  const toolbarTop = !r ? 0 : r.top > 44 ? r.top - 38 : r.top + r.height + 46 <= window.innerHeight ? r.top + r.height + 6 : 4;
   const toolbarLeft = r ? Math.max(4, Math.min(r.left, window.innerWidth - 480)) : 0;
 
   return createPortal(
     <div {...UI_ATTR}>
-      <style>{"[data-sf-editing],[data-sf-editing] *{color:transparent !important}"}</style>
+      <style>
+        {"[data-sf-editing],[data-sf-editing] *{color:transparent !important}" +
+          // Disabled button / input par browser pointer events nahi bhejta → parent ko milein,
+          // elementAtPoint position se disabled control khud dhoond leta hai
+          ":is([data-sf-section],[data-sf-anchor]) :is(button,input,select,textarea,fieldset):disabled{pointer-events:none !important}" +
+          // Store ka apna focus ring editor ke selection outline ke saath teesri line na bane
+          ":is([data-sf-section],[data-sf-anchor]) :is(:focus,:focus-visible){outline:none !important}"}
+      </style>
       {showHover ? (
         <div
           className="pointer-events-none fixed z-[2147483000] rounded-sm outline outline-1 outline-user-accent"
@@ -588,13 +697,38 @@ export default function VisualEditor() {
             className="pointer-events-none fixed z-[2147483000] rounded-sm outline outline-2 outline-user-accent"
             style={{ top: r.top, left: r.left, width: r.width, height: r.height }}
           />
+          {/* List selection: baaki items (same style lagega) — halka dashed outline, toolbar sirf ek */}
+          {(sel.others || []).map((o, i) => (
+            <div
+              key={i}
+              className="pointer-events-none fixed z-[2147483000] rounded-sm outline-dashed outline-1 outline-user-accent"
+              style={{ top: o.top, left: o.left, width: o.width, height: o.height }}
+            />
+          ))}
           {!editing ? (
             <div
               className="fixed z-[2147483001] flex items-center gap-0.5 rounded-lg bg-user-accent p-0.5 text-user-accent-fg shadow-lg"
               style={{ top: toolbarTop, left: toolbarLeft, maxWidth: "calc(100vw - 8px)" }}
               onMouseDown={(e) => e.preventDefault()}
             >
-              <span className="px-1.5 text-xs font-semibold">{sel.label}</span>
+              <span className="whitespace-nowrap px-1.5 text-xs font-semibold">
+                {sel.label}
+                {sel.groupCount > 1 ? <span className="opacity-80"> · all {sel.groupCount}</span> : null}
+              </span>
+              {sel.canGroup ? (
+                <button
+                  type="button"
+                  className={tbBtn}
+                  onClick={() => {
+                    groupRef.current = !(sel.groupCount > 1);
+                    select(sel.el);
+                  }}
+                  title={sel.groupCount > 1 ? "Style only this one item" : "Style every item in this list"}
+                  aria-label={sel.groupCount > 1 ? "Only this item" : "All items in the list"}
+                >
+                  {sel.groupCount > 1 ? <Square size={13} /> : <Layers size={13} />}
+                </button>
+              ) : null}
               {sel.field ? (
                 <button type="button" className={tbBtn} onClick={startEditing} title="Edit text (or click it again)">
                   <PencilLine size={13} /> <span className="text-xs font-semibold">Edit text</span>

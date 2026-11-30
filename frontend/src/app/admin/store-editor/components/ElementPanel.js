@@ -10,8 +10,12 @@
 import { useState } from "react";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronLeft, EyeOff, Link2, Link2Off, RotateCcw } from "lucide-react";
 import { useThemeEditorStore } from "../useThemeEditorStore";
-import { applyFieldValue, readFieldValue } from "../editableFields";
-import { ELEMENT_RANGES, FONT_WEIGHTS, KIND_PROPS, parseElementKey } from "@/storefront/elementStyles";
+import { applyFieldValue, isTextOverrideField, readFieldValue } from "../editableFields";
+
+import { LOCALES } from "@/i18n/config";
+
+const LOCALE_NAMES = Object.fromEntries(LOCALES.map((l) => [l.code, l.label]));
+import { BORDER_STYLES, ELEMENT_RANGES, FONT_WEIGHTS, KIND_PROPS, SHADOWS, parseElementKey } from "@/storefront/elementStyles";
 import dynamic from "next/dynamic";
 const ColorPicker = dynamic(() => import("./ColorPicker"), { ssr: false });
 import { Collapsible } from "./panels";
@@ -33,16 +37,29 @@ const clamp = (n, [min, max]) => Math.min(max, Math.max(min, n));
 /* Selected element ki kind → groups (title + props). Allowed props storefront/elementStyles.js
    KIND_PROPS me; jo property is kind ke liye maayne nahi rakhti woh dikhti hi nahi
    (jaise image par font size). */
+const TYPOGRAPHY = ["Typography", ["lineHeight", "letterSpacing", "textTransform", "italic", "textDecoration"]];
+const BORDER_GROUP = ["Border", ["borderWidth", "borderStyle", "borderColor"]];
+// Element ko apni jagah se khiskao (layout same rehta hai — CSS translate)
+const POSITION = ["Position", ["x", "y"]];
 const KIND_GROUPS = {
-  text: [["Text style", ["color", "fontSize", "fontWeight", "textAlign"]], ["Spacing", ["margin", "padding"]], ["Visibility", ["opacity", "hidden"]]],
-  button: [["Label", ["color", "fontSize", "fontWeight"]], ["Button", ["background", "radius"]], ["Size", ["size"]], ["Spacing", ["padding", "margin"]], ["Visibility", ["scale", "opacity", "hidden"]]],
-  field: [["Text", ["color", "fontSize"]], ["Field", ["background", "radius"]], ["Size", ["size"]], ["Spacing", ["padding", "margin"]], ["Visibility", ["hidden"]]],
-  icon: [["Icon", ["color", "scale"]], ["Spacing", ["margin"]], ["Visibility", ["opacity", "hidden"]]],
-  image: [["Size", ["size"]], ["Image", ["radius", "scale"]], ["Spacing", ["margin"]], ["Visibility", ["opacity", "hidden"]]],
-  card: [["Card", ["background", "radius"]], ["Size", ["size"]], ["Spacing", ["padding", "margin"]], ["Content", ["textAlign", "color"]], ["Visibility", ["scale", "opacity", "hidden"]]],
-  box: [["Background", ["background", "radius"]], ["Size", ["size"]], ["Spacing", ["padding", "margin"]], ["Content", ["textAlign", "color"]], ["Visibility", ["opacity", "hidden"]]],
-  section: [["Background", ["background", "radius"]], ["Spacing", ["padding", "margin"]], ["Content", ["color"]], ["Visibility", ["hidden"]]],
-  area: [["Background", ["background"]], ["Content", ["color"]], ["Spacing", ["padding"]]],
+  text: [["Text style", ["color", "fontSize", "fontWeight", "textAlign"]], TYPOGRAPHY, ["Background", ["background", "radius"]], BORDER_GROUP, ["Spacing", ["margin", "padding"]], POSITION, ["Visibility", ["opacity", "hidden"]]],
+  button: [["Label", ["color", "fontSize", "fontWeight"]], TYPOGRAPHY, ["Button", ["background", "radius", "shadow"]], BORDER_GROUP, ["Size", ["size"]], ["Spacing", ["padding", "margin"]], POSITION, ["Visibility", ["scale", "opacity", "hidden"]]],
+  field: [["Text", ["color", "fontSize", "fontWeight"]], ["Field", ["background", "radius", "shadow"]], BORDER_GROUP, ["Size", ["size"]], ["Spacing", ["padding", "margin"]], POSITION, ["Visibility", ["opacity", "hidden"]]],
+  icon: [["Icon", ["color", "scale"]], ["Background", ["background", "radius"]], ["Spacing", ["padding", "margin"]], POSITION, ["Visibility", ["opacity", "hidden"]]],
+  image: [["Size", ["size", "objectFit"]], ["Image", ["radius", "scale", "shadow"]], BORDER_GROUP, ["Spacing", ["margin"]], POSITION, ["Visibility", ["opacity", "hidden"]]],
+  card: [["Card", ["background", "radius", "shadow"]], BORDER_GROUP, ["Size", ["size"]], ["Spacing", ["padding", "margin"]], ["Content", ["textAlign", "color"]], POSITION, ["Visibility", ["scale", "opacity", "hidden"]]],
+  box: [["Background", ["background", "radius", "shadow"]], BORDER_GROUP, ["Size", ["size"]], ["Spacing", ["padding", "margin"]], ["Content", ["textAlign", "color"]], POSITION, ["Visibility", ["opacity", "hidden"]]],
+  section: [["Background", ["background", "radius", "shadow"]], BORDER_GROUP, ["Spacing", ["padding", "margin"]], ["Content", ["textAlign", "color"]], ["Visibility", ["hidden"]]],
+  area: [["Background", ["background", "shadow"]], BORDER_GROUP, ["Content", ["color"]], ["Spacing", ["padding"]]],
+};
+
+// Enum properties → button choices (values = storefront/elementStyles.js allowlists)
+const CHOICES = {
+  textTransform: [["none", "Aa"], ["uppercase", "AA"], ["lowercase", "aa"], ["capitalize", "Ab"]],
+  textDecoration: [["none", "None"], ["underline", "Underline"], ["line-through", "Strike"]],
+  borderStyle: BORDER_STYLES.map((s) => [s, s[0].toUpperCase() + s.slice(1)]),
+  shadow: SHADOWS.map((s) => [s, s === "none" ? "None" : s.toUpperCase()]),
+  objectFit: [["cover", "Fill & crop"], ["contain", "Fit inside"], ["fill", "Stretch"]],
 };
 
 // Kind ke hisaab se control ka naam
@@ -60,6 +77,18 @@ const PROP_LABELS = {
   hidden: { _: "Hide" },
   padding: { _: "Padding" },
   margin: { _: "Margin" },
+  lineHeight: { _: "Line height" },
+  letterSpacing: { _: "Letter spacing" },
+  textTransform: { _: "Letter case" },
+  italic: { _: "Italic" },
+  textDecoration: { _: "Text line" },
+  borderWidth: { _: "Border width" },
+  borderStyle: { _: "Border style" },
+  borderColor: { _: "Border color" },
+  shadow: { _: "Shadow" },
+  objectFit: { _: "Image fit" },
+  x: { _: "Move left / right" },
+  y: { _: "Move up / down" },
 };
 const propLabel = (prop, kind) => PROP_LABELS[prop]?.[kind] || PROP_LABELS[prop]?._ || prop;
 const TEXT_KINDS = ["text", "button", "field"];
@@ -68,7 +97,7 @@ const KIND_NOUN = { box: "container", area: "area" };
 function scopeText(key) {
   const scope = parseElementKey(key)?.scope;
   if (!scope) return "";
-  if (scope === "*") return "Every page (header, footer, announcement bar)";
+  if (scope === "*") return "Every page (header, footer, announcement bar, mobile menu, WhatsApp button)";
   if (scope === "home") return "Homepage";
   if (scope === "product") return "All product pages";
   if (scope === "category") return "Category pages";
@@ -285,8 +314,49 @@ function Control({ prop, kind, style, computed, patch }) {
   switch (prop) {
     case "size":
       return <SizeControl style={style} computed={computed} patch={patch} />;
+    case "x":
+    case "y":
+      return <Slider label={label} value={style[prop]} fallback={0} range={ELEMENT_RANGES[prop]} onChange={(v) => patch({ [prop]: v })} />;
+    case "lineHeight":
+      return <Slider label={label} value={style.lineHeight} fallback={computed.lineHeight} range={ELEMENT_RANGES.lineHeight} unit="%" onChange={(v) => patch({ lineHeight: v })} />;
+    case "letterSpacing":
+      return <Slider label={label} value={style.letterSpacing} fallback={computed.letterSpacing ?? 0} range={ELEMENT_RANGES.letterSpacing} unit="%" onChange={(v) => patch({ letterSpacing: v })} />;
+    case "borderWidth":
+      return <Slider label={label} value={style.borderWidth} fallback={computed.borderWidth} range={ELEMENT_RANGES.borderWidth} onChange={(v) => patch({ borderWidth: v })} />;
+    case "textTransform":
+    case "textDecoration":
+    case "borderStyle":
+    case "shadow":
+    case "objectFit":
+      return (
+        <Row label={label} onReset={style[prop] ? () => patch({ [prop]: null }) : null}>
+          <div className="flex flex-wrap gap-1">
+            {CHOICES[prop].map(([value, text]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => patch({ [prop]: value })}
+                aria-pressed={style[prop] === value}
+                className={`h-8 min-w-10 flex-1 rounded-md border px-2 text-xs transition ${
+                  style[prop] === value ? "border-accent bg-accent-soft text-accent" : "border-line text-fg-secondary hover:bg-subtle"
+                }`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        </Row>
+      );
+    case "italic":
+      return (
+        <label className="flex items-center gap-2 text-sm text-fg">
+          <input type="checkbox" checked={style.italic === true} onChange={(e) => patch({ italic: e.target.checked || null })} className="h-4 w-4 accent-accent" />
+          <span className="italic">Italic</span>
+        </label>
+      );
     case "color":
     case "background":
+    case "borderColor":
       return (
         <Row label={label} onReset={style[prop] ? () => patch({ [prop]: null }) : null}>
           <ColorPicker value={style[prop] || null} onChange={(v) => patch({ [prop]: v })} inputCls={inputCls} label={label.toLowerCase()} />
@@ -367,7 +437,8 @@ export default function ElementPanel({ schema, selection, onBack }) {
   const select = useThemeEditorStore((s) => s.select);
   // Visibility groups band, baaki khule
   const [open, setOpen] = useState({});
-  const isOpen = (title) => open[title] ?? !/visibility/i.test(title);
+  // Kam use hone wale groups (typography / border / visibility) band — panel chhota rahe
+  const isOpen = (title) => open[title] ?? !/visibility|typography|border/i.test(title);
   const toggle = (title) => setOpen((o) => ({ ...o, [title]: !isOpen(title) }));
 
   const { key, label, computed = {}, fieldId, sectionKey } = selection;
@@ -397,6 +468,11 @@ export default function ElementPanel({ schema, selection, onBack }) {
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-bold text-fg">{label}</h2>
           <p className="text-[11px] text-fg-muted">Applies on: {scopeText(key)}</p>
+          {selection.groupCount > 1 ? (
+            <p className="mt-1 rounded-md bg-accent-soft px-2 py-1 text-[11px] font-semibold text-accent">
+              List: changes apply to all {selection.groupCount} items (and new ones as they load). Use the toolbar in the preview to style only one.
+            </p>
+          ) : null}
           {parentLabel ? (
             <button type="button" onClick={openParent} className="mt-0.5 text-[11px] font-semibold text-accent hover:underline">
               Inside “{parentLabel}”: open its settings
@@ -423,6 +499,12 @@ export default function ElementPanel({ schema, selection, onBack }) {
             onChange={(e) => update((d) => applyFieldValue(d, fieldId, e.target.value))}
             aria-label="Text"
           />
+          {isTextOverrideField(fieldId) ? (
+            <p className="text-[11px] text-fg-muted">
+              Built-in store text. Your wording replaces it everywhere it appears, in {LOCALE_NAMES[fieldId.split("|")[1]] || "this language"} only.
+              Clear the box to go back to the original.
+            </p>
+          ) : null}
           <p className="text-[11px] text-fg-muted">Tip: click the text in the preview again to type right on the page.</p>
         </Collapsible>
       ) : TEXT_KINDS.includes(kind) ? (

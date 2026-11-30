@@ -11,11 +11,16 @@
    ========================================================== */
 
 const SCOPE_RE = /^(?:\*|[a-z0-9_-]{1,40}(?:\/[a-z0-9_-]{1,40}){0,4})$/;
-const ANCHOR_RE = /^(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|main|footer))$/;
-const SEGMENT_RE = /^([a-z][a-z0-9]{0,9})\.([1-9]\d{0,2})$/;
+const ANCHOR_RE = /^(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|main|footer|mobilenav|whatsapp))$/;
+// "div.3" = 3rd child; "div.*" = har div child (list ka har item — product cards, category tiles …)
+const SEGMENT_RE = /^([a-z][a-z0-9]{0,9})\.([1-9]\d{0,2}|\*)$/;
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+// Anchor se kitne levels neeche tak (product page jaise gehre DOM) — backend mirror same
+const MAX_DEPTH = 40;
+const MAX_KEY = 600;
 
-export const GLOBAL_ANCHORS = ["announcement", "header", "footer"];
+// Har page par (scope "*"): header / footer / announcement / mobile bottom nav / WhatsApp button
+export const GLOBAL_ANCHORS = ["announcement", "header", "footer", "mobilenav", "whatsapp"];
 
 // Editor sliders + backend clamp ranges
 export const ELEMENT_RANGES = {
@@ -27,9 +32,20 @@ export const ELEMENT_RANGES = {
   margin: [-200, 200],
   width: [16, 2400],
   height: [16, 2400],
+  lineHeight: [80, 300], // % of font size (150 → line-height 1.5)
+  letterSpacing: [-10, 50], // 1/100 em (5 → 0.05em)
+  borderWidth: [0, 20],
+  x: [-1000, 1000], // position offset (translate) px
+  y: [-1000, 1000],
 };
 export const FONT_WEIGHTS = [300, 400, 500, 600, 700, 800, 900];
 export const TEXT_ALIGNS = ["start", "center", "end", "justify"];
+// Enum properties (editor buttons + backend allowlist)
+export const TEXT_TRANSFORMS = ["none", "uppercase", "lowercase", "capitalize"];
+export const TEXT_DECORATIONS = ["none", "underline", "line-through"];
+export const BORDER_STYLES = ["solid", "dashed", "dotted"];
+export const SHADOWS = ["none", "sm", "md", "lg", "xl"];
+export const OBJECT_FITS = ["cover", "contain", "fill"];
 
 /** Pathname → page scope ("home", "product", "pages/about", "orders/_") */
 export function pageScope(pathname = "/") {
@@ -52,16 +68,16 @@ export function pageScope(pathname = "/") {
 const scopeFor = (anchor, scope) => (GLOBAL_ANCHORS.includes(anchor.slice(2)) && anchor.startsWith("a:") ? "*" : scope);
 
 export function parseElementKey(key) {
-  if (typeof key !== "string" || key.length > 400) return null;
+  if (typeof key !== "string" || key.length > MAX_KEY) return null;
   const [scope, anchor, path, extra] = key.split("~");
   if (extra !== undefined || !SCOPE_RE.test(scope || "") || !ANCHOR_RE.test(anchor || "")) return null;
   const segments = path ? path.split("/") : [];
-  if (segments.length > 30) return null;
+  if (segments.length > MAX_DEPTH) return null;
   const parsed = [];
   for (const seg of segments) {
     const m = SEGMENT_RE.exec(seg);
     if (!m) return null;
-    parsed.push({ tag: m[1], n: Number(m[2]) });
+    parsed.push({ tag: m[1], n: m[2] === "*" ? "*" : Number(m[2]) });
   }
   return { scope, anchor, segments: parsed };
 }
@@ -70,7 +86,56 @@ export function elementSelector(parsed) {
   const base = parsed.anchor.startsWith("s:")
     ? `[data-sf-section="${parsed.anchor.slice(2)}"]`
     : `[data-sf-anchor="${parsed.anchor.slice(2)}"]`;
-  return parsed.segments.reduce((sel, { tag, n }) => `${sel} > ${tag}:nth-child(${n})`, base);
+  return parsed.segments.reduce((sel, { tag, n }) => (n === "*" ? `${sel} > ${tag}` : `${sel} > ${tag}:nth-child(${n})`), base);
+}
+
+/* ── Repeating lists (product cards, category tiles, brand logos, nav links …) ──
+   Ek item select karo → poori list ek saath (key me us level par "tag.*").
+   List item = jiske kam az kam 3 bhai same tag + lagbhag same classes wale hon
+   (active tab jaisi 1-2 class ka farq chalta hai). */
+const MIN_REPEAT = 3;
+const classTokens = (el) => new Set((el.getAttribute("class") || "").split(/\s+/).filter(Boolean));
+function similar(a, b) {
+  if (a.tagName !== b.tagName) return false;
+  const ta = classTokens(a);
+  const tb = classTokens(b);
+  if (!ta.size && !tb.size) return true;
+  let shared = 0;
+  for (const t of ta) if (tb.has(t)) shared += 1;
+  return shared / Math.max(ta.size, tb.size) >= 0.7;
+}
+/** el list ka ek item hai? (siblings me ≥3 milte-julte) */
+export function isRepeatItem(el) {
+  const parent = el?.parentElement;
+  if (!parent || parent.children.length < MIN_REPEAT) return false;
+  let count = 0;
+  for (const sib of parent.children) {
+    if (similar(sib, el)) count += 1;
+    if (count >= MIN_REPEAT) return true;
+  }
+  return false;
+}
+
+/** Key kitne elements par lagti hai (list key → saare items) */
+export function countForKey(key) {
+  const parsed = parseElementKey(key);
+  if (!parsed || typeof document === "undefined") return 0;
+  try {
+    return document.querySelectorAll(elementSelector(parsed)).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** Key ke saare elements (list outlines ke liye, max 80) */
+export function elementsForKey(key, max = 80) {
+  const parsed = parseElementKey(key);
+  if (!parsed || typeof document === "undefined") return [];
+  try {
+    return [...document.querySelectorAll(elementSelector(parsed))].slice(0, max);
+  } catch {
+    return [];
+  }
 }
 
 /* ── DOM side (sirf preview iframe me) ── */
@@ -93,17 +158,77 @@ export function editableTarget(el) {
 /* ── Element kind → kaun si properties dikhein (editor panel + preview toolbar) ── */
 
 // Har kind ki properties (ElementPanel isi se groups banata hai)
+const TYPO = ["color", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textTransform", "italic", "textDecoration"];
+const BORDER = ["borderWidth", "borderStyle", "borderColor"];
 export const KIND_PROPS = {
-  text: ["color", "fontSize", "fontWeight", "textAlign", "margin", "padding", "opacity", "hidden"],
-  button: ["color", "fontSize", "fontWeight", "background", "radius", "width", "height", "padding", "margin", "scale", "opacity", "hidden"],
-  field: ["color", "fontSize", "background", "radius", "width", "height", "padding", "margin", "hidden"],
-  icon: ["color", "scale", "margin", "opacity", "hidden"],
-  image: ["radius", "width", "height", "scale", "opacity", "margin", "hidden"],
-  card: ["background", "radius", "width", "height", "padding", "margin", "textAlign", "color", "scale", "opacity", "hidden"],
-  box: ["background", "radius", "width", "height", "padding", "margin", "textAlign", "color", "opacity", "hidden"],
-  section: ["background", "radius", "padding", "margin", "color", "hidden"],
-  area: ["background", "color", "padding"],
+  text: [...TYPO, "textAlign", "background", "radius", ...BORDER, "padding", "margin", "x", "y", "opacity", "hidden"],
+  button: [...TYPO, "background", "radius", ...BORDER, "shadow", "width", "height", "padding", "margin", "scale", "x", "y", "opacity", "hidden"],
+  field: ["color", "fontSize", "fontWeight", "background", "radius", ...BORDER, "shadow", "width", "height", "padding", "margin", "x", "y", "opacity", "hidden"],
+  icon: ["color", "scale", "background", "radius", "padding", "margin", "x", "y", "opacity", "hidden"],
+  image: ["width", "height", "objectFit", "radius", ...BORDER, "shadow", "scale", "margin", "x", "y", "opacity", "hidden"],
+  card: ["background", "radius", ...BORDER, "shadow", "width", "height", "padding", "margin", "textAlign", "color", "scale", "x", "y", "opacity", "hidden"],
+  box: ["background", "radius", ...BORDER, "shadow", "width", "height", "padding", "margin", "textAlign", "color", "x", "y", "opacity", "hidden"],
+  section: ["background", "radius", ...BORDER, "shadow", "padding", "margin", "textAlign", "color", "hidden"],
+  area: ["background", "color", ...BORDER, "shadow", "padding"],
 };
+
+/* ── Pointer → element (overlays / pointer-events:none / disabled ke peeche bhi) ──
+   Sirf click ka e.target kaafi nahi: card ke upar poori "absolute inset-0" link, banner
+   par gradient, pointer-events-none label, disabled button — ye sab asli cheez tak
+   pahunchne nahi dete the. */
+const MEDIA_TAGS_SET = new Set(["img", "picture", "video", "iframe", "canvas", "svg", "input", "textarea", "select"]);
+const isContentless = (el) =>
+  !el.textContent?.trim() && !el.querySelector?.("img,svg,video,picture,canvas,iframe,input,textarea,select") && !MEDIA_TAGS_SET.has(el.tagName.toLowerCase());
+const isInvisible = (cs) => cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0;
+
+/** Khali overlay (koi text / media nahi, absolute / fixed) → iske neeche wali cheez select ho */
+function isEmptyOverlay(el) {
+  if (!isContentless(el)) return false;
+  const cs = window.getComputedStyle(el);
+  // CSS background image wala div asli image hai (gradient overlay nahi)
+  if (cs.backgroundImage.includes("url(")) return false;
+  return cs.position === "absolute" || cs.position === "fixed";
+}
+
+/** el ke andar point (x, y) par sabse andar wala dikhne wala element (pointer-events ka farq nahi) */
+function deepestAt(el, x, y) {
+  let node = el;
+  for (let depth = 0; depth < 60; depth += 1) {
+    if (node.tagName.toLowerCase() === "svg") return node;
+    let next = null;
+    // Ulta → DOM me baad wala (upar dikhne wala) pehle
+    for (let i = node.children.length - 1; i >= 0; i -= 1) {
+      const c = node.children[i];
+      if (c.closest("[data-sf-editor-ui],[data-editor-toolbar]")) continue;
+      const cs = window.getComputedStyle(c);
+      if (isInvisible(cs)) continue;
+      const r = c.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1 || x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      if (isEmptyOverlay(c)) continue;
+      next = c;
+      break;
+    }
+    if (!next) return node;
+    node = next;
+  }
+  return node;
+}
+
+/** Viewport point → editable element (ya null). Hover + click dono isi se. */
+export function elementAtPoint(x, y) {
+  const stack = document.elementsFromPoint(x, y);
+  for (const el of stack) {
+    if (el.closest("[data-sf-editor-ui],[data-editor-toolbar]")) continue;
+    if (!el.closest("[data-sf-section],[data-sf-anchor]")) {
+      // Store ka koi drawer / modal upar hai → wo select nahi hota, peeche wala bhi nahi
+      if (el === document.documentElement || el === document.body || el.id === "user-theme") continue;
+      return null;
+    }
+    if (isEmptyOverlay(el)) continue;
+    return editableTarget(deepestAt(el, x, y));
+  }
+  return null;
+}
 
 const MEDIA_TAGS = ["img", "picture", "video", "iframe", "canvas"];
 const FIELD_TAGS = ["input", "textarea", "select"];
@@ -155,8 +280,9 @@ export function elementLabel(el, kind = elementKind(el)) {
   return KIND_LABELS[kind] || "Container";
 }
 
-/** Element → key ya null (editor UI / portals / anchor ke bahar) */
-export function elementKeyFor(el, pathname) {
+/** Element → key ya null (editor UI / portals / anchor ke bahar).
+    group: true → list item levels "tag.*" (poori list); false → sirf yahi element */
+export function elementKeyFor(el, pathname, { group = false } = {}) {
   el = editableTarget(el);
   if (!el) return null;
   const anchorEl = el.closest("[data-sf-section],[data-sf-anchor]");
@@ -171,10 +297,10 @@ export function elementKeyFor(el, pathname) {
     const index = Array.prototype.indexOf.call(parent.children, node) + 1;
     const tag = node.tagName.toLowerCase();
     if (!/^[a-z][a-z0-9]{0,9}$/.test(tag) || index > 999) return null;
-    segments.unshift(`${tag}.${index}`);
+    segments.unshift(group && isRepeatItem(node) ? `${tag}.*` : `${tag}.${index}`);
     node = parent;
   }
-  if (segments.length > 30) return null;
+  if (segments.length > MAX_DEPTH) return null;
   const key = `${scopeFor(anchor, pageScope(pathname))}~${anchor}~${segments.join("/")}`;
   return parseElementKey(key) ? key : null;
 }
@@ -182,6 +308,13 @@ export function elementKeyFor(el, pathname) {
 /* ── CSS ── */
 
 const px = (n) => `${n}px`;
+const SHADOW_CSS = {
+  none: "none",
+  sm: "0 1px 3px rgba(0,0,0,.10)",
+  md: "0 4px 12px rgba(0,0,0,.12)",
+  lg: "0 10px 30px rgba(0,0,0,.16)",
+  xl: "0 20px 50px rgba(0,0,0,.22)",
+};
 const ALIGN_CSS = { start: "start", center: "center", end: "end", justify: "justify" };
 
 function styleDeclarations(style, { preview }) {
@@ -195,6 +328,8 @@ function styleDeclarations(style, { preview }) {
   if (Number.isFinite(style.radius)) add("border-radius", px(style.radius));
   if (Number.isFinite(style.opacity)) add("opacity", String(style.opacity / 100));
   if (Number.isFinite(style.scale) && style.scale !== 100) add("scale", String(style.scale / 100));
+  // Position: layout nahi badalta, sirf element khiskta hai (scale ke saath bhi chalta hai)
+  if (Number.isFinite(style.x) || Number.isFinite(style.y)) add("translate", `${px(style.x || 0)} ${px(style.y || 0)}`);
   // Size (resize handles / px inputs): flex / grid card par bhi chale; parent se bada na ho
   if (Number.isFinite(style.width)) {
     add("width", px(style.width));
@@ -209,8 +344,22 @@ function styleDeclarations(style, { preview }) {
     add("min-height", "0");
     add("overflow", "hidden");
   }
-  // Image ka size badla → khinchne ke bajaye crop (sirf img/video par asar)
-  if (Number.isFinite(style.width) || Number.isFinite(style.height)) add("object-fit", "cover");
+  // Image fit — chuna ho to wahi; warna size badla → khinchne ke bajaye crop (sirf img/video par asar)
+  if (OBJECT_FITS.includes(style.objectFit)) add("object-fit", style.objectFit);
+  else if (Number.isFinite(style.width) || Number.isFinite(style.height)) add("object-fit", "cover");
+  // Typography extras
+  if (Number.isFinite(style.lineHeight)) add("line-height", String(style.lineHeight / 100));
+  if (Number.isFinite(style.letterSpacing)) add("letter-spacing", `${style.letterSpacing / 100}em`);
+  if (TEXT_TRANSFORMS.includes(style.textTransform)) add("text-transform", style.textTransform);
+  if (style.italic === true) add("font-style", "italic");
+  if (TEXT_DECORATIONS.includes(style.textDecoration)) add("text-decoration-line", style.textDecoration);
+  // Border — sirf color badla to mojooda border ka color; width diya to style bhi (default solid)
+  if (Number.isFinite(style.borderWidth)) {
+    add("border-width", px(style.borderWidth));
+    add("border-style", BORDER_STYLES.includes(style.borderStyle) ? style.borderStyle : "solid");
+  } else if (BORDER_STYLES.includes(style.borderStyle)) add("border-style", style.borderStyle);
+  if (HEX.test(style.borderColor || "")) add("border-color", style.borderColor);
+  if (SHADOW_CSS[style.shadow]) add("box-shadow", SHADOW_CSS[style.shadow]);
   for (const [prop, sides] of [["padding", style.padding], ["margin", style.margin]]) {
     if (!sides || typeof sides !== "object") continue;
     for (const [s, name] of [["t", "top"], ["r", "right"], ["b", "bottom"], ["l", "left"]]) {

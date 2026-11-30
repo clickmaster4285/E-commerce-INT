@@ -600,3 +600,39 @@ test("template sectionTypes allowlist rejects other sections", () => {
     delete TEMPLATES.__test_minimal;
   }
 });
+
+// ───────────────────────── Built-in text overrides ─────────────────────────
+test("text overrides are kept per locale, trimmed and cleaned", () => {
+  const theme = buildDefaultTheme();
+  theme.texts = {
+    "storefront.navigation.bestOffers": { en: "  Hot deals  ", ur: "گرم آفرز", xx1: "bad locale", fr: "" },
+    "cart.title": { en: "Your\u0007 bag" },
+  };
+  const r = validate(theme);
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.deepEqual(r.data.texts, {
+    "storefront.navigation.bestOffers": { en: "Hot deals", ur: "گرم آفرز" },
+    "cart.title": { en: "Your bag" },
+  });
+});
+
+test("text overrides: empty entries dropped, bad keys rejected, long text cut", () => {
+  const theme = buildDefaultTheme();
+  theme.texts = { "a.b": { en: "   " }, "long.key": { en: "x".repeat(900) } };
+  const r = validate(theme);
+  assert.equal(r.ok, true);
+  assert.deepEqual(Object.keys(r.data.texts), ["long.key"]);
+  assert.equal(r.data.texts["long.key"].en.length, 500);
+
+  const bad = buildDefaultTheme();
+  bad.texts = { "bad key<script>": { en: "x" } };
+  assert.equal(validate(bad).ok, false);
+});
+
+test("legacy theme without texts gets an empty object", () => {
+  const legacy = buildDefaultTheme();
+  delete legacy.texts;
+  const r = validate(legacy);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.texts, {});
+});

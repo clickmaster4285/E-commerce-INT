@@ -17,14 +17,22 @@
 const ELEMENT_LIMITS = { maxElements: 300 };
 
 const SCOPE = "(?:\\*|[a-z0-9_-]{1,40}(?:\\/[a-z0-9_-]{1,40}){0,4})";
-const ANCHOR = "(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|main|footer))";
-const SEGMENT = "[a-z][a-z0-9]{0,9}\\.[1-9]\\d{0,2}";
-const ELEMENT_KEY = new RegExp(`^${SCOPE}~${ANCHOR}~(?:${SEGMENT}(?:\\/${SEGMENT}){0,29})?$`);
+const ANCHOR = "(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|main|footer|mobilenav|whatsapp))";
+// "div.3" = 3rd child, "div.*" = list ka har item (frontend isRepeatItem)
+const SEGMENT = "[a-z][a-z0-9]{0,9}\\.(?:[1-9]\\d{0,2}|\\*)";
+// Max 40 levels + key 600 chars — frontend MAX_DEPTH / MAX_KEY ke saath
+const ELEMENT_KEY = new RegExp(`^${SCOPE}~${ANCHOR}~(?:${SEGMENT}(?:\\/${SEGMENT}){0,39})?$`);
+const MAX_KEY = 600;
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const ALIGN = ["start", "center", "end", "justify"];
 const WEIGHTS = [300, 400, 500, 600, 700, 800, 900];
 const SIDES = ["t", "r", "b", "l"];
+const TEXT_TRANSFORMS = ["none", "uppercase", "lowercase", "capitalize"];
+const TEXT_DECORATIONS = ["none", "underline", "line-through"];
+const BORDER_STYLES = ["solid", "dashed", "dotted"];
+const SHADOWS = ["none", "sm", "md", "lg", "xl"];
+const OBJECT_FITS = ["cover", "contain", "fill"];
 
 // Number ranges (px / %) — editor sliders bhi yahi use karte hain
 const RANGES = {
@@ -36,6 +44,11 @@ const RANGES = {
   margin: [-200, 200],
   width: [16, 2400],
   height: [16, 2400],
+  lineHeight: [80, 300], // % of font size
+  letterSpacing: [-10, 50], // 1/100 em
+  borderWidth: [0, 20],
+  x: [-1000, 1000], // position offset px
+  y: [-1000, 1000],
 };
 
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -61,16 +74,22 @@ function sides(raw, range) {
 function sanitizeElementStyle(raw) {
   if (!isPlainObject(raw)) return null;
   const out = {};
-  for (const key of ["color", "background"]) {
+  for (const key of ["color", "background", "borderColor"]) {
     if (typeof raw[key] === "string" && HEX_COLOR.test(raw[key])) out[key] = raw[key].toLowerCase();
   }
-  for (const key of ["fontSize", "radius", "scale", "opacity", "width", "height"]) {
+  for (const key of ["fontSize", "radius", "scale", "opacity", "width", "height", "lineHeight", "letterSpacing", "borderWidth", "x", "y"]) {
     const v = num(raw[key], RANGES[key]);
     if (v !== undefined) out[key] = v;
   }
   const weight = Number(raw.fontWeight);
   if (WEIGHTS.includes(weight)) out.fontWeight = weight;
   if (ALIGN.includes(raw.textAlign)) out.textAlign = raw.textAlign;
+  if (TEXT_TRANSFORMS.includes(raw.textTransform)) out.textTransform = raw.textTransform;
+  if (TEXT_DECORATIONS.includes(raw.textDecoration)) out.textDecoration = raw.textDecoration;
+  if (BORDER_STYLES.includes(raw.borderStyle)) out.borderStyle = raw.borderStyle;
+  if (SHADOWS.includes(raw.shadow)) out.shadow = raw.shadow;
+  if (OBJECT_FITS.includes(raw.objectFit)) out.objectFit = raw.objectFit;
+  if (raw.italic === true) out.italic = true;
   const padding = sides(raw.padding, RANGES.padding);
   if (padding) out.padding = padding;
   const margin = sides(raw.margin, RANGES.margin);
@@ -88,7 +107,7 @@ function validateElements(input, path = "elements") {
   if (entries.length > ELEMENT_LIMITS.maxElements) errors.push(`${path}: max ${ELEMENT_LIMITS.maxElements} styled elements`);
   const value = {};
   for (const [key, style] of entries.slice(0, ELEMENT_LIMITS.maxElements)) {
-    if (key.length > 400 || !ELEMENT_KEY.test(key)) {
+    if (key.length > MAX_KEY || !ELEMENT_KEY.test(key)) {
       errors.push(`${path}: invalid element key "${key.slice(0, 60)}"`);
       continue;
     }

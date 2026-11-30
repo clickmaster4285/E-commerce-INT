@@ -10,7 +10,33 @@
    Sirf "text" / "textarea" fields (richtext / links sidebar me hi edit hote hain).
    ========================================================== */
 
+import { translate } from "@/i18n/translations";
+import { TEXT_KEY_RE, TEXT_MAX } from "@/storefront/textKeys";
+
 const TEXT_TYPES = { text: false, textarea: true };
+
+/* Built-in storefront text (storefront/textOverrides.js) — id "i|<locale>|<key>[,<key>…]"
+   (ek hi text kai keys se aaye to sab saath badalte hain). Value original jaisi / khali → override hata do. */
+const textFieldParts = (a, b) => {
+  const keys = String(b || "").split(",").filter((k) => TEXT_KEY_RE.test(k));
+  return /^[a-z]{2}$/.test(a || "") && keys.length ? { locale: a, keys } : null;
+};
+
+function applyTextOverride(draft, locale, keys, value) {
+  const v = value.slice(0, TEXT_MAX);
+  draft.texts = draft.texts && typeof draft.texts === "object" ? draft.texts : {};
+  for (const key of keys) {
+    const byLocale = { ...(draft.texts[key] || {}) };
+    if (!v.trim() || v.trim() === translate(locale, key)) delete byLocale[locale];
+    else byLocale[locale] = v;
+    if (Object.keys(byLocale).length) draft.texts[key] = byLocale;
+    else delete draft.texts[key];
+  }
+  return true;
+}
+
+/** Built-in text field hai? (sidebar hint) */
+export const isTextOverrideField = (id) => typeof id === "string" && id.startsWith("i|");
 
 const fieldsOf = (defs, values, makeId, sectionKey, limits) =>
   (defs || [])
@@ -98,6 +124,10 @@ export function applyFieldValue(draft, id, value) {
       item.label = value.slice(0, 60);
       return true;
     }
+    case "i": {
+      const parts = textFieldParts(a, b);
+      return parts ? applyTextOverride(draft, parts.locale, parts.keys, value) : false;
+    }
     default:
       return false;
   }
@@ -121,6 +151,12 @@ export function readFieldValue(draft, id) {
       return pick(draft.settings?.[a], b);
     case "m":
       return findMenuItem(draft.menus?.[a], b)?.label ?? null;
+    case "i": {
+      const parts = textFieldParts(a, b);
+      if (!parts) return null;
+      const own = draft.texts?.[parts.keys[0]]?.[parts.locale];
+      return typeof own === "string" ? own : translate(parts.locale, parts.keys[0]);
+    }
     default:
       return null;
   }

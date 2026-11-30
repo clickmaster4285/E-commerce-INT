@@ -29,6 +29,7 @@ import { buildThemeCss, themeFontsHref } from "./themeCss";
 import { buildElementCss } from "./elementStyles";
 import { buildDefaultTheme } from "./themeDefaults";
 import { localizeTheme } from "./themeI18n";
+import { StoreTextProvider } from "./textOverrides";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { userHttp } from "@/apis/axiosInstance";
 
@@ -179,7 +180,10 @@ export function StoreThemeProvider({ initialTheme = null, translations = null, c
       {fontsHref ? <link rel="stylesheet" href={fontsHref} precedence="default" /> : null}
       {css ? <style data-store-theme="">{css}</style> : null}
       {elementCss ? <style data-store-elements="">{elementCss}</style> : null}
-      {children}
+      {/* Seller ke edited built-in texts (theme.texts) + preview me text → key record (Edit mode) */}
+      <StoreTextProvider texts={theme?.texts} record={isPreview}>
+        {children}
+      </StoreTextProvider>
     </ThemeContext.Provider>
   );
 }

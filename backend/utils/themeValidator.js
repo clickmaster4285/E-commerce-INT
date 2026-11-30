@@ -316,6 +316,40 @@ function validateProductTemplate(input, ctx) {
 }
 
 // ───────────────────────── Theme ─────────────────────────
+// ── Built-in storefront text overrides (Edit mode: "Shopping Cart" → "Your bag") ──
+// { "<i18n key>": { "<locale>": "text" } } — React text node ki tarah render hota hai (HTML nahi)
+const TEXT_KEY = /^[A-Za-z0-9_.-]{1,150}$/;
+const TEXT_LOCALE = /^[a-z]{2}$/;
+const MAX_TEXT_KEYS = 500;
+const MAX_TEXT_LENGTH = 500;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+function validateTexts(input, ctx) {
+  if (input === undefined || input === null) return {};
+  if (!isPlainObject(input)) {
+    ctx.errors.push("texts: must be an object");
+    return {};
+  }
+  const entries = Object.entries(input);
+  if (entries.length > MAX_TEXT_KEYS) ctx.errors.push(`texts: max ${MAX_TEXT_KEYS} edited texts`);
+  const out = {};
+  for (const [key, byLocale] of entries.slice(0, MAX_TEXT_KEYS)) {
+    if (!TEXT_KEY.test(key) || !isPlainObject(byLocale)) {
+      ctx.errors.push(`texts: invalid key "${String(key).slice(0, 60)}"`);
+      continue;
+    }
+    const clean = {};
+    for (const [locale, value] of Object.entries(byLocale)) {
+      if (!TEXT_LOCALE.test(locale) || typeof value !== "string") continue;
+      const v = value.replace(CONTROL_CHARS, "").trim().slice(0, MAX_TEXT_LENGTH);
+      if (v) clean[locale] = v;
+    }
+    if (Object.keys(clean).length) out[key] = clean;
+  }
+  return out;
+}
+
 function validateThemeData(data, { storeId } = {}) {
   const ctx = { storeId, errors: [], menuCount: 0 };
 
@@ -424,9 +458,10 @@ function validateThemeData(data, { storeId } = {}) {
   // Edit mode ke per-element styles (utils/elementStyles.js)
   const elementsResult = validateElements(data.elements);
   ctx.errors.push(...elementsResult.errors);
+  const texts = validateTexts(data.texts, ctx);
 
   if (ctx.errors.length) return { ok: false, errors: ctx.errors.slice(0, 50) };
-  return { ok: true, data: { templateId: template.id, settings, sections, order, menus, templates, elements: elementsResult.value } };
+  return { ok: true, data: { templateId: template.id, settings, sections, order, menus, templates, elements: elementsResult.value, texts } };
 }
 
 module.exports = {

@@ -650,6 +650,8 @@ function buildDefaultTheme() {
     templates: { product: buildDefaultProductTemplate(), collection: buildDefaultCollectionTemplate() },
     // Edit mode per-element styles (utils/elementStyles.js)
     elements: {},
+    // Edit mode built-in text overrides { "<i18n key>": { "<locale>": "text" } } (utils/themeValidator.js validateTexts)
+    texts: {},
   };
 }
 

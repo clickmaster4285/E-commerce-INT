@@ -212,9 +212,14 @@ export default function UserLayoutClient({ children, initialStore = null }) {
           <CartDrawer />
           <VariantQuickBuyDrawer />
           <SupportChatWidget />
-          <FloatingWhatsApp />
+          {/* Fixed widgets bhi Edit mode me select ho sakein (storefront/elementStyles.js GLOBAL_ANCHORS) */}
+          <div data-sf-anchor="whatsapp" className="contents">
+            <FloatingWhatsApp />
+          </div>
           <StorePopup />
-          <MobileNav />
+          <div data-sf-anchor="mobilenav" className="contents">
+            <MobileNav />
+          </div>
           <WelcomeRewardModal />
         </div>
         </QuickBuyProvider>

@@ -22,7 +22,8 @@ import {
 } from "./config";
 import { translate, loadLocale, loadAdminLocale, registerLocale } from "./translations";
 
-const LanguageContext = createContext(null);
+// Exported: storefront/textOverrides.js storefront ke andar t() ko store ke edited texts se wrap karta hai
+export const LanguageContext = createContext(null);
 
 function readStoredLocale(fallbackLocale = DEFAULT_LOCALE) {
   if (typeof window === "undefined") return fallbackLocale;

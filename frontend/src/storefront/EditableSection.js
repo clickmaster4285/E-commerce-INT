@@ -9,7 +9,7 @@
    ========================================================== */
 
 import { ArrowDown, ArrowUp, Copy, EyeOff, Plus, Trash2 } from "lucide-react";
-import { selectSectionInEditor, sendSectionAction, useStoreTheme } from "./ThemeProvider";
+import { sendSectionAction, useStoreTheme } from "./ThemeProvider";
 
 const btn =
   "inline-flex h-7 w-7 items-center justify-center rounded-md text-user-accent-fg/90 transition hover:bg-black/15 hover:text-user-accent-fg disabled:pointer-events-none disabled:opacity-40";
@@ -31,21 +31,23 @@ export default function EditableSection({ id, isPreview, selected, isFirst = fal
   return (
     <div
       data-section-id={id}
+      // Section select yahan NAHI: Edit mode me VisualEditor (window capture) har click khud sambhalta hai.
+      // Pehle yahan section select hota tha → abhi select kiya element turant deselect ho jata tha.
       onClickCapture={(event) => {
-        if (!editing) return;
-        // Toolbar ke buttons apna kaam karein; baaki click sirf select (links navigate nahi)
-        if (event.target.closest?.("[data-editor-toolbar]")) return;
+        if (!editing || event.target.closest?.("[data-editor-toolbar]")) return;
         if (event.target.closest?.("a")) event.preventDefault();
-        selectSectionInEditor(id);
       }}
-      className={`group/editable relative rounded-2xl outline-offset-4 transition-[outline-color] ${
-        !editing ? "" : selected ? "outline outline-2 outline-user-accent" : "hover:outline hover:outline-1 hover:outline-user-accent/60"
-      }`}
+      // Apna outline NAHI: Edit mode ka hover / selection outline VisualEditor banata hai
+      // (dono hote the to section par do orange lines dikhti thin)
+      className="group/editable relative"
     >
       {editing ? (
       <div
         data-editor-toolbar=""
-        className={`pointer-events-none absolute start-2 top-2 z-30 flex items-center gap-0.5 rounded-lg bg-user-accent p-0.5 text-user-accent-fg shadow-lg transition-opacity ${
+        // Section ke BAHAR, upar end corner par (content na dhake; element toolbar upar start par hota hai).
+        // bottom-full bina gap → mouse toolbar tak jaye to hover nahi tootta
+        // z-[45]: sticky HomeNav (z-40) ke upar, drawers (z-50) / popovers (z-60) ke neeche
+        className={`pointer-events-none absolute bottom-full end-0 z-[45] flex items-center gap-0.5 rounded-lg bg-user-accent p-0.5 text-user-accent-fg shadow-lg transition-opacity ${
           selected ? "opacity-100" : "opacity-0 group-hover/editable:opacity-100"
         }`}
       >

@@ -19,7 +19,7 @@ export default function SharePreviewBar() {
 
   if (sharePreview.status === "expired") {
     return (
-      <div role="status" className="relative z-[52] flex items-center justify-center gap-3 bg-user-fg px-10 py-2 text-xs font-medium text-user-page">
+      <div role="status" className="relative flex items-center justify-center gap-3 bg-user-fg px-10 py-2 text-xs font-medium text-user-page">
         {t("storefront.sharePreview.expired")}
         <button type="button" onClick={() => setHidden(true)} aria-label={t("storefront.popup.close")} className="absolute end-2 rounded p-1 opacity-80 hover:opacity-100">
           <X size={14} />
@@ -36,7 +36,7 @@ export default function SharePreviewBar() {
   }
 
   return (
-    <div role="status" className="relative z-[52] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-user-fg px-4 py-2 text-xs font-medium text-user-page">
+    <div role="status" className="relative flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-user-fg px-4 py-2 text-xs font-medium text-user-page">
       <span className="inline-flex items-center gap-1.5 font-bold">
         <Eye size={14} /> {t("storefront.sharePreview.active")}
       </span>

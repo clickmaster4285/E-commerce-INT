@@ -27,6 +27,7 @@ export function buildDefaultTheme() {
     order: [...DEFAULT_SECTION_ORDER],
     menus: { main: [], footer: [] },
     templates: { product: buildDefaultProductTemplate(), collection: buildDefaultCollectionTemplate() },
+    texts: {},
   };
 }
 

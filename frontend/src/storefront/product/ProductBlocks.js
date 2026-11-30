@@ -11,7 +11,7 @@
 import { useMemo } from "react";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
 import { BadgeCheck, CalendarClock, MessageCircle, RotateCcw, ShieldCheck, Truck } from "lucide-react";
-import { useStoreTheme, selectSectionInEditor } from "../ThemeProvider";
+import { useStoreTheme } from "../ThemeProvider";
 import { buildDefaultProductTemplate } from "../themeDefaults";
 import { useTranslation } from "@/i18n/LanguageProvider";
 
@@ -45,16 +45,15 @@ export function EditableProductBlock({ zone, id, isPreview, selectedSectionId, c
   );
   if (!isPreview) return children;
   const editing = editorMode !== "view";
-  const selected = editing && selectedSectionId === key;
   return (
     <div
       data-section-id={key}
+      // Block select yahan NAHI (VisualEditor Edit mode sambhalta hai — warna selected element deselect ho jata)
       onClickCapture={(event) => {
-        if (!editing) return;
-        if (event.target.closest?.("a")) event.preventDefault();
-        selectSectionInEditor(key);
+        if (editing && event.target.closest?.("a")) event.preventDefault();
       }}
-      className={`relative outline-offset-2 ${!editing ? "" : selected ? "outline outline-2 outline-user-accent" : "hover:outline hover:outline-1 hover:outline-user-line"}`}
+      // Outline VisualEditor (Edit mode) banata hai — yahan apna nahi (double line)
+      className="relative"
     >
       {children}
     </div>

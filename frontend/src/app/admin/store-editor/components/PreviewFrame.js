@@ -152,6 +152,8 @@ export default function PreviewFrame({ device = "desktop", zoom = "fit", reloadK
             sectionKey: typeof msg.sectionKey === "string" ? msg.sectionKey : "*",
             fieldId: typeof msg.fieldId === "string" ? msg.fieldId : null,
             computed: msg.computed && typeof msg.computed === "object" ? msg.computed : {},
+            // List selection (product cards / tiles …): kitne items par lagega
+            groupCount: Number.isInteger(msg.groupCount) && msg.groupCount > 0 ? Math.min(msg.groupCount, 9999) : 1,
           });
         }
       } else if (msg.type === MSG.elementStyle && parseElementKey(msg.key)) {

@@ -19,7 +19,7 @@ export default function MockDataBar() {
   const mock = useSyncExternalStore(noopSubscribe, isMockMode, () => false);
   if (!mock) return null;
   return (
-    <div role="status" className="relative z-[52] flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 bg-user-warning px-4 py-1.5 text-center text-xs font-bold text-black">
+    <div role="status" className="relative flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 bg-user-warning px-4 py-1.5 text-center text-xs font-bold text-black">
       <FlaskConical size={14} aria-hidden="true" />
       <span>{t("storefront.mockData.banner")}</span>
       <span className="font-medium opacity-90">{t("storefront.mockData.hint")}</span>
