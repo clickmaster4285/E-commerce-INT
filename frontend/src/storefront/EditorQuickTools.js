@@ -8,6 +8,7 @@
    element:style ke zariye editor draft me (sidebar wala hi data).
    ========================================================== */
 
+import { useLayoutEffect, useRef } from "react";
 import { Eye, EyeOff, Maximize2, Minus, Palette, Plus, SquareDashed, SquareRoundCorner, X } from "lucide-react";
 import { sendToEditor } from "./ThemeProvider";
 import { ELEMENT_RANGES } from "./elementStyles";
@@ -201,17 +202,58 @@ function SpacingGroup({ prop, title, hint, value, computed, onPatch }) {
   );
 }
 
-/** Toolbar ke neeche wala panel */
-export function QuickToolPanel({ tool, props, kind, style = {}, computed = {}, themeColors = [], onPatch, onClose, top, left }) {
+/** Panel ki jagah — selected box aur toolbar dono ke BAHAR.
+    Order: upar → neeche → right → left; kahin jagah na ho (element screen se bada) → screen ka khali kona. */
+function placePanel({ w, h, box, bar, viewW, viewH }) {
+  const gap = 6;
+  const pad = 4;
+  const clampX = (x) => Math.max(pad, Math.min(x, viewW - w - pad));
+  const clampY = (y) => Math.max(pad, Math.min(y, viewH - h - pad));
+  const top = Math.min(box.top, bar.top);
+  const bottom = Math.max(box.top + box.height, bar.top + bar.height);
+  const x = clampX(bar.left);
+  if (top - gap - h >= pad) return { top: top - gap - h, left: x };
+  if (bottom + gap + h <= viewH - pad) return { top: bottom + gap, left: x };
+  const y = clampY(box.top);
+  if (box.left + box.width + gap + w <= viewW - pad) return { top: y, left: box.left + box.width + gap };
+  if (box.left - gap - w >= pad) return { top: y, left: box.left - gap - w };
+  // Box poori screen gher le → toolbar se door wala kona (toolbar upar ho to neeche)
+  return { top: bar.top < viewH / 2 ? viewH - h - pad : pad, left: viewW - w - pad };
+}
+
+/** Floating toolbar ka panel (colors / spacing / size / radius) — box = selected element ka rect,
+    bar = toolbar ka rect. Height paint se pehle naap kar jagah tay hoti hai. */
+export function QuickToolPanel({ tool, props, kind, style = {}, computed = {}, themeColors = [], onPatch, onClose, box, bar }) {
   const swatches = [...new Set([...themeColors, ...BASIC])].slice(0, 14);
   const bgLabel = kind === "button" ? "Button color" : kind === "card" ? "Card color" : "Background";
   const textLabel = kind === "icon" ? "Icon color" : ["card", "box", "section"].includes(kind) ? "Text color inside" : "Text color";
+  const panelRef = useRef(null);
+  const { top: bt, left: bl, width: bw, height: bh } = box;
+  const { top: tt, left: tl, height: th } = bar;
+
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    const pos = placePanel({
+      w: el.offsetWidth,
+      h: el.offsetHeight,
+      box: { top: bt, left: bl, width: bw, height: bh },
+      bar: { top: tt, left: tl, height: th },
+      viewW: window.innerWidth,
+      viewH: window.innerHeight,
+    });
+    el.style.top = `${pos.top}px`;
+    el.style.left = `${pos.left}px`;
+    el.style.visibility = "visible";
+  }, [tool, bt, bl, bw, bh, tt, tl, th]);
 
   return (
     <div
+      ref={panelRef}
       data-sf-editor-ui=""
       className="fixed z-[2147483003] w-72 space-y-3 rounded-xl border border-gray-200 bg-white p-3 text-gray-900 shadow-2xl"
-      style={{ top, left: Math.max(4, Math.min(left, window.innerWidth - 296)) }}
+      // Jagah layout effect tay karta hai (pehle hidden — galat jagah ek frame bhi na dikhe)
+      style={{ top: tt, left: tl, visibility: "hidden" }}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.stopPropagation();

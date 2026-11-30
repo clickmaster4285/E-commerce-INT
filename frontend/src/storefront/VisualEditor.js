@@ -815,8 +815,9 @@ export default function VisualEditor() {
           themeColors={themeColors}
           onPatch={patch}
           onClose={() => setTool(null)}
-          top={Math.min(toolbarTop + 38, window.innerHeight - 260)}
-          left={toolbarLeft}
+          // Panel selected box + toolbar (~32px uncha) ke BAHAR (EditorQuickTools placePanel)
+          box={r}
+          bar={{ top: toolbarTop, left: toolbarLeft, height: 32 }}
         />
       ) : null}
       {r && resizable && !editing ? (
