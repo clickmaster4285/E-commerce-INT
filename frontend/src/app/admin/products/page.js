@@ -630,11 +630,8 @@ const [viewMode, setViewMode] = useState(() => {
   const openProductDetails = (p) => router.push(`/admin/products/${p._id}`);
   const handleToggleStatus = (p) => { if (p?._id) toggleStatusMutation.mutate(p._id); };
 
-  const openNewProduct = async () => {
-    setFormData({ category_id: "", brand_id: "", name: "", description: "", tax: "0", status: "active", tag_names: [], variants: [] });
-    setCategoryAttributes([]);
-    setEditingProduct(null); setCurrentStep(1); setExpandedVariant(0);
-    setShowModal(true);
+  const openNewProduct = () => {
+    router.push("/admin/products/new");
   };
 
   const getNextLocalSku = async () => {
@@ -719,29 +716,9 @@ const [viewMode, setViewMode] = useState(() => {
     });
   };
 
-  const handleEdit = async (product) => {
+  const handleEdit = (product) => {
     if (!product?._id) return;
-    setEditLoading(true);
-    try {
-      // Keep list rows compact; fetch the complete product only when editing.
-      const fullProduct = await productApi.getById(product._id);
-      product = fullProduct?.product || fullProduct;
-    } catch (error) {
-      toast.error(localizedErrorMessage(error, t("table.loadFailed"), locale));
-      return;
-    } finally {
-      setEditLoading(false);
-    }
-    const currentTagNames = (product.tag_ids || []).map(t => typeof t === 'object' ? t.name : t).filter(Boolean);
-    
-    setFormData({
-      category_id: normalizeId(product?.category_id), brand_id: normalizeId(product?.brand_id),
-      name: product?.name || "", description: product?.description || "", tax: String(product?.tax ?? 0),
-      status: product?.status || "active", tag_names: currentTagNames, variants: [],
-    });
-    setTagInput("");
-    setEditingProduct(product); setCurrentStep(1); setExpandedVariant(0);
-    setShowModal(true);
+    router.push(`/admin/products/${product._id}/edit`);
   };
 
   const handleDelete = (p) => { setProductToDelete(p); setShowDeleteModal(true); };
