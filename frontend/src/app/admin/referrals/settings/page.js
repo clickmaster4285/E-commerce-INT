@@ -175,7 +175,7 @@ export default function AdminReferralSettingsPage() {
   ];
 
   return (
-    <div dir={dir} className="min-h-full space-y-4 text-[var(--foreground)]">
+    <div dir={dir} className="min-h-full space-y-4 text-fg">
       <PageHeader
         backHref="/admin/referrals"
         backLabel={t("admin.referrals.settings.back")}
@@ -217,20 +217,20 @@ export default function AdminReferralSettingsPage() {
         </InlineAlert>
       ) : query.isLoading ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="h-[560px] animate-pulse rounded-xl bg-[var(--muted)]" />
+          <div className="h-[560px] animate-pulse rounded-xl bg-subtle" />
           <div className="space-y-6">
-            <div className="h-56 animate-pulse rounded-xl bg-[var(--muted)]" />
-            <div className="h-56 animate-pulse rounded-xl bg-[var(--muted)]" />
+            <div className="h-56 animate-pulse rounded-xl bg-subtle" />
+            <div className="h-56 animate-pulse rounded-xl bg-subtle" />
           </div>
         </div>
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <Card className="min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-4 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
               <StatusBadge tone={enabled ? "success" : "muted"}>
                 {enabled ? t("admin.referrals.settings.live") : t("admin.referrals.settings.off")}
               </StatusBadge>
-              <label className="inline-flex items-center gap-2.5 text-[13px] font-medium text-[var(--foreground)]">
+              <label className="inline-flex items-center gap-2.5 text-[13px] font-medium text-fg">
                 <Switch
                   checked={enabled}
                   onChange={(value) => setField("enabled", value)}
@@ -248,18 +248,18 @@ export default function AdminReferralSettingsPage() {
               >
                 <div className="grid gap-3 xl:grid-cols-2">
                   <label className="block">
-                    <span className="text-[12.5px] font-semibold text-[var(--foreground)]">{t("admin.referrals.settings.headline.label")}</span>
+                    <span className="text-[12.5px] font-semibold text-fg">{t("admin.referrals.settings.headline.label")}</span>
                     <input
                       value={values.headline || ""}
                       onChange={update("headline")}
                       maxLength={100}
                       aria-invalid={Boolean(headlineError)}
                       placeholder={t("admin.referrals.settings.headline.placeholder")}
-                      className={`mt-2 h-10 w-full rounded-lg border bg-[var(--card)] px-3 text-[13.5px] text-[var(--foreground)] outline-none transition placeholder:text-[var(--muted-foreground)] focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${headlineError ? "border-[var(--danger)]" : "border-[var(--border)]"}`}
+                      className={`mt-2 h-10 w-full rounded-lg border bg-card px-3 text-[13.5px] text-fg outline-none transition placeholder:text-fg-muted focus-visible:ring-2 focus-visible:ring-accent ${headlineError ? "border-danger-solid" : "border-line"}`}
                     />
-                    <span className="mt-1 flex items-center justify-between gap-2 text-[11.5px] text-[var(--muted-foreground)]">
+                    <span className="mt-1 flex items-center justify-between gap-2 text-[11.5px] text-fg-muted">
                       {headlineError ? (
-                        <span role="alert" className="font-medium text-[var(--danger-text)]">{headlineError}</span>
+                        <span role="alert" className="font-medium text-danger">{headlineError}</span>
                       ) : (
                         <span>{t("admin.referrals.settings.headline.hint")}</span>
                       )}
@@ -268,9 +268,9 @@ export default function AdminReferralSettingsPage() {
                       </span>
                     </span>
                   </label>
-                  <div className="overflow-hidden rounded-xl border border-[var(--border)]">
+                  <div className="overflow-hidden rounded-xl border border-line">
                     <div
-                      className="px-3.5 py-3 text-[var(--accent-text)]"
+                      className="px-3.5 py-3 text-accent-fg"
                       style={{
                         background: "linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 70%, var(--text-inverse) 30%) 100%)",
                       }}
@@ -282,7 +282,7 @@ export default function AdminReferralSettingsPage() {
                         {values.headline || t("admin.referrals.settings.headline.placeholder")}
                       </p>
                     </div>
-                    <p className="bg-[var(--card)] px-3.5 py-2 text-[11.5px] text-[var(--muted-foreground)]">
+                    <p className="bg-card px-3.5 py-2 text-[11.5px] text-fg-muted">
                       {t("admin.referrals.settings.headline.previewText")}
                     </p>
                   </div>
@@ -357,7 +357,7 @@ export default function AdminReferralSettingsPage() {
               title={t("admin.referrals.settings.how.title")}
               subtitle={t("admin.referrals.settings.how.subtitle")}
             >
-              <ol className="divide-y divide-[var(--border)]">
+              <ol className="divide-y divide-line">
                 {howSteps.map((step, index) => (
                   <li key={step.title} className="flex items-start gap-3 px-4 py-3 sm:px-5">
                     <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: "color-mix(in srgb, var(--primary) 12%, transparent)", color: "var(--primary)" }}>
@@ -370,8 +370,8 @@ export default function AdminReferralSettingsPage() {
                       </span>
                     </span>
                     <div className="min-w-0">
-                      <p className="text-[13px] font-semibold text-[var(--foreground)]">{step.title}</p>
-                      <p className="mt-1 text-[13px] leading-5 text-[var(--muted-foreground)]">{step.text}</p>
+                      <p className="text-[13px] font-semibold text-fg">{step.title}</p>
+                      <p className="mt-1 text-[13px] leading-5 text-fg-muted">{step.text}</p>
                     </div>
                   </li>
                 ))}
@@ -382,11 +382,11 @@ export default function AdminReferralSettingsPage() {
               title={t("admin.referrals.settings.glance.title")}
               subtitle={t("admin.referrals.settings.glance.subtitle")}
             >
-              <dl className="divide-y divide-[var(--border)] text-[13px]">
+              <dl className="divide-y divide-line text-[13px]">
                 {glanceRows.map((row) => (
                   <div key={row.label} className="flex items-center gap-2.5 px-4 py-2.5 sm:px-5">
-                    <row.icon size={15} className="shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
-                    <dt className="flex-1 text-[var(--muted-foreground)]">{row.label}</dt>
+                    <row.icon size={15} className="shrink-0 text-fg-muted" aria-hidden="true" />
+                    <dt className="flex-1 text-fg-muted">{row.label}</dt>
                     <dd
                       className="text-end font-semibold tabular-nums"
                       style={{
@@ -403,7 +403,7 @@ export default function AdminReferralSettingsPage() {
                 ))}
               </dl>
               {!enabled ? (
-                <div className="border-t border-[var(--border)] px-4 py-3 sm:px-5">
+                <div className="border-t border-line px-4 py-3 sm:px-5">
                   <InlineAlert tone="warning" icon={Info}>
                     {t("admin.referrals.settings.noticeOff")}
                   </InlineAlert>

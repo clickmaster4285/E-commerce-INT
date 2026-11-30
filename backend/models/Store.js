@@ -32,8 +32,15 @@ const storeSchema = new mongoose.Schema({
   currency: { type: String, default: "PKR" },
   tax_rate: { type: Number, default: 0 },
   weight_unit: { type: String, default: "kg" },
+  // IANA timezone for dashboard day buckets ($dateToString + range bounds)
+  timezone: { type: String, default: "UTC", trim: true },
   store_status: { type: String, default: "open" }, // open, closed, maintenance
   maintenance_message: { type: String, default: "" },
+
+  // Soft delete (optimizeplan.md §2.5) — hard delete orphans products/orders
+  is_deleted: { type: Boolean, default: false, index: true },
+  deleted_at: { type: Date, default: null },
+  deletedby: { type: mongoose.Schema.Types.ObjectId, ref: "SuperAdmin", default: null },
 
   // Platform subscription plan (super-admin Plans module) — optional
   planId: { type: mongoose.Schema.Types.ObjectId, ref: "Plan", default: null, index: true },
@@ -101,7 +108,7 @@ storeSchema.statics.generateUniqueSubdomain = async function (name, excludeId = 
     const filter = { subdomain: candidate };
     if (excludeId) filter._id = { $ne: excludeId };
     // eslint-disable-next-line no-await-in-loop
-    const taken = await this.exists(filter).setOptions({ skipTenantScope: true });
+    const taken = await this.exists(filter).setOptions({ skipTenantScope: true }); // subdomain uniqueness: saare stores me check
     if (!taken) return candidate;
   }
   return `${base}-${Date.now().toString(36)}`;
@@ -131,7 +138,10 @@ storeSchema.post("save", function (doc) {
   const storeId = doc?._id || this._id;
   if (!created || !storeId) return;
   setImmediate(() => {
-    const { seedAttributesForStore } = require("../scripts/seedAttributes");
+    try {
+      require("../services/storeStats").bumpPlatform({ stores: 1 });
+    } catch (_) { /* fire-and-forget */ }
+    const { seedAttributesForStore } = require("../services/seedAttributes");
     seedAttributesForStore(storeId)
       .then((result) => {
         console.log(`🌍 Attributes seeded for new store ${storeId} — created ${result?.created ?? 0}, updated ${result?.updated ?? 0}.`);
@@ -139,6 +149,32 @@ storeSchema.post("save", function (doc) {
       .catch((error) => {
         console.error("[store] attribute seed failed:", error.message);
       });
+    // Default Role docs (Admin/Manager/Cashier/Staff) — §3.10
+    require("../utils/seedRoles").seedRolesForStore(storeId)
+      .then((roles) => {
+        console.log(`🎭 Roles seeded for new store ${storeId} — ${roles?.length || 0} roles.`);
+      })
+      .catch((error) => {
+        console.error("[store] role seed failed:", error.message);
+      });
+    // Default TaxClass (Standard 0%) + empty StoreSettings
+    const { runWithStore } = require("../utils/tenantContext");
+    runWithStore(storeId, async () => {
+      const TaxClass = require("./TaxClass");
+      await TaxClass.findOneAndUpdate(
+        { name: "Standard" },
+        { $setOnInsert: { name: "Standard", rate_bp: 0, inclusive: false } },
+        { upsert: true },
+      ).catch(() => {});
+      const StoreSettings = require("./StoreSettings");
+      await StoreSettings.findOneAndUpdate(
+        {},
+        { $setOnInsert: { tax: { rate: 0, inclusive: false } } },
+        { upsert: true },
+      ).catch(() => {});
+    }).catch((error) => {
+      console.error("[store] tax/settings seed failed:", error.message);
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAdminRole } from "@/lib/roles";
@@ -13,9 +13,7 @@ import Cookies from 'js-cookie';
 import { useStoreSocketSync } from '../../hooks/admin/useStoreSocketSync';
 import { useShippingSocketSync } from '../../hooks/admin/useShippingSocketSync';
 import { useOrderSocketSync } from '../../hooks/admin/useOrderSocketSync';
-import { io } from 'socket.io-client';
-import { attachSocketAuthSync } from "@/lib/socketAuthSync";
-import { getBackendOrigin } from "@/lib/tenantHost";
+import { getAdminSocket } from '@/hooks/admin/useAdminSocket';
 import { useTranslation } from '../../i18n/LanguageProvider';
 
 // ==========================================
@@ -36,6 +34,13 @@ const ROUTE_PERMISSIONS = {
   '/admin/reviews': 'reviews',
   '/admin/store-info': 'store',
   '/admin/terms-conditions': 'store',
+  // ✅ Store editor + custom pages (legacy records me missing → store se fallback)
+  '/admin/store-editor': 'storeEditor',
+  '/admin/pages': 'storeEditor',
+  // ✅ Newsletter subscribers = customer data
+  '/admin/subscribers': 'customers',
+  // ✅ Contact form messages = customer data
+  '/admin/messages': 'customers',
   '/admin/shipping': 'shipping',
   '/admin/profile': 'profile',
   '/admin/employees': 'employees',
@@ -66,26 +71,8 @@ const SELLER_PENDING_ACTION_REGEX =
 // ==========================================
 // SINGLETON SOCKET
 // ==========================================
-let layoutPermSocket = null;
-
 function getLayoutPermSocket() {
-  if (layoutPermSocket && layoutPermSocket.connected) {
-    return layoutPermSocket;
-  }
-
-  const SOCKET_URL = getBackendOrigin(); // page host ke saath aligned (tenantHost.js)
-
-  layoutPermSocket = io(SOCKET_URL, {
-    withCredentials: true,
-    auth: { aud: "admin" }, // backend isi session ka cookie dekhta hai (a_at / u_at)
-    transports: ['websocket', 'polling'],
-    reconnection: true,
-    reconnectionAttempts: Infinity,
-    reconnectionDelay: 500,
-  });
-  attachSocketAuthSync(layoutPermSocket, "admin");
-
-  return layoutPermSocket;
+  return getAdminSocket();
 }
 
 // ==========================================j7
@@ -284,6 +271,7 @@ export default function AdminLayout({ children }) {
     const ROUTE_FALLBACK = {
       featuredProducts: 'products',
       reviews: 'products',
+      storeEditor: 'store',
     };
     const effectivePerm = (key) => {
       const v = perms[key];
@@ -608,6 +596,7 @@ export default function AdminLayout({ children }) {
         handlePermissionUpdate
       );
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- socket re-subscribe sirf user id/role/path par; router stable
   }, [
     isLoginPage,
     userData?._id,
@@ -677,6 +666,7 @@ export default function AdminLayout({ children }) {
         </div>
         {!authResult.transientError && <button
           onClick={() => {
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- hard redirect: full reload se auth state/cookies reset
             window.location.href = '/admin/login';
           }}
           className="mt-4 px-5 py-2.5 rounded-md text-sm font-semibold text-white transition hover:opacity-90"
@@ -738,6 +728,11 @@ export default function AdminLayout({ children }) {
   // ==========================================
   if (pathname === '/admin/access-denied') {
     return <div className="contents" dir={dir} lang={locale}>{children}</div>;
+  }
+
+  // ✅ Store editor full-screen (apna top bar) — auth/permission upar check ho chuka
+  if (pathname === '/admin/store-editor' || pathname.startsWith('/admin/store-editor/')) {
+    return <div className="admin-panel contents" dir={dir} lang={locale}>{children}</div>;
   }
 
   // ==========================================
@@ -824,7 +819,7 @@ export default function AdminLayout({ children }) {
               aria-modal="true"
               aria-labelledby="seller-pending-title"
               aria-describedby="seller-pending-desc"
-              className="w-full max-w-md rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-6 text-[var(--text-primary)] shadow-[0_24px_60px_-12px_rgba(15,23,42,0.45)] sm:p-7"
+              className="w-full max-w-md rounded-2xl border border-line-card bg-card p-6 text-fg shadow-[0_24px_60px_-12px_rgba(15,23,42,0.45)] sm:p-7"
             >
               <span className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-400/15 text-amber-600" aria-hidden="true">
                 <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -832,10 +827,10 @@ export default function AdminLayout({ children }) {
               <h2 id="seller-pending-title" className="mt-4 text-[19px] font-bold leading-tight">
                 Your account is pending approval
               </h2>
-              <p id="seller-pending-desc" className="mt-2 text-[13.5px] leading-6 text-[var(--text-muted)]">
+              <p id="seller-pending-desc" className="mt-2 text-[13.5px] leading-6 text-fg-muted">
                 Welcome to your store admin panel. Your seller account has been created and is waiting for approval from our team.
               </p>
-              <ul className="mt-4 space-y-2.5 rounded-xl border border-[var(--border-card)] bg-[var(--bg-secondary)] p-4 text-[13px] leading-5">
+              <ul className="mt-4 space-y-2.5 rounded-xl border border-line-card bg-page-alt p-4 text-[13px] leading-5">
                 <li className="flex gap-2.5">
                   <span className="mt-0.5 text-emerald-600" aria-hidden="true">✓</span>
                   <span>You can explore every page of your admin panel.</span>
@@ -867,7 +862,7 @@ export default function AdminLayout({ children }) {
         {/* Keep the scrollport LTR so switching to an RTL locale does not move
             its horizontal origin and crop the left side of admin pages. Apply
             locale direction to the content wrapper instead. */}
-        <main ref={adminMainRef} dir="ltr" className={`min-h-0 min-w-0 flex-1 ${pathname === '/admin/chats' ? 'overflow-hidden p-0' : 'overflow-y-auto overflow-x-auto overscroll-contain px-3 py-4 sm:px-5 sm:py-6'} bg-[var(--bg-secondary)]`}>
+        <main ref={adminMainRef} dir="ltr" className={`min-h-0 min-w-0 flex-1 ${pathname === '/admin/chats' ? 'overflow-hidden p-0' : 'overflow-y-auto overflow-x-auto overscroll-contain px-3 py-4 sm:px-5 sm:py-6'} bg-page-alt`}>
           <div dir={dir} lang={locale} className={pathname === '/admin/chats' ? "h-full min-w-0 w-full" : "mx-auto min-w-0 w-full max-w-[1600px]"}>{children}</div>
         </main>
 

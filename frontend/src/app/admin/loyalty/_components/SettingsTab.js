@@ -52,7 +52,7 @@ const fmtPct = (v, locale) => `${Number(v || 0).toLocaleString(locale, { maximum
 function Switch({ checked, onChange, label }) {
   return (
     <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
-      className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+      className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
       style={{ background: checked ? "var(--accent)" : "var(--border-color)" }}>
       <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-[18px] rtl:-translate-x-[18px]" : "translate-x-0.5 rtl:-translate-x-0.5"}`} />
     </button>
@@ -62,11 +62,11 @@ function Switch({ checked, onChange, label }) {
 /** Number input + optional "Rs" / "points" / "%" addon (ek hi box me) */
 function NumberInput({ value, onChange, error, label, before, after, width = "w-32" }) {
   return (
-    <div className={`flex h-9 ${width} items-center overflow-hidden rounded-lg border bg-[var(--bg-input,var(--bg-card))] transition focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent)]/20 ${error ? "border-[var(--danger)]" : "border-[var(--border-color)]"}`}>
-      {before && <span className="flex h-full items-center border-e border-[var(--border-color)] bg-[var(--bg-tertiary)] px-2.5 text-[12px] font-medium text-[var(--text-muted)]">{before}</span>}
+    <div className={`flex h-9 ${width} items-center overflow-hidden rounded-lg border bg-input transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 ${error ? "border-danger-solid" : "border-line"}`}>
+      {before && <span className="flex h-full items-center border-e border-line bg-subtle px-2.5 text-[12px] font-medium text-fg-muted">{before}</span>}
       <input type="number" min="0" step="1" inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} aria-invalid={error ? "true" : undefined}
-        className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-[13px] font-semibold tabular-nums text-[var(--text-primary)] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
-      {after && <span className="flex h-full items-center border-s border-[var(--border-color)] bg-[var(--bg-tertiary)] px-2.5 text-[12px] font-medium text-[var(--text-muted)]">{after}</span>}
+        className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-[13px] font-semibold tabular-nums text-fg outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
+      {after && <span className="flex h-full items-center border-s border-line bg-subtle px-2.5 text-[12px] font-medium text-fg-muted">{after}</span>}
     </div>
   );
 }
@@ -75,10 +75,10 @@ function NumberInput({ value, onChange, error, label, before, after, width = "w-
 function Field({ label, help, error, children }) {
   return (
     <div className="min-w-0">
-      <p className="text-[12.5px] font-semibold text-[var(--text-primary)]">{label}</p>
-      {help ? <p className="mb-2 text-[12px] leading-[18px] text-[var(--text-muted)]">{help}</p> : <div className="mb-1.5" />}
+      <p className="text-[12.5px] font-semibold text-fg">{label}</p>
+      {help ? <p className="mb-2 text-[12px] leading-[18px] text-fg-muted">{help}</p> : <div className="mb-1.5" />}
       {children}
-      {error && <p className="mt-1 text-[12px] font-medium text-[var(--danger-text)]">{error}</p>}
+      {error && <p className="mt-1 text-[12px] font-medium text-danger">{error}</p>}
     </div>
   );
 }
@@ -94,7 +94,7 @@ function Explain({ tone = "info", children }) {
   return (
     <div className="flex items-start gap-2 rounded-lg px-3 py-2 text-[12.5px] leading-5" style={{ background: styles.bg }}>
       <Icon size={14} className="mt-[3px] shrink-0" style={{ color: styles.fg }} aria-hidden="true" />
-      <p className="text-[var(--text-secondary)]">{children}</p>
+      <p className="text-fg-secondary">{children}</p>
     </div>
   );
 }
@@ -108,16 +108,16 @@ function Section({ step, icon: Icon, title, text, enabled, onToggle, children })
       <div className="flex items-start gap-3">
         <span className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>
           <Icon size={17} aria-hidden="true" />
-          {step && <span className="absolute -end-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-semibold text-[var(--accent-text)]">{step}</span>}
+          {step && <span className="absolute -end-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-[10px] font-semibold text-accent-fg">{step}</span>}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[14px] font-semibold text-[var(--text-primary)]">{title}</p>
+            <p className="text-[14px] font-semibold text-fg">{title}</p>
             {onToggle && <span className="lg:hidden"><Switch checked={enabled} onChange={onToggle} label={title} /></span>}
           </div>
-          <p className="mt-0.5 text-[12.5px] leading-[18px] text-[var(--text-muted)]">{text}</p>
+          <p className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">{text}</p>
           {onToggle && (
-            <label className="mt-2.5 hidden cursor-pointer items-center gap-2 text-[12.5px] font-medium text-[var(--text-secondary)] lg:inline-flex">
+            <label className="mt-2.5 hidden cursor-pointer items-center gap-2 text-[12.5px] font-medium text-fg-secondary lg:inline-flex">
               <Switch checked={enabled} onChange={onToggle} label={title} />
               {enabled ? t("admin.loyalty.settings.on") : t("admin.loyalty.settings.off")}
             </label>
@@ -186,7 +186,7 @@ export default function SettingsTab({ onHeaderActions }) {
   }, [onHeaderActions, status, actions]);
 
   if (isLoading || !form) {
-    return <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]"><div className="h-[620px] animate-pulse rounded-xl bg-[var(--bg-tertiary)]" /><div className="h-96 animate-pulse rounded-xl bg-[var(--bg-tertiary)]" /></div>;
+    return <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]"><div className="h-[620px] animate-pulse rounded-xl bg-subtle" /><div className="h-96 animate-pulse rounded-xl bg-subtle" /></div>;
   }
 
   const set = (path, value) => {
@@ -241,7 +241,7 @@ export default function SettingsTab({ onHeaderActions }) {
   return (
     <div>
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Card className="divide-y divide-[var(--border-color)]">
+        <Card className="divide-y divide-line">
           {/* Program on/off + naam + guide */}
           <div className="grid gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
             <div className="flex items-center gap-3">
@@ -250,20 +250,20 @@ export default function SettingsTab({ onHeaderActions }) {
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <p className="text-[15px] font-semibold text-[var(--text-primary)]">{t("admin.loyalty.settings.programTitle")}</p>
+                  <p className="text-[15px] font-semibold text-fg">{t("admin.loyalty.settings.programTitle")}</p>
                   <span className="inline-flex h-[22px] items-center rounded-md px-2 text-[11.5px] font-semibold"
                     style={form.enabled ? { background: "var(--success-soft)", color: "var(--success-text)" } : { background: "var(--bg-tertiary)", color: "var(--text-muted)" }}>
                     {form.enabled ? t("admin.loyalty.settings.live") : t("admin.loyalty.settings.off")}
                   </span>
                 </div>
-                <p className="text-[12.5px] text-[var(--text-muted)]">{t("admin.loyalty.settings.programText")}</p>
+                <p className="text-[12.5px] text-fg-muted">{t("admin.loyalty.settings.programText")}</p>
               </div>
             </div>
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
               <div className="min-w-0 lg:w-48">
-                <p className="mb-1 text-[12px] font-medium text-[var(--text-muted)]">{t("admin.loyalty.settings.name")}</p>
+                <p className="mb-1 text-[12px] font-medium text-fg-muted">{t("admin.loyalty.settings.name")}</p>
                 <input value={form.programName} onChange={(e) => set("programName", e.target.value)} maxLength={40} aria-label={t("admin.loyalty.settings.name")}
-                  className={`${inputCls} ${errors.programName ? "!border-[var(--danger)]" : ""}`} />
+                  className={`${inputCls} ${errors.programName ? "!border-danger-solid" : ""}`} />
               </div>
               <div className="pb-2"><Switch checked={form.enabled} onChange={(v) => set("enabled", v)} label={t("admin.loyalty.settings.programTitle")} /></div>
             </div>
@@ -271,26 +271,26 @@ export default function SettingsTab({ onHeaderActions }) {
 
           {/* Guide banner — "pehli dafa? yahan se samjhein" */}
           <button type="button" onClick={() => setGuideOpen(true)}
-            className="flex w-full items-center gap-3 px-4 py-3 text-start transition hover:bg-[var(--bg-row-hover)]">
+            className="flex w-full items-center gap-3 px-4 py-3 text-start transition hover:bg-row-hover">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white" style={{ background: "var(--accent)" }}><BookOpen size={16} /></span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[13.5px] font-semibold text-[var(--text-primary)]">{t("admin.loyalty.guide.bannerTitle")}</span>
-              <span className="block text-[12px] text-[var(--text-muted)]">{t("admin.loyalty.guide.bannerText")}</span>
+              <span className="block text-[13.5px] font-semibold text-fg">{t("admin.loyalty.guide.bannerTitle")}</span>
+              <span className="block text-[12px] text-fg-muted">{t("admin.loyalty.guide.bannerText")}</span>
             </span>
-            <span className="shrink-0 rounded-lg border border-[var(--accent)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--accent)]">{t("admin.loyalty.guide.open")}</span>
+            <span className="shrink-0 rounded-lg border border-accent px-3 py-1.5 text-[12.5px] font-semibold text-accent">{t("admin.loyalty.guide.open")}</span>
           </button>
 
           <div className={form.enabled ? "" : "opacity-60"}>
             {/* 1. Point value — sab ki buniyaad */}
-            <div className="border-b border-[var(--border-color)]">
+            <div className="border-b border-line">
               <Section step="1" icon={Coins} title={t("admin.loyalty.settings.valueTitle")} text={t("admin.loyalty.settings.valueText")}>
                 <div className="flex flex-wrap items-center gap-2">
                   <NumberInput value={form.redeem.redeemPoints} onChange={(v) => set("redeem.redeemPoints", v)} after={t("admin.loyalty.settings.pointsWord")} label={t("admin.loyalty.settings.pointsLabel")} error={errors["redeem.redeemPoints"]} width="w-36" />
-                  <span className="text-[15px] font-semibold text-[var(--text-muted)]">=</span>
+                  <span className="text-[15px] font-semibold text-fg-muted">=</span>
                   <NumberInput value={form.redeem.redeemValue} onChange={(v) => set("redeem.redeemValue", v)} before="Rs" label={t("admin.loyalty.settings.valueLabel")} error={errors["redeem.redeemValue"]} width="w-32" />
-                  <span className="ms-auto inline-flex items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3 py-1.5">
-                    <span className="text-[12px] text-[var(--text-muted)]">{t("admin.loyalty.settings.onePoint")}</span>
-                    <span className="text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">{fmtRs(perPoint, locale)}</span>
+                  <span className="ms-auto inline-flex items-center gap-2 rounded-lg border border-line bg-subtle px-3 py-1.5">
+                    <span className="text-[12px] text-fg-muted">{t("admin.loyalty.settings.onePoint")}</span>
+                    <span className="text-[15px] font-semibold tabular-nums text-fg">{fmtRs(perPoint, locale)}</span>
                   </span>
                 </div>
                 <Explain>{t("admin.loyalty.settings.valueExplain2", { points: pts(p.redeem.redeemPoints), value: fmtRs(p.redeem.redeemValue, locale), k: fmtRs(perPoint * 1000, locale) })}</Explain>
@@ -299,14 +299,14 @@ export default function SettingsTab({ onHeaderActions }) {
             </div>
 
             {/* 2. Earning */}
-            <div className="border-b border-[var(--border-color)]">
+            <div className="border-b border-line">
               <Section step="2" icon={ShoppingBag} title={t("admin.loyalty.settings.earnTitle")} text={t("admin.loyalty.settings.earnText")}
                 enabled={form.earn.enabled} onToggle={(v) => set("earn.enabled", v)}>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label={t("admin.loyalty.settings.earnRateLabel")} help={t("admin.loyalty.settings.earnRateHelp")} error={errors["earn.pointsPerUnit"] || errors["earn.spendUnit"]}>
                     <div className="flex flex-wrap items-center gap-2">
                       <NumberInput value={form.earn.pointsPerUnit} onChange={(v) => set("earn.pointsPerUnit", v)} after={t("admin.loyalty.settings.pointsWord")} label={t("admin.loyalty.settings.pointsLabel")} error={errors["earn.pointsPerUnit"]} width="w-32" />
-                      <span className="text-[12.5px] text-[var(--text-muted)]">{t("admin.loyalty.settings.perEvery")}</span>
+                      <span className="text-[12.5px] text-fg-muted">{t("admin.loyalty.settings.perEvery")}</span>
                       <NumberInput value={form.earn.spendUnit} onChange={(v) => set("earn.spendUnit", v)} before="Rs" label={t("admin.loyalty.settings.spendLabel")} error={errors["earn.spendUnit"]} width="w-28" />
                     </div>
                   </Field>
@@ -316,7 +316,7 @@ export default function SettingsTab({ onHeaderActions }) {
                 </div>
                 <Explain>
                   {t("admin.loyalty.settings.earnExplain2", { order: fmtRs(exOrder, locale), points: pts(ex1000), worth: fmtRs(ex1000 * perPoint, locale) })}{" "}
-                  <strong className="font-semibold text-[var(--text-primary)]">{t("admin.loyalty.settings.rewardRate", { pct: fmtPct(rewardRate, locale) })}.</strong>
+                  <strong className="font-semibold text-fg">{t("admin.loyalty.settings.rewardRate", { pct: fmtPct(rewardRate, locale) })}.</strong>
                 </Explain>
                 {form.earn.enabled && rewardRate === 0 && <Explain tone="tip">{t("admin.loyalty.settings.rateZero")}</Explain>}
                 {rewardRate > 10 && <Explain tone="warn">{t("admin.loyalty.settings.rateHigh", { pct: fmtPct(rewardRate, locale) })}</Explain>}
@@ -324,13 +324,13 @@ export default function SettingsTab({ onHeaderActions }) {
             </div>
 
             {/* 3. Welcome bonus */}
-            <div className="border-b border-[var(--border-color)]">
+            <div className="border-b border-line">
               <Section step="3" icon={Gift} title={t("admin.loyalty.settings.signupTitle")} text={t("admin.loyalty.settings.signupText")}
                 enabled={form.signupBonus.enabled} onToggle={(v) => set("signupBonus.enabled", v)}>
                 <Field label={t("admin.loyalty.settings.bonusLabel")}>
                   <div className="flex flex-wrap items-center gap-3">
                     <NumberInput value={form.signupBonus.points} onChange={(v) => set("signupBonus.points", v)} after={t("admin.loyalty.settings.pointsWord")} label={t("admin.loyalty.settings.signupTitle")} width="w-40" />
-                    <span className="text-[12.5px] text-[var(--text-muted)]">= <strong className="font-semibold text-[var(--text-primary)]">{fmtRs(bonusWorth, locale)}</strong> {t("admin.loyalty.settings.discountWord")}</span>
+                    <span className="text-[12.5px] text-fg-muted">= <strong className="font-semibold text-fg">{fmtRs(bonusWorth, locale)}</strong> {t("admin.loyalty.settings.discountWord")}</span>
                   </div>
                 </Field>
                 {p.redeem.enabled && (bonusUsable
@@ -346,7 +346,7 @@ export default function SettingsTab({ onHeaderActions }) {
                 <Field label={t("admin.loyalty.settings.minPoints")} help={t("admin.loyalty.settings.minPointsHelp")}>
                   <div className="flex flex-wrap items-center gap-3">
                     <NumberInput value={form.redeem.minPoints} onChange={(v) => set("redeem.minPoints", v)} after={t("admin.loyalty.settings.pointsWord")} label={t("admin.loyalty.settings.minPoints")} width="w-36" />
-                    <span className="text-[12.5px] text-[var(--text-muted)]">= {fmtRs(minWorth, locale)}</span>
+                    <span className="text-[12.5px] text-fg-muted">= {fmtRs(minWorth, locale)}</span>
                   </div>
                 </Field>
                 <Field label={t("admin.loyalty.settings.maxPercent")} help={t("admin.loyalty.settings.maxPercentHelp")} error={errors["redeem.maxPercent"]}>
@@ -365,7 +365,7 @@ export default function SettingsTab({ onHeaderActions }) {
               <p className="text-[11px] font-semibold uppercase tracking-[0.1em] opacity-80">{t("admin.loyalty.settings.summaryEyebrow")}</p>
               <p className="mt-0.5 text-[16px] font-semibold">{form.programName.trim() || "Rewards"}</p>
             </div>
-            <dl className="divide-y divide-[var(--border-color)] text-[13px]">
+            <dl className="divide-y divide-line text-[13px]">
               {[
                 { icon: Coins, label: t("admin.loyalty.settings.sumValue"), value: fmtRs(perPoint, locale), show: true },
                 { icon: Percent, label: t("admin.loyalty.settings.sumRate"), value: fmtPct(rewardRate, locale), show: p.earn.enabled },
@@ -374,9 +374,9 @@ export default function SettingsTab({ onHeaderActions }) {
                 { icon: TicketPercent, label: t("admin.loyalty.settings.sumUse"), value: t("admin.loyalty.settings.sumUseValue", { min: fmtPoints(p.redeem.minPoints, locale), pct: p.redeem.maxPercent }), show: p.redeem.enabled },
               ].filter((r) => r.show).map(({ icon: Icon, label, value }) => (
                 <div key={label} className="flex items-center gap-2.5 px-4 py-2.5">
-                  <Icon size={15} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-                  <dt className="flex-1 text-[var(--text-secondary)]">{label}</dt>
-                  <dd className="text-end font-semibold tabular-nums text-[var(--text-primary)]">{value}</dd>
+                  <Icon size={15} className="shrink-0 text-fg-muted" aria-hidden="true" />
+                  <dt className="flex-1 text-fg-secondary">{label}</dt>
+                  <dd className="text-end font-semibold tabular-nums text-fg">{value}</dd>
                 </div>
               ))}
             </dl>
@@ -384,8 +384,8 @@ export default function SettingsTab({ onHeaderActions }) {
 
           {/* Receipt-style calculator */}
           <Card className="p-4">
-            <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">{t("admin.loyalty.settings.calcTitle")}</p>
-            <p className="text-[12px] text-[var(--text-muted)]">{t("admin.loyalty.settings.calcText")}</p>
+            <p className="text-[13.5px] font-semibold text-fg">{t("admin.loyalty.settings.calcTitle")}</p>
+            <p className="text-[12px] text-fg-muted">{t("admin.loyalty.settings.calcText")}</p>
             <div className="mt-3 grid grid-cols-2 gap-2.5">
               <Field label={t("admin.loyalty.settings.calcOrder")}>
                 <NumberInput value={sample} onChange={setSample} before="Rs" label={t("admin.loyalty.settings.calcOrder")} width="w-full" />
@@ -394,23 +394,23 @@ export default function SettingsTab({ onHeaderActions }) {
                 <NumberInput value={sampleBalance} onChange={setSampleBalance} after="pts" label={t("admin.loyalty.settings.calcBalance")} width="w-full" />
               </Field>
             </div>
-            <dl className="mt-3 space-y-2 rounded-lg border border-dashed border-[var(--border-color)] p-3 text-[12.5px]">
-              <div className="flex justify-between gap-3"><dt className="text-[var(--text-secondary)]">{t("admin.loyalty.settings.calcItems")}</dt><dd className="tabular-nums text-[var(--text-primary)]">{fmtRs(sampleAmount, locale)}</dd></div>
+            <dl className="mt-3 space-y-2 rounded-lg border border-dashed border-line p-3 text-[12.5px]">
+              <div className="flex justify-between gap-3"><dt className="text-fg-secondary">{t("admin.loyalty.settings.calcItems")}</dt><dd className="tabular-nums text-fg">{fmtRs(sampleAmount, locale)}</dd></div>
               <div className="flex justify-between gap-3">
-                <dt className="text-[var(--text-secondary)]">{t("admin.loyalty.settings.calcUses", { points: fmtPoints(discount ? quote.points : 0, locale) })}</dt>
+                <dt className="text-fg-secondary">{t("admin.loyalty.settings.calcUses", { points: fmtPoints(discount ? quote.points : 0, locale) })}</dt>
                 <dd className="tabular-nums" style={{ color: discount ? "var(--success-text)" : "var(--text-muted)" }}>{discount ? `− ${fmtRs(discount, locale)}` : "—"}</dd>
               </div>
-              <div className="flex justify-between gap-3 border-t border-[var(--border-color)] pt-2 font-semibold">
-                <dt className="text-[var(--text-primary)]">{t("admin.loyalty.settings.calcPays")}</dt>
-                <dd className="tabular-nums text-[var(--text-primary)]">{fmtRs(sampleAmount - discount, locale)}</dd>
+              <div className="flex justify-between gap-3 border-t border-line pt-2 font-semibold">
+                <dt className="text-fg">{t("admin.loyalty.settings.calcPays")}</dt>
+                <dd className="tabular-nums text-fg">{fmtRs(sampleAmount - discount, locale)}</dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-[var(--text-secondary)]">{t("admin.loyalty.settings.calcEarns")}</dt>
-                <dd className="font-semibold tabular-nums text-[var(--success-text)]">+{fmtPoints(earned, locale)} <span className="font-normal text-[var(--text-muted)]">({fmtRs(earned * perPoint, locale)})</span></dd>
+                <dt className="text-fg-secondary">{t("admin.loyalty.settings.calcEarns")}</dt>
+                <dd className="font-semibold tabular-nums text-success">+{fmtPoints(earned, locale)} <span className="font-normal text-fg-muted">({fmtRs(earned * perPoint, locale)})</span></dd>
               </div>
             </dl>
             {p.redeem.enabled && !quote.ok && sampleBal > 0 && sampleAmount > 0 && (
-              <p className="mt-2 text-[12px] text-[var(--text-muted)]">
+              <p className="mt-2 text-[12px] text-fg-muted">
                 {quote.reason === "min_points" ? t("admin.loyalty.settings.calcNeedMin", { min: fmtPoints(p.redeem.minPoints, locale) }) : t("admin.loyalty.settings.calcTooSmall")}
               </p>
             )}

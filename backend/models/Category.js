@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const tenantScope = require("../utils/tenantScopePlugin");
+const softDeletePlugin = require("../utils/softDeletePlugin");
 
 const categoryAttributeSchema = new mongoose.Schema(
   {
@@ -26,8 +27,7 @@ const categorySchema = new mongoose.Schema(
     tenant_id: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Tenant",
-      required: false, 
-      index: true,
+      required: false,
     },
 
     category_code: {
@@ -77,12 +77,16 @@ const categorySchema = new mongoose.Schema(
       default: null,
     },
 
-    // ✅ FIX: Persist category_type (Mobile / PC / Clothing) sent from frontend
-  
+    // §4.4: [root ... direct parent] — subtree filter { ancestors: id } (utils/categoryAncestors.js)
+    ancestors: { type: [mongoose.Schema.Types.ObjectId], default: [] },
 
-       attributes: { type: [categoryAttributeSchema], default: [] },
-   
- 
+    // Persist fields the admin UI already sends (strict mode used to drop them)
+    category_type: { type: String, trim: true, default: "" },
+    image_url: { type: String, trim: true, default: "" },
+    sort_order: { type: Number, default: 0 },
+
+    attributes: { type: [categoryAttributeSchema], default: [] },
+
     is_active: { type: Boolean, default: true },
 
     is_deleted: { type: Boolean, default: false },
@@ -97,19 +101,17 @@ const categorySchema = new mongoose.Schema(
 
 // ✅ UPDATED: Index no longer requires tenant_id for uniqueness (Global Code Uniqueness)
 categorySchema.index(
-  { storeId: 1, category_code: 1, is_deleted: 1 },
-  { unique: true }
+  { storeId: 1, category_code: 1 },
+  { unique: true, partialFilterExpression: { is_deleted: false } },
 );
 
-// ✅ UPDATED: General search index without mandatory tenant filter
-categorySchema.index({
-  name: 1,
-  parent_category_id: 1,
-  is_deleted: 1,
-});
+categorySchema.index({ storeId: 1, parent_category_id: 1, is_deleted: 1 });
+categorySchema.index({ storeId: 1, ancestors: 1 });
+categorySchema.index({ storeId: 1, "attributes.attribute_id": 1 });
 
 
 // ── Multi-tenant ──
 categorySchema.plugin(tenantScope); // har store ka data alag (storeId)
+categorySchema.plugin(softDeletePlugin);
 
 module.exports = mongoose.model("Category", categorySchema);

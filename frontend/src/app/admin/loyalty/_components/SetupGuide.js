@@ -12,17 +12,17 @@ const fmtN = (v, locale) => Number(v || 0).toLocaleString(locale, { maximumFract
 /** Guide ka ek hissa — icon, title, wazahat, aur misaal ka box */
 function Topic({ icon: Icon, title, children, example }) {
   return (
-    <section className="border-b border-[var(--border-color)] px-5 py-4">
+    <section className="border-b border-line px-5 py-4">
       <div className="flex items-center gap-2.5">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>
           <Icon size={15} aria-hidden="true" />
         </span>
-        <h3 className="text-[14px] font-semibold text-[var(--text-primary)]">{title}</h3>
+        <h3 className="text-[14px] font-semibold text-fg">{title}</h3>
       </div>
-      <div className="mt-2 space-y-1.5 text-[13px] leading-[21px] text-[var(--text-secondary)]">{children}</div>
+      <div className="mt-2 space-y-1.5 text-[13px] leading-[21px] text-fg-secondary">{children}</div>
       {example && (
-        <div className="mt-2.5 rounded-lg border border-dashed border-[var(--border-color)] bg-[var(--bg-card-alt,var(--bg-tertiary))] px-3 py-2 text-[12.5px] leading-5 text-[var(--text-secondary)]">
-          <span className="font-semibold text-[var(--text-primary)]">Example: </span>{example}
+        <div className="mt-2.5 rounded-lg border border-dashed border-line bg-card-alt px-3 py-2 text-[12.5px] leading-5 text-fg-secondary">
+          <span className="font-semibold text-fg">Example: </span>{example}
         </div>
       )}
     </section>
@@ -68,22 +68,22 @@ export default function SetupGuide({ open, onClose, payload, onApplyRecommended 
 
   const step = (n, text) => (
     <li className="flex gap-3">
-      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[11.5px] font-semibold text-[var(--accent-text)]">{n}</span>
-      <span className="pt-0.5 text-[13px] leading-5 text-[var(--text-secondary)]">{text}</span>
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-[11.5px] font-semibold text-accent-fg">{n}</span>
+      <span className="pt-0.5 text-[13px] leading-5 text-fg-secondary">{text}</span>
     </li>
   );
 
   return createPortal(
     <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label={t("admin.loyalty.guide.title")}>
       <button type="button" aria-label={t("admin.loyalty.common.close")} onClick={onClose} className="absolute inset-0 bg-black/40 backdrop-blur-[1px]" />
-      <aside className="absolute inset-y-0 end-0 flex w-full max-w-[520px] flex-col border-s border-[var(--border-color)] bg-[var(--bg-card)] shadow-2xl">
-        <div className="flex items-center gap-3 border-b border-[var(--border-color)] px-5 py-3.5" style={{ background: "linear-gradient(120deg, var(--accent-soft), transparent 70%)" }}>
+      <aside className="absolute inset-y-0 end-0 flex w-full max-w-[520px] flex-col border-s border-line bg-card shadow-2xl">
+        <div className="flex items-center gap-3 border-b border-line px-5 py-3.5" style={{ background: "linear-gradient(120deg, var(--accent-soft), transparent 70%)" }}>
           <span className="flex h-9 w-9 items-center justify-center rounded-xl text-white" style={{ background: "var(--accent)" }}><BookOpen size={17} /></span>
           <div className="min-w-0 flex-1">
-            <p className="text-[15px] font-semibold text-[var(--text-primary)]">{t("admin.loyalty.guide.title")}</p>
-            <p className="text-[12px] text-[var(--text-muted)]">{t("admin.loyalty.guide.subtitle")}</p>
+            <p className="text-[15px] font-semibold text-fg">{t("admin.loyalty.guide.title")}</p>
+            <p className="text-[12px] text-fg-muted">{t("admin.loyalty.guide.subtitle")}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label={t("admin.loyalty.common.close")} className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]">
+          <button type="button" onClick={onClose} aria-label={t("admin.loyalty.common.close")} className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted hover:bg-subtle hover:text-fg">
             <X size={17} />
           </button>
         </div>
@@ -98,13 +98,13 @@ export default function SetupGuide({ open, onClose, payload, onApplyRecommended 
           <Topic icon={Coins} title={`1 · ${t("admin.loyalty.settings.valueTitle")}`}
             example={t("admin.loyalty.guide.valueExample")}>
             <p>{t("admin.loyalty.guide.valueText")}</p>
-            <p className="font-medium text-[var(--text-primary)]">{t("admin.loyalty.guide.yourValue", { points: fmtN(p.redeem.redeemPoints, locale), value: fmtRs(p.redeem.redeemValue, locale), one: fmtRs(perPoint, locale) })}</p>
+            <p className="font-medium text-fg">{t("admin.loyalty.guide.yourValue", { points: fmtN(p.redeem.redeemPoints, locale), value: fmtRs(p.redeem.redeemValue, locale), one: fmtRs(perPoint, locale) })}</p>
           </Topic>
 
           <Topic icon={ShoppingBag} title={`2 · ${t("admin.loyalty.settings.earnRateLabel")}`}
             example={t("admin.loyalty.guide.earnExample")}>
             <p>{t("admin.loyalty.guide.earnText")}</p>
-            <p className="font-medium text-[var(--text-primary)]">{t("admin.loyalty.guide.yourEarn", { points: fmtN(p.earn.pointsPerUnit, locale), spend: fmtRs(p.earn.spendUnit, locale), pct: fmtN(cashback, locale) })}</p>
+            <p className="font-medium text-fg">{t("admin.loyalty.guide.yourEarn", { points: fmtN(p.earn.pointsPerUnit, locale), spend: fmtRs(p.earn.spendUnit, locale), pct: fmtN(cashback, locale) })}</p>
           </Topic>
 
           <Topic icon={ShoppingBag} title={`2 · ${t("admin.loyalty.settings.minOrder")}`}
@@ -128,12 +128,12 @@ export default function SetupGuide({ open, onClose, payload, onApplyRecommended 
           </Topic>
 
           {/* Kahani — admin ki apni settings se */}
-          <section className="border-b border-[var(--border-color)] px-5 py-4">
+          <section className="border-b border-line px-5 py-4">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ background: "var(--success-soft)", color: "var(--success-text)" }}><Sparkles size={15} /></span>
-              <h3 className="text-[14px] font-semibold text-[var(--text-primary)]">{t("admin.loyalty.guide.storyTitle")}</h3>
+              <h3 className="text-[14px] font-semibold text-fg">{t("admin.loyalty.guide.storyTitle")}</h3>
             </div>
-            <p className="mt-1.5 text-[12.5px] text-[var(--text-muted)]">{t("admin.loyalty.guide.storyText")}</p>
+            <p className="mt-1.5 text-[12.5px] text-fg-muted">{t("admin.loyalty.guide.storyText")}</p>
             <ol className="mt-3 space-y-2.5">
               {step(1, bonus > 0 ? t("admin.loyalty.guide.s1", { points: fmtN(bonus, locale), value: fmtRs(bonus * perPoint, locale) }) : t("admin.loyalty.guide.s1none"))}
               {step(2, off1 > 0
@@ -147,20 +147,20 @@ export default function SetupGuide({ open, onClose, payload, onApplyRecommended 
           </section>
 
           {/* Recommended */}
-          <section className="border-b border-[var(--border-color)] px-5 py-4">
+          <section className="border-b border-line px-5 py-4">
             <div className="rounded-xl border p-4" style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}>
               <div className="flex items-center gap-2">
-                <TicketPercent size={16} className="text-[var(--accent)]" />
-                <p className="text-[14px] font-semibold text-[var(--text-primary)]">{t("admin.loyalty.guide.recTitle")}</p>
+                <TicketPercent size={16} className="text-accent" />
+                <p className="text-[14px] font-semibold text-fg">{t("admin.loyalty.guide.recTitle")}</p>
               </div>
-              <ul className="mt-2 space-y-1 text-[12.5px] text-[var(--text-secondary)]">
+              <ul className="mt-2 space-y-1 text-[12.5px] text-fg-secondary">
                 <li>• {t("admin.loyalty.guide.rec1")}</li>
                 <li>• {t("admin.loyalty.guide.rec2")}</li>
                 <li>• {t("admin.loyalty.guide.rec3")}</li>
                 <li>• {t("admin.loyalty.guide.rec4")}</li>
                 <li>• {t("admin.loyalty.guide.rec5")}</li>
               </ul>
-              <p className="mt-2 text-[12px] text-[var(--text-muted)]">{t("admin.loyalty.guide.recResult")}</p>
+              <p className="mt-2 text-[12px] text-fg-muted">{t("admin.loyalty.guide.recResult")}</p>
               <button type="button" onClick={() => { onApplyRecommended(); onClose(); }}
                 className="mt-3 inline-flex h-9 items-center rounded-lg px-4 text-[13px] font-semibold" style={{ background: "var(--accent)", color: "var(--accent-text)" }}>
                 {t("admin.loyalty.guide.recApply")}
@@ -172,13 +172,13 @@ export default function SetupGuide({ open, onClose, payload, onApplyRecommended 
           <section className="px-5 py-4">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ background: "var(--info-soft)", color: "var(--info-text)" }}><HelpCircle size={15} /></span>
-              <h3 className="text-[14px] font-semibold text-[var(--text-primary)]">{t("admin.loyalty.guide.faqTitle")}</h3>
+              <h3 className="text-[14px] font-semibold text-fg">{t("admin.loyalty.guide.faqTitle")}</h3>
             </div>
             <dl className="mt-3 space-y-3">
               {[1, 2, 3, 4].map((i) => (
                 <div key={i}>
-                  <dt className="text-[13px] font-semibold text-[var(--text-primary)]">{t(`admin.loyalty.guide.faqQ${i}`)}</dt>
-                  <dd className="mt-0.5 text-[12.5px] leading-5 text-[var(--text-secondary)]">{t(`admin.loyalty.guide.faqA${i}`)}</dd>
+                  <dt className="text-[13px] font-semibold text-fg">{t(`admin.loyalty.guide.faqQ${i}`)}</dt>
+                  <dd className="mt-0.5 text-[12.5px] leading-5 text-fg-secondary">{t(`admin.loyalty.guide.faqA${i}`)}</dd>
                 </div>
               ))}
             </dl>

@@ -11,7 +11,7 @@ const userSchema = new mongoose.Schema(
       trim: true,
       lowercase: true,
     },
-    password: { type: String, required: false, minlength: 6 },
+    password: { type: String, required: false, minlength: 6, select: false },
     // ✅ EMAIL VERIFICATION (OTP) — register ke baad OTP verify hone par true
     // Purane users ke liye undefined rehta hai jise login par verified maana jata hai
     emailVerified: { type: Boolean, default: false },
@@ -70,6 +70,14 @@ userSchema.methods.softDelete = function (userId) {
 userSchema.plugin(tenantScope); // har store ka data alag (storeId)
 userSchema.index({ storeId: 1, username: 1 }, { unique: true }); // unique per store
 userSchema.index({ storeId: 1, email: 1 }, { unique: true }); // unique per store
-userSchema.index({ storeId: 1, referralCode: 1 }, { unique: true, partialFilterExpression: { referralCode: { $type: "string" } } });
+userSchema.index({ storeId: 1, phone: 1 });
+userSchema.index({ storeId: 1, google_id: 1 }, { sparse: true });
+userSchema.index({ storeId: 1, created_at: -1 });
+userSchema.index(
+  { storeId: 1, referralCode: 1 },
+  { unique: true, partialFilterExpression: { referralCode: { $type: "string" } } },
+);
+// Platform seller accounts (storeId null) — super admin list sort
+userSchema.index({ created_at: -1 });
 
 module.exports = mongoose.model("User", userSchema);

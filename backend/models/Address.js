@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const tenantScope = require("../utils/tenantScopePlugin");
 
 const addressSchema = new mongoose.Schema(
   {
@@ -8,6 +9,7 @@ const addressSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    // Default display name; normalize via utils/geo.normalizeCountryCode when validating input
     country: { type: String, default: "Pakistan", trim: true },
     full_name: { type: String, required: true, trim: true },
     street_address1: { type: String, required: true, trim: true },
@@ -21,5 +23,9 @@ const addressSchema = new mongoose.Schema(
   },
   { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
 );
+
+// ── Multi-tenant (§3.6) — compound index already covers storeId (§3.3 index:false)
+addressSchema.plugin(tenantScope, { index: false });
+addressSchema.index({ storeId: 1, user_id: 1 });
 
 module.exports = mongoose.model("Address", addressSchema);

@@ -355,15 +355,15 @@ export default function WelcomeRewardModal() {
     return createPortal(
       <div className="user-theme fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="referral-reward-title" aria-describedby="referral-reward-desc">
         <button type="button" aria-label={t("rewards.welcome.close")} onClick={close} className="absolute inset-0" />
-        <section ref={dialogRef} className="relative w-full max-w-xs rounded-2xl bg-[var(--user-bg-card)] p-6 text-center shadow-2xl ring-1 ring-black/5 motion-safe:animate-[rewardIn_.4s_cubic-bezier(.16,1.02,.3,1)_both]">
-          <button ref={closeRef} type="button" onClick={close} aria-label={t("rewards.welcome.close")} className="absolute end-3 top-3 flex h-8 w-8 items-center justify-center rounded-full text-[var(--user-text-muted)] transition hover:bg-[var(--user-bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--user-accent)]">
+        <section ref={dialogRef} className="relative w-full max-w-xs rounded-2xl bg-user-card p-6 text-center shadow-2xl ring-1 ring-black/5 motion-safe:animate-[rewardIn_.4s_cubic-bezier(.16,1.02,.3,1)_both]">
+          <button ref={closeRef} type="button" onClick={close} aria-label={t("rewards.welcome.close")} className="absolute end-3 top-3 flex h-8 w-8 items-center justify-center rounded-full text-user-fg-muted transition hover:bg-user-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
-          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--user-accent-soft)] text-[var(--user-accent)]"><Coins size={23} strokeWidth={1.8} aria-hidden="true" /></span>
-          <p className="mt-3 text-xs font-medium text-[var(--user-text-muted)]">Referral reward</p>
-          <h2 id="referral-reward-title" className="mt-1 text-lg font-semibold text-[var(--user-text)]">You received</h2>
-          <p id="referral-reward-desc" className="mt-2 text-3xl font-bold tabular-nums text-[var(--user-accent)]">+{n(referralBonus?.points)} <span className="text-base font-semibold text-[var(--user-text-muted)]">coins</span></p>
-          <button type="button" onClick={close} className="mt-5 h-10 w-full rounded-lg bg-[var(--user-accent)] text-sm font-semibold text-[var(--user-accent-text)] transition hover:bg-[var(--user-accent-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--user-accent)]">Done</button>
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-user-accent-soft text-user-accent"><Coins size={23} strokeWidth={1.8} aria-hidden="true" /></span>
+          <p className="mt-3 text-xs font-medium text-user-fg-muted">Referral reward</p>
+          <h2 id="referral-reward-title" className="mt-1 text-lg font-semibold text-user-fg">You received</h2>
+          <p id="referral-reward-desc" className="mt-2 text-3xl font-bold tabular-nums text-user-accent">+{n(referralBonus?.points)} <span className="text-base font-semibold text-user-fg-muted">coins</span></p>
+          <button type="button" onClick={close} className="mt-5 h-10 w-full rounded-lg bg-user-accent text-sm font-semibold text-user-accent-fg transition hover:bg-user-accent-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent">Done</button>
         </section>
       </div>,
       document.body,
@@ -374,24 +374,24 @@ export default function WelcomeRewardModal() {
     <div className="user-theme fixed inset-0 z-[120] flex items-end justify-center p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="welcome-reward-title" aria-describedby="welcome-reward-desc">
       <button type="button" aria-label={t("rewards.welcome.close")} onClick={close} className="absolute inset-0 bg-black/45 backdrop-blur-[3px] motion-safe:animate-[rewardFade_.35s_ease-out]" />
 
-      <div ref={dialogRef} className="relative w-full max-w-[420px] overflow-hidden rounded-t-[22px] bg-[var(--user-bg-card)] shadow-[0_18px_50px_-12px_rgba(0,0,0,.25)] ring-1 ring-black/5 motion-safe:animate-[rewardIn_.55s_cubic-bezier(.16,1.02,.3,1)_both] sm:rounded-[22px]">
-        <button ref={closeRef} type="button" onClick={close} aria-label={t("rewards.welcome.close")} className="absolute end-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full text-[var(--user-text-muted)] transition-colors duration-200 hover:bg-[var(--user-bg-hover)] hover:text-[var(--user-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--user-accent)]">
+      <div ref={dialogRef} className="relative w-full max-w-[420px] overflow-hidden rounded-t-[22px] bg-user-card shadow-[0_18px_50px_-12px_rgba(0,0,0,.25)] ring-1 ring-black/5 motion-safe:animate-[rewardIn_.55s_cubic-bezier(.16,1.02,.3,1)_both] sm:rounded-[22px]">
+        <button ref={closeRef} type="button" onClick={close} aria-label={t("rewards.welcome.close")} className="absolute end-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full text-user-fg-muted transition-colors duration-200 hover:bg-user-hover hover:text-user-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
         </button>
 
         {phase === "success" ? (
           <div className="px-6 pb-7 pt-10 text-center">
-            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[var(--user-accent-soft)] text-[var(--user-accent)] motion-safe:animate-[rewardCheck_.5s_cubic-bezier(.2,1.2,.3,1)_both]">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-user-accent-soft text-user-accent motion-safe:animate-[rewardCheck_.5s_cubic-bezier(.2,1.2,.3,1)_both]">
               <Check size={26} strokeWidth={1.8} />
             </span>
-            <h2 id="welcome-reward-title" className="mt-5 text-xl font-semibold leading-snug tracking-tight text-[var(--user-text)]">
+            <h2 id="welcome-reward-title" className="mt-5 text-xl font-semibold leading-snug tracking-tight text-user-fg">
               {mode === "order"
                 ? t("rewards.orderEarned.successTitle")
                 : mode === "referral"
                   ? t("rewards.referralEarned.title")
                   : t("rewards.claim.successTitle")}
             </h2>
-            <p id="welcome-reward-desc" className="mt-2 text-[0.8125rem] leading-6 text-[var(--user-text-muted)]">
+            <p id="welcome-reward-desc" className="mt-2 text-[0.8125rem] leading-6 text-user-fg-muted">
               {mode === "order"
                 ? t("rewards.orderEarned.successText", { points: n(successPoints) })
                 : mode === "referral"
@@ -400,12 +400,12 @@ export default function WelcomeRewardModal() {
             </p>
             <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
               <a href="/account?tab=rewards" onClick={markWelcomeSeenForNavigation}
-                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[var(--user-border)] bg-[var(--user-bg-card)] text-sm font-medium text-[var(--user-text)] transition-colors hover:bg-[var(--user-bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--user-accent)]">
+                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-user-line bg-user-card text-sm font-medium text-user-fg transition-colors hover:bg-user-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent">
                 <Gift size={15} strokeWidth={1.75} />
                 {t("rewards.welcome.view")}
               </a>
               <a href="/shop" onClick={markWelcomeSeenForNavigation}
-                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--user-accent)] text-sm font-medium text-[var(--user-accent-text)] transition-all duration-300 hover:bg-[var(--user-accent-hover)] hover:shadow-md active:scale-[.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--user-accent)]">
+                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-user-accent text-sm font-medium text-user-accent-fg transition-all duration-300 hover:bg-user-accent-hover hover:shadow-md active:scale-[.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent">
                 {t("rewards.welcome.shop")}
                 <ArrowRight size={15} strokeWidth={1.75} />
               </a>
@@ -413,40 +413,40 @@ export default function WelcomeRewardModal() {
           </div>
         ) : (
           <>
-            <div className="border-b border-[var(--user-border)] px-6 pb-7 pt-8 text-center" style={{ background: "linear-gradient(180deg, var(--user-bg-card) 0%, color-mix(in srgb, var(--user-accent) 4%, var(--user-bg-card)) 100%)" }}>
-              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--user-accent-soft)] text-[var(--user-accent)] motion-safe:animate-[rewardGiftIn_.5s_cubic-bezier(.16,1.02,.3,1)_.12s_both]">
+            <div className="border-b border-user-line px-6 pb-7 pt-8 text-center" style={{ background: "linear-gradient(180deg, var(--user-bg-card) 0%, color-mix(in srgb, var(--user-accent) 4%, var(--user-bg-card)) 100%)" }}>
+              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-user-accent-soft text-user-accent motion-safe:animate-[rewardGiftIn_.5s_cubic-bezier(.16,1.02,.3,1)_.12s_both]">
                 {mode === "order" ? <Package size={20} strokeWidth={1.75} /> : <Gift size={20} strokeWidth={1.75} />}
               </span>
-              <p className="mt-4 text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-[var(--user-text-muted)] motion-safe:animate-[rewardRise_.45s_ease-out_.2s_both]">
+              <p className="mt-4 text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-user-fg-muted motion-safe:animate-[rewardRise_.45s_ease-out_.2s_both]">
                 {mode === "order" ? t("rewards.orderEarned.eyebrow") : mode === "preorder" ? t("rewards.claim.preorder.eyebrow") : t("rewards.welcome.eyebrow")}
               </p>
-              <h2 id="welcome-reward-title" className="mx-auto mt-2 max-w-[19rem] text-xl font-semibold leading-snug tracking-tight text-[var(--user-text)] motion-safe:animate-[rewardRise_.45s_ease-out_.26s_both] sm:text-[1.375rem]">
+              <h2 id="welcome-reward-title" className="mx-auto mt-2 max-w-[19rem] text-xl font-semibold leading-snug tracking-tight text-user-fg motion-safe:animate-[rewardRise_.45s_ease-out_.26s_both] sm:text-[1.375rem]">
                 {mode === "order" ? t("rewards.orderEarned", { points: n(displayPoints) }) : mode === "preorder" ? t("rewards.claim.preorder.title", { points: n(displayPoints) }) : t("rewards.claim.title")}
               </h2>
 
               <p ref={rewardRef} className="mt-5 flex items-baseline justify-center gap-1.5 motion-safe:animate-[rewardRise_.5s_ease-out_.32s_both]">
-                <span className="text-[2.75rem] font-medium leading-none tracking-tight tabular-nums text-[var(--user-text)] motion-safe:animate-[rewardPointsGlow_1.6s_ease-out_.35s_both] sm:text-[3.25rem]">+{n(count)}</span>
-                <span className="text-base font-medium text-[var(--user-text-muted)]">{t("rewards.points")}</span>
+                <span className="text-[2.75rem] font-medium leading-none tracking-tight tabular-nums text-user-fg motion-safe:animate-[rewardPointsGlow_1.6s_ease-out_.35s_both] sm:text-[3.25rem]">+{n(count)}</span>
+                <span className="text-base font-medium text-user-fg-muted">{t("rewards.points")}</span>
               </p>
 
               {redeem.enabled && (
-                <span className="mt-3 inline-flex items-center rounded-full border border-[var(--user-border)] bg-[var(--user-bg-card)] px-3 py-1 text-xs font-medium text-[var(--user-text-muted)] motion-safe:animate-[rewardRise_.45s_ease-out_.46s_both]">
+                <span className="mt-3 inline-flex items-center rounded-full border border-user-line bg-user-card px-3 py-1 text-xs font-medium text-user-fg-muted motion-safe:animate-[rewardRise_.45s_ease-out_.46s_both]">
                   {t("rewards.welcome.worth", { value: n(pointsToValue(program, mode === "welcome" ? balance : displayPoints)) })}
                 </span>
               )}
             </div>
 
             <div className="px-6 pb-6 pt-5">
-              <p id="welcome-reward-desc" className="text-center text-[0.8125rem] leading-6 text-[var(--user-text-muted)]">
+              <p id="welcome-reward-desc" className="text-center text-[0.8125rem] leading-6 text-user-fg-muted">
                 {mode === "order" ? t("rewards.orderEarnedText") : mode === "preorder" ? t("rewards.claim.preorder.text") : t("rewards.welcome.text")}
               </p>
 
               {mode === "welcome" && perks.length > 0 && (
                 <ul className="mt-4 space-y-2">
                   {perks.map(({ icon: Icon, text }) => (
-                    <li key={text} className="flex items-center gap-3 rounded-xl border border-[var(--user-border)] px-3.5 py-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--user-bg-hover)] text-[var(--user-text-muted)]"><Icon size={16} strokeWidth={1.75} /></span>
-                      <span className="text-[0.8125rem] font-medium leading-snug text-[var(--user-text)]">{text}</span>
+                    <li key={text} className="flex items-center gap-3 rounded-xl border border-user-line px-3.5 py-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-user-hover text-user-fg-muted"><Icon size={16} strokeWidth={1.75} /></span>
+                      <span className="text-[0.8125rem] font-medium leading-snug text-user-fg">{text}</span>
                     </li>
                   ))}
                 </ul>
@@ -454,14 +454,14 @@ export default function WelcomeRewardModal() {
 
               {mode === "preorder" ? (
                 <button type="button" onClick={handlePreorderClaim}
-                  className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--user-accent)] text-sm font-medium text-[var(--user-accent-text)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:bg-[var(--user-accent-hover)] hover:shadow-md active:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--user-accent)]">
+                  className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-user-accent text-sm font-medium text-user-accent-fg transition-all duration-300 ease-out hover:-translate-y-0.5 hover:bg-user-accent-hover hover:shadow-md active:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent">
                   <Gift size={15} strokeWidth={1.75} />
                   {t("rewards.claim.button")}
                   <ArrowRight size={15} strokeWidth={1.75} />
                 </button>
               ) : mode === "welcome" || mode === "referral" ? (
                 <button type="button" onClick={handleClaim} disabled={busy}
-                  className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--user-accent)] text-sm font-medium text-[var(--user-accent-text)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:bg-[var(--user-accent-hover)] hover:shadow-md active:translate-y-0 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--user-accent)]">
+                  className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-user-accent text-sm font-medium text-user-accent-fg transition-all duration-300 ease-out hover:-translate-y-0.5 hover:bg-user-accent-hover hover:shadow-md active:translate-y-0 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent">
                   {phase === "claiming" ? (
                     <>
                       <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -483,7 +483,7 @@ export default function WelcomeRewardModal() {
               ) : (
                 <>
                   {/* Coins ka safar — order se delivery tak */}
-                  <ol className="mt-5 rounded-xl border border-[var(--user-border)] px-4 py-3.5" aria-label={t("rewards.orderEarned.timeline")}>
+                  <ol className="mt-5 rounded-xl border border-user-line px-4 py-3.5" aria-label={t("rewards.orderEarned.timeline")}>
                     {[
                       { icon: Check, title: t("rewards.orderEarned.step1"), text: t("rewards.orderEarned.step1Text"), state: "done" },
                       { icon: Truck, title: t("rewards.orderEarned.step2"), text: t("rewards.orderEarned.step2Text"), state: "current" },
@@ -491,32 +491,28 @@ export default function WelcomeRewardModal() {
                     ].map(({ icon: Icon, title, text, state }, i, arr) => (
                       <li key={title} className="relative flex gap-3 pb-3.5 last:pb-0">
                         {i < arr.length - 1 && (
-                          <span aria-hidden="true" className={`absolute start-[13px] top-7 h-[calc(100%-1.25rem)] w-px ${state === "done" ? "bg-emerald-500" : "bg-[var(--user-border)]"}`} />
+                          <span aria-hidden="true" className={`absolute start-[13px] top-7 h-[calc(100%-1.25rem)] w-px ${state === "done" ? "bg-emerald-500" : "bg-user-line"}`} />
                         )}
                         <span
-                          className={`relative z-[1] flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                            state === "done" ? "bg-emerald-500 text-white"
-                              : state === "current" ? "bg-[var(--user-accent-soft)] text-[var(--user-accent)] ring-2 ring-[var(--user-accent)]/30"
-                                : "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400"
-                          }`}
+                          className={`relative z-[1] flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${ state === "done" ? "bg-emerald-500 text-white" : state === "current" ? "bg-user-accent-soft text-user-accent ring-2 ring-user-accent/30" : "bg-amber-100 text-amber-600 " }`}
                         >
                           <Icon size={14} strokeWidth={2} className={state === "current" ? "motion-safe:animate-pulse" : ""} />
                         </span>
                         <span className="min-w-0 pt-0.5 text-start">
-                          <span className="block text-[0.8125rem] font-semibold text-[var(--user-text)]">{title}</span>
-                          <span className="block text-[0.75rem] leading-5 text-[var(--user-text-muted)]">{text}</span>
+                          <span className="block text-[0.8125rem] font-semibold text-user-fg">{title}</span>
+                          <span className="block text-[0.75rem] leading-5 text-user-fg-muted">{text}</span>
                         </span>
                       </li>
                     ))}
                   </ol>
                   <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
                     <Link href="/orders" onClick={close}
-                      className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[var(--user-border)] bg-[var(--user-bg-card)] text-sm font-medium text-[var(--user-text)] transition-colors hover:bg-[var(--user-bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--user-accent)]">
+                      className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-user-line bg-user-card text-sm font-medium text-user-fg transition-colors hover:bg-user-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent">
                       <Truck size={15} strokeWidth={1.75} />
                       {t("rewards.orderEarned.track")}
                     </Link>
                     <Link href="/shop" onClick={close}
-                      className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--user-accent)] text-sm font-medium text-[var(--user-accent-text)] transition-all duration-300 hover:bg-[var(--user-accent-hover)] hover:shadow-md active:scale-[.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--user-accent)]">
+                      className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-user-accent text-sm font-medium text-user-accent-fg transition-all duration-300 hover:bg-user-accent-hover hover:shadow-md active:scale-[.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent">
                       {t("rewards.orderEarned.shop")}
                       <ArrowRight size={15} strokeWidth={1.75} />
                     </Link>
@@ -524,8 +520,8 @@ export default function WelcomeRewardModal() {
                 </>
               )}
 
-              {error && <p role="alert" className="mt-2 text-center text-xs text-[var(--user-danger)]">{error}</p>}
-              <p className="mt-3 text-center text-[0.6875rem] text-[var(--user-text-subtle)]">{t("rewards.welcome.esc")}</p>
+              {error && <p role="alert" className="mt-2 text-center text-xs text-user-danger">{error}</p>}
+              <p className="mt-3 text-center text-[0.6875rem] text-user-fg-subtle">{t("rewards.welcome.esc")}</p>
             </div>
           </>
         )}

@@ -75,15 +75,15 @@ export function PointsDelta({ points, status, locale }) {
 }
 
 export function Card({ className = "", children }) {
-  return <section className={`rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] ${className}`}>{children}</section>;
+  return <section className={`rounded-xl border border-line bg-card ${className}`}>{children}</section>;
 }
 
 export function CardHead({ title, subtitle, action }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-[var(--border-color)] px-4 py-3">
+    <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
       <div className="min-w-0">
-        <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">{title}</h2>
-        {subtitle ? <p className="text-[12px] text-[var(--text-muted)]">{subtitle}</p> : null}
+        <h2 className="text-[14px] font-semibold text-fg">{title}</h2>
+        {subtitle ? <p className="text-[12px] text-fg-muted">{subtitle}</p> : null}
       </div>
       {action}
     </div>
@@ -106,11 +106,11 @@ export function Avatar({ name, size = 32 }) {
 export function EmptyRow({ icon: Icon = Gift, title, text }) {
   return (
     <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-      <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--bg-tertiary)] text-[var(--text-muted)]">
+      <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-subtle text-fg-muted">
         <Icon size={20} aria-hidden="true" />
       </span>
-      <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">{title}</p>
-      {text ? <p className="mt-1 max-w-sm text-[12.5px] text-[var(--text-muted)]">{text}</p> : null}
+      <p className="text-[13.5px] font-semibold text-fg">{title}</p>
+      {text ? <p className="mt-1 max-w-sm text-[12.5px] text-fg-muted">{text}</p> : null}
     </div>
   );
 }
@@ -121,9 +121,9 @@ export function Pager({ pagination, onPage }) {
   const { page, pages, total, limit } = pagination;
   const from = (page - 1) * limit + 1;
   const to = Math.min(page * limit, total);
-  const btn = "flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-color)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-40";
+  const btn = "flex h-8 w-8 items-center justify-center rounded-lg border border-line text-fg-secondary transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40";
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-[var(--border-color)] px-4 py-2.5 text-[12.5px] text-[var(--text-muted)]">
+    <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-fg-muted">
       <span>{t("admin.loyalty.pager.showing", { from: fmtPoints(from, locale), to: fmtPoints(to, locale), total: fmtPoints(total, locale) })}</span>
       <div className="flex items-center gap-1.5">
         <button type="button" className={btn} disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label={t("admin.loyalty.pager.prev")}>
@@ -139,10 +139,10 @@ export function Pager({ pagination, onPage }) {
 }
 
 export const inputCls =
-  "h-9 w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-input,var(--bg-card))] px-3 text-[13px] text-[var(--text-primary)] outline-none transition placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20";
+  "h-9 w-full rounded-lg border border-line bg-input px-3 text-[13px] text-fg outline-none transition placeholder:text-fg-muted focus:border-accent focus:ring-2 focus:ring-accent/20";
 
 export const primaryBtn =
   "inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50";
 export const primaryStyle = { backgroundColor: "var(--accent)", color: "var(--accent-text)" };
 export const secondaryBtn =
-  "inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-4 text-[13px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 text-[13px] font-semibold text-fg transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50";

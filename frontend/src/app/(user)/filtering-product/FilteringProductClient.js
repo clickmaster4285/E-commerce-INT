@@ -23,6 +23,9 @@ import { productApi } from "@/apis/user/productApi";
 import { ChevronRight, ListFilter, SlidersHorizontal, X } from "lucide-react";
 import HomeNav from "@/components/user/HomeNav";
 import HomeSidebar from "@/components/user/HomeSidebar";
+import { useCollectionTemplate } from "@/storefront/collectionTemplate";
+import { useStoreTheme } from "@/storefront/ThemeProvider";
+import { hasCustomAccent } from "@/storefront/themeCss";
 import FilterResults from "@/components/user/FilterResults";
 import AllDealsResults from "@/components/user/AllDealsResults";
 import AllCategoriesResults from "@/components/user/AllCategoriesResults";
@@ -36,7 +39,7 @@ const SidebarDrawer = dynamic(() => import("@/components/user/HomeSidebar"), {
   loading: () => (
     <div className="space-y-2 p-4">
       {[...Array(6).keys()].map((i) => (
-        <div key={i} className="h-7 animate-pulse rounded-lg bg-[var(--user-bg-hover)]" />
+        <div key={i} className="h-7 animate-pulse rounded-lg bg-user-hover" />
       ))}
     </div>
   ),
@@ -55,25 +58,25 @@ export default function FilteringProductClient() {
       fallback={
         <main
           style={FILTERING_THEME}
-          className="min-h-screen w-full min-w-0 pb-2 text-[var(--user-text)]"
+          className="min-h-screen w-full min-w-0 pb-2 text-user-fg"
         >
-          <div className="sticky top-14 z-40 h-11 border-b border-[var(--user-border)] bg-[var(--user-bg-elevated)] lg:top-16 lg:h-12" />
+          <div className="sticky top-14 z-40 h-11 border-b border-user-line bg-user-elevated lg:top-16 lg:h-12" />
           <div className="w-full max-w-none pl-3 pr-3 pt-4 sm:pl-4 sm:pr-4 lg:pl-0 lg:pr-8 lg:pt-5 xl:pl-0 xl:pr-10 2xl:pl-0 2xl:pr-12">
             <div dir="ltr" className="flex w-full items-start gap-4 lg:gap-6 xl:gap-8">
               <div className="hidden w-[16.375rem] shrink-0 lg:block xl:w-[18rem] 2xl:w-[20rem]">
-                <div className="space-y-2 rounded-2xl border border-[var(--user-border)] bg-[var(--user-bg-card)] p-4">
+                <div className="space-y-2 rounded-2xl border border-user-line bg-user-card p-4">
                   {[...Array(8).keys()].map((i) => (
-                    <div key={i} className="h-7 animate-pulse rounded-lg bg-[var(--user-bg-hover)]" />
+                    <div key={i} className="h-7 animate-pulse rounded-lg bg-user-hover" />
                   ))}
                 </div>
               </div>
               <div className="w-full min-w-0 flex-1">
-                <div className="mb-3 h-6 w-52 animate-pulse rounded-full bg-[var(--user-bg-card)]" />
+                <div className="mb-3 h-6 w-52 animate-pulse rounded-full bg-user-card" />
                 <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
                   {[...Array(10).keys()].map((i) => (
                     <div
                       key={i}
-                      className="aspect-[3/4] animate-pulse rounded-2xl border border-[var(--user-border)] bg-[var(--user-bg-card)]"
+                      className="aspect-[3/4] animate-pulse rounded-2xl border border-user-line bg-user-card"
                     />
                   ))}
                 </div>
@@ -185,8 +188,21 @@ function FilteringParamsSync({
   return null;
 }
 
+const API_ORIGIN = (process.env.NEXT_PUBLIC_SERVERURL || "").replace(/\/api\/?$/, "");
+const assetSrc = (url) => (!url ? "" : /^https?:/i.test(url) ? url : `${API_ORIGIN}${url}`);
+
+// Sidebar side ke hisaab se page padding (purana = left: lg:pl-0)
+const CONTAINER_PAD = {
+  left: "lg:pl-0 lg:pr-8 xl:pl-0 xl:pr-10 2xl:pl-0 2xl:pr-12",
+  right: "lg:pl-8 lg:pr-0 xl:pl-10 xl:pr-0 2xl:pl-12 2xl:pr-0",
+  hidden: "lg:pl-8 lg:pr-8 xl:pl-10 xl:pr-10 2xl:pl-12 2xl:pr-12",
+};
+
 function FilteringContent() {
   const { dir } = useTranslation();
+  // Store editor "Category page" template (default = purana layout)
+  const tpl = useCollectionTemplate();
+  const { theme: storeTheme } = useStoreTheme();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -221,7 +237,7 @@ function FilteringContent() {
   const [desktopHoverAvailable, setDesktopHoverAvailable] = useState(false);
   const [showAllDealsView, setShowAllDealsView] = useState(false);
   const [showAllCategoriesView, setShowAllCategoriesView] = useState(false);
-  const [sortBy, setSortBy] = useState("featured");
+  const [sortBy, setSortBy] = useState(tpl.defaultSort);
   const wasActiveRef = useRef(false);
 
   useEffect(() => {
@@ -355,7 +371,8 @@ function FilteringContent() {
   const changeSort = (next) => {
     setSortBy(next);
     const sp = new URLSearchParams(window.location.search);
-    if (!next || next === "featured") sp.delete("sort");
+    // Template ka default sort URL me nahi (clean link); baaki ?sort= me
+    if (!next || next === tpl.defaultSort) sp.delete("sort");
     else sp.set("sort", next);
     sp.delete("page");
     const query = sp.toString();
@@ -443,13 +460,15 @@ function FilteringContent() {
           : "All Products";
 
   const showingViews = showAllCategoriesView || showAllDealsView;
+  // Desktop sidebar: hover-capable screen + template "hidden" nahi
+  const desktopSidebar = desktopHoverAvailable && tpl.sidebar !== "hidden";
 
   void searchParams;
 
   return (
     <main
-      style={FILTERING_THEME}
-      className="min-h-screen w-full min-w-0 pb-2 text-[var(--user-text)]"
+      style={hasCustomAccent(storeTheme) ? undefined : FILTERING_THEME}
+      className="min-h-screen w-full min-w-0 pb-2 text-user-fg"
     >
       <FilteringParamsSync
         filters={filters}
@@ -464,20 +483,40 @@ function FilteringContent() {
       />
       <HomeNav />
 
-      <div className="w-full max-w-none pl-3 pr-3 pt-4 sm:pl-4 sm:pr-4 lg:pl-0 lg:pr-8 lg:pt-5 xl:pl-0 xl:pr-10 2xl:pl-0 2xl:pr-12">
+      <div className={`w-full max-w-none pl-3 pr-3 pt-4 sm:pl-4 sm:pr-4 lg:pt-5 ${CONTAINER_PAD[tpl.sidebar] || CONTAINER_PAD.left}`}>
         {/* BREADCRUMB */}
+        {tpl.showBreadcrumb !== false && (
         <nav
           aria-label="Breadcrumb"
-          className="mb-3 flex items-center gap-1.5 pl-3 text-[0.6875rem] text-[var(--user-text-muted)] lg:mb-4 lg:text-xs"
+          className="mb-3 flex items-center gap-1.5 pl-3 text-[0.6875rem] text-user-fg-muted lg:mb-4 lg:text-xs"
         >
-          <Link href="/" className="transition hover:text-[var(--user-accent)]">
+          <Link href="/" className="transition hover:text-user-accent">
             Home
           </Link>
-          <ChevronRight size={12} className="text-[var(--user-text-subtle)]" />
-          <span className="font-semibold text-[var(--user-text-secondary)]">
+          <ChevronRight size={12} className="text-user-fg-subtle" />
+          <span className="font-semibold text-user-fg-secondary">
             Filtered Products
           </span>
         </nav>
+        )}
+
+        {/* STORE EDITOR BANNER (template) */}
+        {tpl.showBanner && (tpl.bannerImage || tpl.bannerHeading) ? (
+          <div className="relative mb-4 overflow-hidden rounded-2xl border border-user-line bg-user-card lg:ms-3">
+            {tpl.bannerImage ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={assetSrc(tpl.bannerImage)} alt="" className="h-36 w-full object-cover sm:h-48 lg:h-56" />
+            ) : (
+              <div className="h-28 w-full bg-user-accent-soft sm:h-32" />
+            )}
+            {tpl.bannerHeading || tpl.bannerText ? (
+              <div className={`absolute inset-0 flex flex-col justify-center px-5 sm:px-8 ${tpl.bannerImage ? "bg-gradient-to-r from-black/55 to-transparent text-white" : "text-user-fg"}`}>
+                {tpl.bannerHeading ? <h2 className="text-xl font-black sm:text-3xl">{tpl.bannerHeading}</h2> : null}
+                {tpl.bannerText ? <p className="mt-1.5 max-w-xl text-sm opacity-90">{tpl.bannerText}</p> : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <SectionHeading
           title="Filtered Products"
@@ -494,12 +533,12 @@ function FilteringContent() {
           icon={ListFilter}
         >
           <span className="inline-flex items-center gap-2">
-            <SlidersHorizontal size={13} className="text-[var(--user-text-muted)]" />
+            <SlidersHorizontal size={13} className="text-user-fg-muted" />
             <select
               value={sortBy}
               onChange={(e) => changeSort(e.target.value)}
               aria-label="Sort products"
-              className="h-9 cursor-pointer rounded-full border border-[var(--user-border)] bg-[var(--user-bg-card)] px-3 text-[0.6875rem] font-bold text-[var(--user-text-secondary)] outline-none transition hover:border-[var(--user-accent)]/50 focus:border-[var(--user-accent)] lg:text-xs"
+              className="h-9 cursor-pointer rounded-full border border-user-line bg-user-card px-3 text-[0.6875rem] font-bold text-user-fg-secondary outline-none transition hover:border-user-accent/50 focus:border-user-accent lg:text-xs"
             >
               <option value="featured">Featured</option>
               <option value="newest">Newest Arrivals</option>
@@ -509,11 +548,11 @@ function FilteringContent() {
           </span>
         </SectionHeading>
 
-        <div dir={dir} className="flex w-full items-start gap-4 lg:gap-6 xl:gap-8">
+        <div dir={dir} className={`flex w-full items-start gap-4 lg:gap-6 xl:gap-8 ${tpl.sidebar === "right" ? "flex-row-reverse" : ""}`}>
           {/* LEFT SIDEBAR — home wala same component */}
           <div
             className={`filters-sidebar-hover sticky top-[7.25rem] hidden min-w-0 shrink-0 self-start overflow-hidden ${
-              desktopHoverAvailable ? "lg:block" : ""
+              desktopSidebar ? "lg:block" : ""
             }`}
             style={{
               width: "clamp(12rem, 14vw, 13rem)",
@@ -522,7 +561,7 @@ function FilteringContent() {
             <HomeSidebar
               {...sidebarProps}
               scrollable
-              className={`w-full ${dir === "rtl" ? "rounded-r-none border-r-0" : "rounded-l-none border-l-0"}`}
+              className={`w-full ${(dir === "rtl") !== (tpl.sidebar === "right") ? "rounded-r-none border-r-0" : "rounded-l-none border-l-0"}`}
             />
           </div>
 
@@ -531,23 +570,23 @@ function FilteringContent() {
             {/* MOBILE FILTER TRIGGER */}
             <div
               className={`mb-4 flex items-center justify-between gap-3 ${
-                desktopHoverAvailable ? "lg:hidden" : ""
+                desktopSidebar ? "lg:hidden" : ""
               }`}
             >
               <button
                 type="button"
                 onClick={() => setFiltersOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl border border-[var(--user-border)] bg-[var(--user-bg-card)] px-3.5 py-2 text-[0.75rem] font-bold text-[var(--user-text)]"
+                className="inline-flex items-center gap-2 rounded-xl border border-user-line bg-user-card px-3.5 py-2 text-[0.75rem] font-bold text-user-fg"
               >
-                <SlidersHorizontal size={14} className="text-[var(--user-accent)]" />
+                <SlidersHorizontal size={14} className="text-user-accent" />
                 Filters
                 {activeFilterCount > 0 || showingViews ? (
-                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--user-accent)] px-1 text-[0.625rem] font-black text-[var(--user-accent-text)]">
+                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-user-accent px-1 text-[0.625rem] font-black text-user-accent-fg">
                     {showingViews && activeFilterCount === 0 ? 1 : activeFilterCount}
                   </span>
                 ) : null}
               </button>
-              <span className="text-[0.6875rem] font-semibold text-[var(--user-text-subtle)]">
+              <span className="text-[0.6875rem] font-semibold text-user-fg-subtle">
                 {showingViews
                   ? showAllCategoriesView
                     ? `${categories.length} categories`
@@ -593,6 +632,8 @@ function FilteringContent() {
                   onClear={handleClearAll}
                   titleOverride={resultsTitle}
                   cleanMode={!filtersActive}
+                  columns={tpl.columns}
+                  perPage={tpl.perPage}
                 />
               </div>
             ) : null}
@@ -602,21 +643,21 @@ function FilteringContent() {
 
       {/* MOBILE FILTER DRAWER — next/dynamic, sirf kholne par load */}
       {filtersOpen ? (
-        <div className={`fixed inset-0 z-[70] ${desktopHoverAvailable ? "lg:hidden" : ""}`}>
+        <div className={`fixed inset-0 z-[70] ${desktopSidebar ? "lg:hidden" : ""}`}>
           <div
             className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             onClick={() => setFiltersOpen(false)}
           />
-          <div className="absolute right-0 top-0 h-full w-[88%] max-w-[21.25rem] overflow-y-auto border-l border-[var(--user-border)] bg-[var(--user-bg-elevated)]">
-            <div className="flex items-center justify-between border-b border-[var(--user-border)] px-4 py-3">
-              <span className="text-sm font-black uppercase tracking-wider text-[var(--user-text)]">
+          <div className="absolute right-0 top-0 h-full w-[88%] max-w-[21.25rem] overflow-y-auto border-l border-user-line bg-user-elevated">
+            <div className="flex items-center justify-between border-b border-user-line px-4 py-3">
+              <span className="text-sm font-black uppercase tracking-wider text-user-fg">
                 Filters
               </span>
               <button
                 type="button"
                 onClick={() => setFiltersOpen(false)}
                 aria-label="Close filters"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--user-text-muted)] hover:bg-[var(--user-bg-hover)]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-user-fg-muted hover:bg-user-hover"
               >
                 <X size={17} />
               </button>

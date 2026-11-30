@@ -1,48 +1,24 @@
 const express = require("express");
 const router = express.Router();
-const path = require("path");
-const fs = require("fs");
 const {
-  getStoreInfo, updateStoreInfo,
+  getStoreInfo, updateStoreInfo, uploadStoreLogo, deleteStoreLogo,
   getPublicStoreInfo, resolveTenant, checkSubdomain, updateStoreDomain,
 } = require("../controllers/storeController");
 // Sirf admin/employee session (a_at) — customer token yahan 401
 const authMiddleware = require("../middleware/authMiddleware").requireAdmin;
 const { checkPermission } = require("../middleware/checkPermission"); // ✅ ADDED
 
-// ✅ Multer setup for file upload (Logo)
-const multer = require("../utils/tenantMulter") /* store-context safe multer */;
+// ✅ Logo upload — createImageUpload factory (middleware/imageUpload.js, §5.6):
+// memory multer → sharp WebP (SVG/HTML reject) → uploads/stores/<storeId>/store/
+const { createImageUpload } = require("../middleware/imageUpload");
 
-const { uploadDirFor } = require("../utils/uploadPaths");
-
-const storage = multer.diskStorage({
-  // Store ka apna folder: uploads/stores/<storeId>/store (utils/uploadPaths.js)
-  destination: function (req, file, cb) {
-    const dir = uploadDirFor(req, process.env.STORE_UPLOAD_SUBDIR || "store");
-    fs.mkdir(dir, { recursive: true }, (err) => cb(err, dir));
-  },
-  filename: function (req, file, cb) {
-    // File ke naam mein spaces ko hyphen se replace karein taake URL mein masla na ho
-    const safeFileName = file.originalname.replace(/\s+/g, '-');
-    cb(null, Date.now() + "-" + safeFileName);
-  },
+const upload = createImageUpload({
+  fields: "logo",
+  kind: process.env.STORE_UPLOAD_SUBDIR || "store",
+  resize: { w: 600, h: 600, fit: "inside" },
+  quality: 88,
+  maxBytes: 5 * 1024 * 1024, // Max 5MB limit
 });
-
-// Sirf images ko allow karein
-const fileFilter = (req, file, cb) => {
-  if (file.mimetype.startsWith('image/')) {
-    cb(null, true);
-  } else {
-    cb(new Error('Only image files are allowed!'), false);
-  }
-};
-
-const upload = multer({ 
-  storage: storage,
-  fileFilter: fileFilter,
-  limits: { fileSize: 5 * 1024 * 1024 } // Max 5MB limit
-});
-
 // ✅ PUBLIC ROUTE — No auth required (for frontend store info)
 // Master-data: short public cache (60s). Protected PUT/admin GET untouched.
 router.get("/public", (req, res, next) => {
@@ -60,5 +36,10 @@ router.put("/domain", authMiddleware, checkPermission("store"), updateStoreDomai
 // ✅ PROTECTED ROUTES — Admin only
 router.route("/")
   .get(authMiddleware, getStoreInfo)
-  .put(authMiddleware, checkPermission("store"), upload.single('logo'), updateStoreInfo);
+  .put(authMiddleware, checkPermission("store"), upload, updateStoreInfo);
+// ✅ REST logo upload (socket base64 "updateStoreInfo" deprecated) — multipart field "logo"
+router.post("/logo", authMiddleware, checkPermission("store"), upload, uploadStoreLogo);
+router.delete("/logo", authMiddleware, checkPermission("store"), deleteStoreLogo);
+
 module.exports = router;
+

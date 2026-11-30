@@ -10,8 +10,40 @@ const { OWNER_ROLE, ADMIN_ROLES, STAFF_ROLES, ASSIGNABLE_ROLES, isOwnerRole, isA
 // true nahi hota tha aur customer token admin APIs par chal jata tha.
 const CUSTOMER_ALLOWED_KEYS = new Set(["profile"]);
 
-// ✅ Specific permission check
-const checkPermission = (permissionKey) => {
+// `order` / `orders` — purane records me dono keys ho sakti hain (§5.4)
+const PERMISSION_ALIASES = {
+  order: "orders",
+  orders: "order",
+};
+
+const resolvePermissionValue = (permissions, permissionKey) => {
+  if (!permissions || typeof permissions !== "object") return undefined;
+  if (Object.prototype.hasOwnProperty.call(permissions, permissionKey)) {
+    return permissions[permissionKey];
+  }
+  const alias = PERMISSION_ALIASES[permissionKey];
+  if (alias && Object.prototype.hasOwnProperty.call(permissions, alias)) {
+    return permissions[alias];
+  }
+  return undefined;
+};
+
+// ----------------------------------------------------------
+// hasPermission — ek jagah semantics (requirePermission + controllers dono use karein)
+//   mode "denyFalse"   (default): admin always; baqi sirf tab block jab value === false
+//                      (undefined / missing = allow, legacy records).
+//   mode "requireTrue" (finance, store-edit jaise sensitive keys): admin always; baqi
+//                      ko value === true chahiye, missing/false = deny.
+// ----------------------------------------------------------
+const hasPermission = (user, permissionKey, mode = "denyFalse") => {
+  if (!user) return false;
+  if (isAdminRole(user.role)) return true;
+  const value = resolvePermissionValue(user.permissions, permissionKey);
+  return mode === "requireTrue" ? value === true : value !== false;
+};
+
+// ✅ Specific permission check — requirePermission(key, { mode, message })
+const requirePermission = (permissionKey, { mode = "denyFalse", message } = {}) => {
   return (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({
@@ -28,22 +60,20 @@ const checkPermission = (permissionKey) => {
       });
     }
 
-    // Admin bypass
-    if (isAdminRole(req.user.role)) {
-      return next();
-    }
-
-    // undefined = allow (legacy), only explicitly false blocks
-    if (req.user.permissions?.[permissionKey] === false) {
+    // Admin bypass + denyFalse (undefined = allow, legacy) / requireTrue (sirf true)
+    if (!hasPermission(req.user, permissionKey, mode)) {
       return res.status(403).json({
         success: false,
-        message: `Access denied. You don't have '${permissionKey}' permission. Please contact an administrator.`,
+        message: message || `Access denied. You don't have '${permissionKey}' permission. Please contact an administrator.`,
       });
     }
 
     next();
   };
 };
+
+// Purana naam — behavior same (denyFalse)
+const checkPermission = (permissionKey) => requirePermission(permissionKey);
 
 // ✅ Role-based check (admin + manager + staff)
 const staffPermissionCheck = (req, res, next) => {
@@ -62,35 +92,10 @@ const staffPermissionCheck = (req, res, next) => {
   });
 };
 
-// ✅ Admin OR any-permission gate
-const adminMiddleware = (req, res, next) => {
-  if (!req.user) {
-    return res.status(401).json({
-      success: false,
-      message: "Authentication failed. User not found.",
-    });
-  }
-
-  if (isAdminRole(req.user.role)) {
-    return next();
-  }
-
-  const permissions = req.user.permissions || {};
-  const hasAnyPermission = Object.values(permissions).some((val) => val === true);
-
-  if (!hasAnyPermission) {
-    return res.status(403).json({
-      success: false,
-      message: "Access Denied! You have no permissions enabled. Please contact your admin.",
-    });
-  }
-
-  next();
-};
-
 module.exports = {
   checkPermission,
   staffPermissionCheck,
-  adminMiddleware,
-  requirePermission: checkPermission, // Backward compatibility
+  requirePermission,
+  hasPermission,
+  resolvePermissionValue,
 };

@@ -44,10 +44,10 @@ export function RewardsSummaryBox({ rewards, usePoints, points, onToggle, onPoin
     else message = { title: t("checkout.wallet.smallTitle"), text: t("checkout.wallet.smallText", { pct: r.maxPercent }) };
   }
 
-  const stepBtn = "rw-step flex h-7 w-7 items-center justify-center rounded-md text-[var(--user-text)] transition disabled:cursor-not-allowed disabled:opacity-35";
+  const stepBtn = "rw-step flex h-7 w-7 items-center justify-center rounded-md text-user-fg transition disabled:cursor-not-allowed disabled:opacity-35";
 
   return (
-    <div className={`checkout-rewards shrink-0 overflow-hidden rounded-xl border border-[var(--user-border)] transition-colors ${applied ? "rw-on" : ""} ${className}`}>
+    <div className={`checkout-rewards shrink-0 overflow-hidden rounded-xl border border-user-line transition-colors ${applied ? "rw-on" : ""} ${className}`}>
       {/* Header row: coin + balance + switch */}
       <div className="flex items-center gap-2.5 px-3 py-2.5">
         <span className="rw-coin relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">
@@ -55,12 +55,12 @@ export function RewardsSummaryBox({ rewards, usePoints, points, onToggle, onPoin
           {applied && <span className="rw-tick absolute -end-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full"><Check size={8} strokeWidth={3.5} /></span>}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[0.8125rem] font-semibold text-[var(--user-text)]">
+          <p className="truncate text-[0.8125rem] font-semibold text-user-fg">
             {canUse
               ? (applied ? t("checkout.wallet.applied", { points: n(quote.points, locale) }) : t("checkout.wallet.use", { points: n(max, locale) }))
               : name}
           </p>
-          <p className="truncate text-[0.6875rem] text-[var(--user-text-muted)]">
+          <p className="truncate text-[0.6875rem] text-user-fg-muted">
             {canUse
               ? (applied
                 ? <span className="rw-save font-semibold">{t("checkout.wallet.saving", { value: n(quote.discount, locale) })}</span>
@@ -78,11 +78,11 @@ export function RewardsSummaryBox({ rewards, usePoints, points, onToggle, onPoin
 
       {/* Applied → kitne points + limit */}
       {applied && !readOnly && (
-        <div className="space-y-2 border-t border-[var(--user-border)] px-3 py-2.5">
+        <div className="space-y-2 border-t border-user-line px-3 py-2.5">
           {hasChoice ? (
             <div className="flex items-center gap-2">
-              <span className="me-auto text-[0.75rem] font-medium text-[var(--user-text)]">{t("checkout.wallet.howMany")}</span>
-              <div className="flex items-center rounded-lg border border-[var(--user-border)] bg-[var(--user-bg-card)] p-0.5">
+              <span className="me-auto text-[0.75rem] font-medium text-user-fg">{t("checkout.wallet.howMany")}</span>
+              <div className="flex items-center rounded-lg border border-user-line bg-user-card p-0.5">
                 <button type="button" className={stepBtn} onClick={() => onPoints(clamp(current - step))} disabled={current <= low} aria-label={t("checkout.wallet.less")}>
                   <Minus size={13} />
                 </button>
@@ -97,9 +97,9 @@ export function RewardsSummaryBox({ rewards, usePoints, points, onToggle, onPoin
               </button>
             </div>
           ) : (
-            <p className="text-[0.75rem] font-medium text-[var(--user-text)]">{t("checkout.wallet.usingAll")}</p>
+            <p className="text-[0.75rem] font-medium text-user-fg">{t("checkout.wallet.usingAll")}</p>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[0.6875rem] text-[var(--user-text-muted)]">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[0.6875rem] text-user-fg-muted">
             <span>
               {t("checkout.wallet.limit", { points: n(max, locale), value: n(maxSave, locale) })}{" "}
               <span className="opacity-80">· {limitByBalance ? t("checkout.wallet.limitBalance") : t("checkout.wallet.limitCap", { pct: r.maxPercent })}</span>
@@ -111,11 +111,11 @@ export function RewardsSummaryBox({ rewards, usePoints, points, onToggle, onPoin
 
       {/* Points nahi / kam / order chhota */}
       {message && (
-        <div className="border-t border-[var(--user-border)] bg-[var(--user-bg-hover)]/50 px-3 py-2.5">
-          <p className="text-[0.75rem] font-semibold text-[var(--user-text)]">{message.title}</p>
-          <p className="mt-0.5 text-[0.6875rem] leading-4 text-[var(--user-text-muted)]">{message.text}</p>
+        <div className="border-t border-user-line bg-user-hover/50 px-3 py-2.5">
+          <p className="text-[0.75rem] font-semibold text-user-fg">{message.title}</p>
+          <p className="mt-0.5 text-[0.6875rem] leading-4 text-user-fg-muted">{message.text}</p>
           {message.progress != null && (
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--user-border)]">
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-user-line">
               <div className="rw-bar h-full rounded-full" style={{ width: `${message.progress}%` }} />
             </div>
           )}
@@ -124,7 +124,7 @@ export function RewardsSummaryBox({ rewards, usePoints, points, onToggle, onPoin
 
       {/* Is order par kamaai */}
       {earnPoints > 0 && !(message && balance === 0) && (
-        <p className="flex items-center gap-1.5 border-t border-[var(--user-border)] px-3 py-2 text-[0.6875rem] font-semibold text-[var(--user-text)]">
+        <p className="flex items-center gap-1.5 border-t border-user-line px-3 py-2 text-[0.6875rem] font-semibold text-user-fg">
           <Sparkles size={12} className="rw-spark shrink-0" />
           {t("checkout.points.willEarn", { points: n(earnPoints, locale) })}
         </p>
@@ -139,8 +139,8 @@ export function PointsSummaryRow({ discount, points, className = "" }) {
   if (!discount) return null;
   return (
     <div className={`flex justify-between ${className}`}>
-      <span className="font-medium text-[var(--user-success)]">{t("checkout.points.summaryRow", { points: n(points, locale) })}</span>
-      <span className="font-bold text-[var(--user-success)]">−Rs. {n(discount, locale)}</span>
+      <span className="font-medium text-user-success">{t("checkout.points.summaryRow", { points: n(points, locale) })}</span>
+      <span className="font-bold text-user-success">−Rs. {n(discount, locale)}</span>
     </div>
   );
 }
@@ -150,11 +150,11 @@ export function SignupBonusBanner({ program, className = "" }) {
   const { t, locale } = useTranslation();
   if (!program?.enabled || !program.signupBonus?.enabled || !program.signupBonus.points) return null;
   return (
-    <div className={`flex items-center gap-3 rounded-xl border border-[var(--user-accent)]/20 bg-[var(--user-accent)]/8 px-3 py-2.5 ${className}`}>
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--user-accent)] text-[var(--user-accent-text)]"><Gift size={15} /></span>
-      <p className="text-xs leading-5 text-[var(--user-text)]">
+    <div className={`flex items-center gap-3 rounded-xl border border-user-accent/20 bg-user-accent/8 px-3 py-2.5 ${className}`}>
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-user-accent text-user-accent-fg"><Gift size={15} /></span>
+      <p className="text-xs leading-5 text-user-fg">
         <span className="font-black">{t("rewards.signupBanner", { points: n(program.signupBonus.points, locale) })}</span>{" "}
-        <span className="text-[var(--user-text-muted)]">{t("rewards.signupBannerText", { name: program.programName || "Rewards" })}</span>
+        <span className="text-user-fg-muted">{t("rewards.signupBannerText", { name: program.programName || "Rewards" })}</span>
       </p>
     </div>
   );
@@ -165,10 +165,10 @@ export function EarnHint({ points, className = "" }) {
   const { t, locale } = useTranslation();
   if (!points) return null;
   return (
-    <p className={`flex items-center gap-1.5 text-xs font-semibold text-[var(--user-text)] ${className}`}>
-      <Coins size={13} className="shrink-0 text-[var(--user-accent)]" />
+    <p className={`flex items-center gap-1.5 text-xs font-semibold text-user-fg ${className}`}>
+      <Coins size={13} className="shrink-0 text-user-accent" />
       {t("rewards.earnHint", { points: n(points, locale) })}
-      <Link href="/account?tab=rewards" className="font-bold text-[var(--user-accent)] hover:underline">{t("rewards.learnMore")}</Link>
+      <Link href="/account?tab=rewards" className="font-bold text-user-accent hover:underline">{t("rewards.learnMore")}</Link>
     </p>
   );
 }
@@ -182,7 +182,7 @@ function PointsInput({ value, onCommit, label }) {
       onChange={(e) => setText(e.target.value)}
       onBlur={() => onCommit(text)}
       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onCommit(text); } }}
-      className="h-7 w-16 bg-transparent text-center text-[0.8125rem] font-semibold tabular-nums text-[var(--user-text)] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      className="h-7 w-16 bg-transparent text-center text-[0.8125rem] font-semibold tabular-nums text-user-fg outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
     />
   );
 }

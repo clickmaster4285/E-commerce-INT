@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { notifySellerPendingLocked } from "@/apis/sellerPendingToast";
 import { alignBackendUrl } from "@/lib/tenantHost";
 import { hasAuthSession } from "@/lib/authSession";
+import { toUserMessage } from "@/lib/toUserMessage";
 
 // ==========================================================
 // API BASE URL — single source of truth (frontend/.env driven)
@@ -91,7 +92,7 @@ const notifyUserSessionExpired = () => {
 };
 
 function createAuthHttp({ refreshUrl, publicAuthPaths, mode, guestBlockedPaths = null }) {
-  const http = axios.create({ withCredentials: true });
+  const http = axios.create({ withCredentials: true, timeout: 15000 });
   let refreshPromise = null;
 
   const startRefresh = () => {
@@ -119,6 +120,7 @@ function createAuthHttp({ refreshUrl, publicAuthPaths, mode, guestBlockedPaths =
     const path = window.location.pathname;
     if (["/login", "/register", "/admin/login"].includes(path)) return;
     if (path.startsWith("/admin")) {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- hard redirect: full reload se auth state/cookies reset
       window.location.href = "/admin/login";
     }
   };
@@ -151,6 +153,8 @@ function createAuthHttp({ refreshUrl, publicAuthPaths, mode, guestBlockedPaths =
     (response) => response,
     async (error) => {
       const originalRequest = error.config;
+      // Friendly text callers use karein: toast.error(err.userMessage)
+      try { if (error && typeof error === "object") error.userMessage = toUserMessage(error); } catch { /* ignore */ }
 
       if (error.response?.status === 403 && error.response?.data?.code === "SELLER_PENDING") {
         notifySellerPendingLocked();

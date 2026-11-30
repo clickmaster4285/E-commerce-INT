@@ -39,14 +39,14 @@ export default function HistoryTab({ onOpenMember }) {
 
   return (
     <Card className="overflow-hidden">
-      <div className="flex flex-col gap-2.5 border-b border-[var(--border-color)] p-3 md:flex-row md:items-center">
+      <div className="flex flex-col gap-2.5 border-b border-line p-3 md:flex-row md:items-center">
         <label className="relative block w-full md:max-w-sm">
-          <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+          <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("admin.loyalty.history.search")}
             aria-label={t("admin.loyalty.history.search")} className={`${inputCls} ps-9`} />
         </label>
         <div className="flex flex-1 items-center gap-2 md:justify-end">
-          {isFetching && !isLoading && <Loader2 size={15} className="animate-spin text-[var(--text-muted)]" aria-label={t("admin.loyalty.common.loading")} />}
+          {isFetching && !isLoading && <Loader2 size={15} className="animate-spin text-fg-muted" aria-label={t("admin.loyalty.common.loading")} />}
           <select value={type} onChange={(e) => { setType(e.target.value); setPage(1); }} aria-label={t("admin.loyalty.history.type")} className={`${inputCls} md:w-[170px]`}>
             {TYPES.map((x) => <option key={x} value={x}>{x === "all" ? t("admin.loyalty.history.allTypes") : t(`admin.loyalty.type.${x}`)}</option>)}
           </select>
@@ -59,14 +59,14 @@ export default function HistoryTab({ onOpenMember }) {
       {isError ? (
         <EmptyRow title={t("admin.loyalty.history.loadError")} />
       ) : isLoading ? (
-        <div className="space-y-2 p-4">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-11 animate-pulse rounded-lg bg-[var(--bg-tertiary)]" />)}</div>
+        <div className="space-y-2 p-4">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-11 animate-pulse rounded-lg bg-subtle" />)}</div>
       ) : rows.length === 0 ? (
         <EmptyRow icon={History} title={t(filtered ? "admin.loyalty.history.noMatch" : "admin.loyalty.history.empty")} text={filtered ? "" : t("admin.loyalty.history.emptyText")} />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-[13px]">
             <thead>
-              <tr className="border-b border-[var(--border-color)] bg-[var(--bg-table,var(--bg-card-alt))] text-[12px] font-semibold text-[var(--text-muted)]">
+              <tr className="border-b border-line bg-table text-[12px] font-semibold text-fg-muted">
                 <th className="px-4 py-2.5 text-start">{t("admin.loyalty.history.col.activity")}</th>
                 <th className="px-4 py-2.5 text-start">{t("admin.loyalty.history.col.customer")}</th>
                 <th className="px-4 py-2.5 text-start">{t("admin.loyalty.history.col.details")}</th>
@@ -74,27 +74,27 @@ export default function HistoryTab({ onOpenMember }) {
                 <th className="px-4 py-2.5 text-end">{t("admin.loyalty.history.col.points")}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border-color)]">
+            <tbody className="divide-y divide-line">
               {rows.map((tx) => (
-                <tr key={tx._id} className="transition hover:bg-[var(--bg-row-hover)]">
+                <tr key={tx._id} className="transition hover:bg-row-hover">
                   <td className="px-4 py-2.5">
                     <div className="flex items-center gap-3">
                       <TxnIcon type={tx.type} />
                       <div>
-                        <p className="font-medium text-[var(--text-primary)]">{t(`admin.loyalty.type.${tx.type}`)}</p>
-                        <p className="whitespace-nowrap text-[12px] text-[var(--text-muted)]">{fmtDateTime(tx.created_at, locale)}</p>
+                        <p className="font-medium text-fg">{t(`admin.loyalty.type.${tx.type}`)}</p>
+                        <p className="whitespace-nowrap text-[12px] text-fg-muted">{fmtDateTime(tx.created_at, locale)}</p>
                       </div>
                     </div>
                   </td>
                   <td className="px-4 py-2.5">
                     {tx.user ? (
                       <button type="button" onClick={() => onOpenMember(tx.user._id)} className="max-w-[220px] text-start hover:underline">
-                        <span className="block truncate font-medium text-[var(--text-primary)]">{tx.user.name}</span>
-                        <span className="block truncate text-[12px] text-[var(--text-muted)]">{tx.user.email}</span>
+                        <span className="block truncate font-medium text-fg">{tx.user.name}</span>
+                        <span className="block truncate text-[12px] text-fg-muted">{tx.user.email}</span>
                       </button>
-                    ) : <span className="text-[var(--text-muted)]">—</span>}
+                    ) : <span className="text-fg-muted">—</span>}
                   </td>
-                  <td className="max-w-[260px] px-4 py-2.5 text-[12.5px] text-[var(--text-secondary)]">
+                  <td className="max-w-[260px] px-4 py-2.5 text-[12.5px] text-fg-secondary">
                     <span className="line-clamp-2">
                       {[tx.order_number, tx.note && tx.note !== `Order ${tx.order_number}` ? tx.note : "", tx.actor_name ? t("admin.loyalty.history.by", { name: tx.actor_name }) : ""].filter(Boolean).join(" · ") || "—"}
                     </span>

@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { nextSeq, peekSeq, formatNumber, maxNumericSuffix } = require("../utils/counter"); // atomic per-store numbers
 const Lead = require("../models/Lead");
 const Employee = require("../models/Employee");
 const Category = require("../models/Category");
@@ -9,13 +10,14 @@ const PosSale = require("../models/PosSale");
 const Quote = require("../models/Quote");
 const Invoice = require("../models/Invoice");
 const syncLeadCustomer = require("../utils/syncLeadCustomer");
+const { hydrate } = require("../utils/hydrate");
 
+const { escapeRegex } = require("../utils/escapeRegex");
 const enumValues = {
   lead_type: ["Individual", "Business"],
   source: ["Walk-in", "Phone Call", "WhatsApp", "Referral", "Email", "Social Media", "Other"],
   status: ["New", "Contacted", "Qualified", "Customer", "Converted", "Lost"],
 };
-const escapeRegex = (value) => String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // ==========================================
 // 🌐 LOCALE + SLIM HELPERS — admin leads (brands/banner/vendors/po ka pattern)
@@ -44,11 +46,9 @@ const LEAD_SORT_FIELDS = {
   followUp: "next_follow_up_date",
   created: "created_at",
 };
-const nextLeadNumber = async () => {
-  const existing = await Lead.find({ lead_number: /^LD-\d+$/ }).select("lead_number").lean();
-  const max = existing.reduce((highest, lead) => Math.max(highest, Number(String(lead.lead_number).slice(3)) || 0), 0);
-  return `LD-${String(max + 1).padStart(4, "0")}`;
-};
+// Atomic counter (pehle har lead par saari leads scan + 5 retry loop)
+const nextLeadNumber = async () =>
+  formatNumber("LD-", await nextSeq("lead", { seed: () => maxNumericSuffix(Lead, "lead_number", /^LD-d+$/) }), 4);
 const validId = (id) => mongoose.isValidObjectId(id);
 const actorId = (req) => req.user?._id || req.user?.id || null;
 const actorName = async (req) => req.user?.name || (actorId(req) ? (await Employee.findById(actorId(req)).select("name").lean())?.name : null) || "Staff";
@@ -199,9 +199,9 @@ exports.listLeads = async (req, res) => {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const activeLeads = { is_deleted: { $ne: true } };
-    const [items, total, allLeads, newThisMonth, qualified, followUpsDue] = await Promise.all([
+    const [rawItems, total, allLeads, newThisMonth, qualified, followUpsDue] = await Promise.all([
       Lead.find(filter)
-        .populate("assigned_employee_id", "name")
+        .select("-activities -history -translation_source -translation_status -updatedby -is_deleted -deleted_at")
         .populate("category_id", "name")
         .sort({ [sortField]: sortOrder, _id: 1 })
         .skip((page - 1) * limit).limit(limit).lean(),
@@ -211,6 +211,8 @@ exports.listLeads = async (req, res) => {
       Lead.countDocuments({ ...activeLeads, status: "Qualified" }),
       Lead.countDocuments({ ...activeLeads, next_follow_up_date: { $ne: null, $lte: now } }),
     ]);
+    let items = await hydrate(rawItems, { field: "assigned_employee_id", model: Employee, select: "name" });
+    items = await hydrate(items, { field: "createdby", model: Employee, select: "name" });
     const pages = Math.max(1, Math.ceil(total / limit));
     const safePage = Math.min(page, pages);
 
@@ -245,16 +247,7 @@ exports.getLead = async (req, res) => {
       .populate("history.employee_id", "name email")
       .populate("products.product_id", "name has_variants").populate("products.variant_id", "title sku selling_price").lean();
     if (!lead) return res.status(404).json({ success: false, message: "Lead not found" });
-    if (lead.status === "Customer" || lead.status === "Converted") {
-      const leadDocument = await Lead.findById(lead._id);
-      if (leadDocument) {
-        await syncLeadCustomer(leadDocument, actorId(req));
-        lead = await Lead.findOne({ _id: req.params.id, is_deleted: { $ne: true } })
-          .populate("assigned_employee_id", "name email phone").populate("category_id", "name").populate("activities.employee_id", "name email")
-          .populate("history.employee_id", "name email")
-          .populate("products.product_id", "name has_variants").populate("products.variant_id", "title sku selling_price").lean();
-      }
-    }
+    // ✅ GET par syncLeadCustomer nahi — convert/update par customer_id set hota hai (§3.6)
     // ✅ Internals aur bade non-front fields bahar — activities/history detail
     //    page ke timeline ke liye rakhe gaye hain.
     const { createdby, updatedby, is_deleted, deleted_at, ...cleanLead } = lead;
@@ -265,16 +258,8 @@ exports.getLead = async (req, res) => {
       category_id: cleanLead.category_id ? slimLeadRef(cleanLead.category_id) : null,
     };
 
-    let customerHistory = { pos: [], quotes: [], invoices: [] };
-    if ((responseLead.status === "Customer" || responseLead.status === "Converted") && responseLead.customer_id) {
-      const [pos, quotes, invoices] = await Promise.all([
-        PosSale.find({ customer_id: responseLead.customer_id }).sort({ created_at: -1 }).lean(),
-        Quote.find({ customer_id: responseLead.customer_id, is_deleted: { $ne: true } }).select("-activity").sort({ created_at: -1 }).lean(),
-        Invoice.find({ customer_id: responseLead.customer_id, is_deleted: { $ne: true } }).select("-activity").sort({ created_at: -1 }).lean(),
-      ]);
-      customerHistory = { pos, quotes, invoices };
-    }
-    res.json({ success: true, data: { ...responseLead, customer_history: customerHistory } });
+    // customer_history (full PosSale/Quote/Invoice docs) removed — no screen reads it (§9.3)
+    res.json({ success: true, data: responseLead });
   } catch (error) { res.status(500).json({ success: false, message: "Unable to load lead" }); }
 };
 
@@ -309,7 +294,6 @@ exports.updateLead = async (req, res) => {
     if (!(await validateReferences(payload, res))) return;
     const current = await Lead.findOne({ _id: req.params.id, is_deleted: { $ne: true } });
     if (!current) return res.status(404).json({ success: false, message: "Lead not found" });
-    if (current.status === "Customer" || current.status === "Converted") await syncLeadCustomer(current, actorId(req));
     if (payload.status === "Lost" && !["Contacted", "Qualified", "Lost"].includes(current.status)) return validationError(res, "Only contacted or qualified leads can be marked as lost");
     if (payload.status === "Customer" && !current.customer_added) return validationError(res, "Add the lead to Customers before setting this status");
     const mergedValidation = validatePayload({ ...current.toObject(), ...payload });

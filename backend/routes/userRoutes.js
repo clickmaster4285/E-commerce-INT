@@ -1,9 +1,31 @@
-﻿const express = require("express");
-const { checkRegistration, createUser, loginUser, googleCustomerLogin, refreshAccessToken, logoutUser, updatePhone } = require("../controllers/customerAuthController");
-const { loginAdmin, refreshAdminAccessToken, googleLogin, createStoreHandoff, exchangeStoreHandoff } = require("../controllers/adminAuthController");
-const { getProfile, getMe, updateProfile, changePassword, getProfileInfo, updateProfileInfo, changePasswordSocket, updateProfileREST, changePasswordREST } = require("../controllers/profileController");
-const { getWishlist, toggleWishlist } = require("../controllers/wishlistController");
-const { createCheckoutDraft, getCheckoutDrafts, getCheckoutDraft, updateCheckoutDraft, deleteCheckoutDraft } = require("../controllers/checkoutDraftController");
+const express = require("express");
+const {
+  checkRegistration,
+  createUser,
+  loginUser,
+  loginAdmin,
+  refreshAccessToken,
+  refreshAdminAccessToken,
+  logoutUser,
+  getProfile,
+  getMe,
+  updateProfile,
+  changePassword,
+  googleLogin,
+  googleCustomerLogin,
+  updatePhone,
+  createCheckoutDraft,
+  getCheckoutDrafts,
+  getCheckoutDraft,
+  updateCheckoutDraft,
+  deleteCheckoutDraft,
+  getWishlistIds,
+  getWishlist,
+  toggleWishlist,
+  changePasswordREST,
+  createStoreHandoff,
+  exchangeStoreHandoff,
+} = require("../controllers/userController");
 const authMiddleware = require("../middleware/authMiddleware");
 const { allowPendingSeller } = require("../middleware/allowPendingSeller");
 const { checkPermission } = require("../middleware/checkPermission");
@@ -22,7 +44,8 @@ const router = express.Router();
 // ==========================================
 //  PUBLIC ROUTES
 // ==========================================
-router.post("/register", createUser);
+router.post("/register", limiters.register, createUser);
+// Signup step 1 — email/username/phone pehle se liye hue? (same limiter as register)
 router.post("/register/check", limiters.registerCheck, checkRegistration);
 router.post("/login", limiters.login, loginUser);
 router.post("/admin/login", limiters.adminLogin, loginAdmin);
@@ -42,8 +65,9 @@ router.get("/email-health", getEmailHealth);
 // ==========================================
 // EMAIL VERIFICATION (OTP)
 // ==========================================
-router.post("/send-email-otp", sendEmailVerificationOtp);
-router.post("/verify-email-otp", verifyEmailVerificationOtp);
+// Limiters pehle define the lekin mount nahi the → email bombing / OTP guessing khula tha
+router.post("/send-email-otp", limiters.sendEmailOtp, sendEmailVerificationOtp);
+router.post("/verify-email-otp", limiters.verifyEmailOtp, verifyEmailVerificationOtp);
 
 // ==========================================
 // FORGOT PASSWORD (OTP)
@@ -77,20 +101,12 @@ router.get("/checkout-drafts", authMiddleware.requireUser, getCheckoutDrafts);
 router.get("/checkout-drafts/:id", authMiddleware.requireUser, getCheckoutDraft);
 router.put("/checkout-drafts/:id", authMiddleware.requireUser, updateCheckoutDraft);
 router.delete("/checkout-drafts/:id", authMiddleware.requireUser, deleteCheckoutDraft);
-// Wishlist routes
+// ✅ NEW: Wishlist routes
+router.get("/wishlist/ids", authMiddleware.requireUser, getWishlistIds);
 router.get("/wishlist", authMiddleware.requireUser, getWishlist);
 router.put("/wishlist/toggle", authMiddleware.requireUser, toggleWishlist);
 router.post("/change-password", authMiddleware.requireUser, changePasswordREST);
-// ==========================================
-// 404 HANDLER
-// ==========================================
-router.use((req, res) => {
-  res
-    .status(404)
-    .json({
-      success: false,
-      message: `User API endpoint not found: ${req.method} ${req.originalUrl}`,
-    });
-});
+
+// 404 global handler (app.js) sambhalta hai
 
 module.exports = router;

@@ -18,15 +18,26 @@ const shippingConfigSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// ✅ Singleton helper
+// ✅ Singleton helper — upsert so parallel first loads cannot duplicate
 shippingConfigSchema.statics.getConfig = async function () {
   let cfg = await this.findOne();
-  if (!cfg) cfg = await this.create({});
+  if (cfg) return cfg;
+  try {
+    cfg = await this.create({});
+  } catch (err) {
+    if (err?.code === 11000) {
+      cfg = await this.findOne();
+      if (cfg) return cfg;
+    }
+    throw err;
+  }
   return cfg;
 };
 
 
-// ── Multi-tenant ──
-shippingConfigSchema.plugin(tenantScope); // har store ka data alag (storeId)
+// storeId via plugin with index:false — unique {storeId} below is the only index (§3.3)
+shippingConfigSchema.plugin(tenantScope, { index: false });
+// One config doc per store — concurrent getConfig() must not create duplicates
+shippingConfigSchema.index({ storeId: 1 }, { unique: true });
 
 module.exports = mongoose.model("ShippingConfig", shippingConfigSchema);

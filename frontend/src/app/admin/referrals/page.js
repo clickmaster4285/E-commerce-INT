@@ -183,7 +183,7 @@ export default function AdminReferralsPage() {
     : [];
 
   return (
-    <div dir={dir} className="min-h-full space-y-4 text-[var(--foreground)]">
+    <div dir={dir} className="min-h-full space-y-4 text-fg">
       <PageHeader
         title={t("admin.referrals.page.title")}
         description={t("admin.referrals.page.subtitle")}
@@ -295,11 +295,11 @@ export default function AdminReferralsPage() {
                           </Td>
                           <Td><StatusBadge tone={status.tone}>{status.label}</StatusBadge></Td>
                           <TdEnd>
-                            <span className="font-semibold tabular-nums text-[var(--success-text)]">
+                            <span className="font-semibold tabular-nums text-success">
                               {t("admin.referrals.common.pts", { points: formatNumber(row.referrerPoints, locale) })}
                             </span>
                           </TdEnd>
-                          <TdEnd className="whitespace-nowrap text-[var(--muted-foreground)]">
+                          <TdEnd className="whitespace-nowrap text-fg-muted">
                             {formatDate(row.createdAt, locale)}
                           </TdEnd>
                         </Tr>
@@ -345,7 +345,7 @@ export default function AdminReferralsPage() {
                   {t("admin.referrals.sale.offNotice")}{" "}
                   <Link
                     href="/admin/referrals/settings"
-                    className="font-semibold underline underline-offset-2 hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                    className="font-semibold underline underline-offset-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     {t("admin.referrals.sale.offLink")}
                   </Link>
@@ -381,7 +381,7 @@ export default function AdminReferralsPage() {
                             {row.order?.id ? (
                               <Link
                                 href={`/admin/orders/${row.order.id}`}
-                                className="font-semibold text-[var(--accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                                className="font-semibold text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                               >
                                 {row.order.number || t("admin.referrals.common.orderRemoved")}
                               </Link>
@@ -410,17 +410,17 @@ export default function AdminReferralsPage() {
                           </TdEnd>
                           <TdEnd>
                             {row.status === "reversed" ? (
-                              <span className="text-[var(--muted-foreground)] line-through">
+                              <span className="text-fg-muted line-through">
                                 {t("admin.referrals.common.pts", { points: formatNumber(row.reversedPoints, locale) })}
                               </span>
                             ) : (
-                              <span className="font-semibold tabular-nums text-[var(--success-text)]">
+                              <span className="font-semibold tabular-nums text-success">
                                 {t("admin.referrals.common.pts", { points: formatNumber(row.points, locale) })}
                               </span>
                             )}
                           </TdEnd>
                           <Td><StatusBadge tone={status.tone}>{status.label}</StatusBadge></Td>
-                          <TdEnd className="whitespace-nowrap text-[var(--muted-foreground)]">
+                          <TdEnd className="whitespace-nowrap text-fg-muted">
                             {formatDate(row.createdAt, locale)}
                           </TdEnd>
                         </Tr>

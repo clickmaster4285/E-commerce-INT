@@ -3,32 +3,13 @@ const log = require("../utils/logger");
 const Product = require("../models/Product");
 const StockHistory = require("../models/StockHistory");
 const { getIO } = require("../utils/socket");
-const {
-  pushGlobalActivity,
-} = require("../utils/activityHelper");
+const { emitSocketEvent } = require("../utils/emitSocketEvent");
+const { } = require("../utils/activityHelper");
+const { withTx, TxAbort } = require("../utils/tx");
+const stock = require("../services/stock");
 
-/* =========================================================
-   SOCKET HELPER
-========================================================= */
-
-const emitSocketEvent = (event, data) => {
-  try {
-    const io = getIO();
-
-    if (io) {
-      io.emit(event, data);
-    }
-  } catch (error) {
-    log.warn(
-      `⚠️ Socket emit failed for ${event}:`,
-      error.message
-    );
-  }
-};
-
-
-const escapeRegExp = (value) =>
-  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const { escapeRegex } = require("../utils/escapeRegex");
+const { refreshAsync: refreshProductSummary } = require("../services/productSummary");
 
 const getRequestedLocale = (value) => {
   const locale = String(value || "en").trim().toLowerCase();
@@ -106,66 +87,79 @@ const getStockOverview = async (req, res) => {
       ? String(req.query.status || "all")
       : "all";
 
-    // Only non-deleted products are eligible for stock management.
-    const activeProducts = await Product.find({ is_deleted: { $ne: true } }, "_id").lean();
-    const activeProductIds = activeProducts.map((product) => product._id);
-    const inventoryBaseFilter = {
-      is_deleted: { $ne: true },
-      product_id: { $in: activeProductIds },
-    };
-    const baseFilter = { ...inventoryBaseFilter };
-
+    const baseMatch = { is_deleted: { $ne: true } };
     if (search) {
-      const safeSearch = escapeRegExp(search);
+      const safeSearch = escapeRegex(search);
       const matchingProducts = await Product.find(
         {
           is_deleted: { $ne: true },
-          name: { $regex: safeSearch, $options: "i" },
+          $or: [
+            { name: { $regex: safeSearch, $options: "i" } },
+            { search_text: { $regex: `^${safeSearch}`, $options: "i" } },
+          ],
         },
-        "_id"
+        "_id",
       ).lean();
-
-      baseFilter.$or = [
+      baseMatch.$or = [
         { sku: { $regex: safeSearch, $options: "i" } },
         { title: { $regex: safeSearch, $options: "i" } },
         { product_id: { $in: matchingProducts.map((product) => product._id) } },
       ];
     }
 
-    const withStatus = (filter, status) => {
+    const withStatus = (status) => {
       const expression = getStockStatusExpression(status);
-      return expression ? { ...filter, $expr: expression } : filter;
+      return expression ? { $expr: expression } : null;
     };
 
-    const listFilter = withStatus(baseFilter, statusFilter);
-    const countForStatus = (filter, status) =>
-      Variant.countDocuments(withStatus(filter, status));
+    const matchActiveProduct = [
+    { $match: baseMatch },
+    {
+      $lookup: {
+        from: Product.collection.name,
+        localField: "product_id",
+        foreignField: "_id",
+        as: "_prod",
+      },
+    },
+    { $match: { "_prod.0": { $exists: true }, "_prod.0.is_deleted": { $ne: true } } },
+    { $project: { _prod: 0 } },
+  ];
 
-    // Summary cards and status counts stay scoped to the current search, while
-    // the row list below is additionally scoped to the selected status/page.
-    const [
-      searchTotalVariants,
-      searchInStock,
-      searchLowStock,
-      searchOutOfStock,
-      searchProductIds,
-      unitsResult,
-    ] = await Promise.all([
-      Variant.countDocuments(baseFilter),
-      countForStatus(baseFilter, "in"),
-      countForStatus(baseFilter, "low"),
-      countForStatus(baseFilter, "out"),
-      Variant.distinct("product_id", baseFilter),
-      Variant.aggregate([
-        { $match: baseFilter },
-        { $group: { _id: null, total: { $sum: { $ifNull: ["$quantity", 0] } } } },
-      ]),
+    const statusExprIn = getStockStatusExpression("in");
+    const statusExprLow = getStockStatusExpression("low");
+    const statusExprOut = getStockStatusExpression("out");
+
+    const [facetRows] = await Variant.aggregate([
+      ...matchActiveProduct,
+      {
+        $facet: {
+          all: [{ $count: "n" }],
+          in: statusExprIn ? [{ $match: { $expr: statusExprIn } }, { $count: "n" }] : [{ $count: "n" }],
+          low: statusExprLow ? [{ $match: { $expr: statusExprLow } }, { $count: "n" }] : [{ $count: "n" }],
+          out: statusExprOut ? [{ $match: { $expr: statusExprOut } }, { $count: "n" }] : [{ $count: "n" }],
+          products: [{ $group: { _id: "$product_id" } }, { $count: "n" }],
+          units: [{ $group: { _id: null, total: { $sum: { $ifNull: ["$quantity", 0] } } } }],
+        },
+      },
     ]);
+
+    const pickN = (key) => {
+      const row = facetRows?.[key]?.[0];
+      if (!row) return 0;
+      return row.n ?? row.total ?? 0;
+    };
+    const searchTotalVariants = pickN("all");
+    const searchInStock = pickN("in");
+    const searchLowStock = pickN("low");
+    const searchOutOfStock = pickN("out");
+    const searchProductCount = pickN("products");
+    const searchUnits = pickN("units");
 
     const summary = {
       totalVariants: searchTotalVariants,
-      totalProducts: searchProductIds.length,
-      totalUnits: unitsResult[0]?.total || 0,
+      totalProducts: searchProductCount,
+      totalUnits: searchUnits,
       inStock: searchInStock,
       lowStock: searchLowStock,
       outOfStock: searchOutOfStock,
@@ -187,13 +181,28 @@ const getStockOverview = async (req, res) => {
     }];
     const variantSelect = "sku title translations quantity min_qnt max_qnt product_id images";
 
-    // ---- LEGACY MODE (no limit) ----
-    if (!limit) {
-      const variants = await Variant.find(listFilter)
+    const listAggBase = [...matchActiveProduct];
+    const statusExprList = withStatus(statusFilter);
+    if (statusExprList) listAggBase.push({ $match: { $expr: statusExprList } });
+
+  const fetchVariantsByAgg = async (pipeline) => {
+      const idRows = await Variant.aggregate([...pipeline, { $project: { _id: 1 } }]);
+      if (!idRows.length) return [];
+      const order = new Map(idRows.map((r, i) => [String(r._id), i]));
+      const docs = await Variant.find({ _id: { $in: idRows.map((r) => r._id) } })
         .populate(populateProduct)
         .select(variantSelect)
-        .sort({ created_at: -1, _id: -1 })
         .lean();
+      docs.sort((a, b) => order.get(String(a._id)) - order.get(String(b._id)));
+      return docs;
+    };
+
+    // ---- LEGACY MODE (no limit) ----
+    if (!limit) {
+      const variants = await fetchVariantsByAgg([
+        ...listAggBase,
+        { $sort: { created_at: -1, _id: -1 } },
+      ]);
 
       return res.status(200).json({
         success: true,
@@ -204,18 +213,18 @@ const getStockOverview = async (req, res) => {
     }
 
     // ---- PAGINATED MODE ----
-    const totalItems = await Variant.countDocuments(listFilter);
+    const [countRow] = await Variant.aggregate([...listAggBase, { $count: "n" }]);
+    const totalItems = countRow?.n || 0;
     const pages = Math.max(1, Math.ceil(totalItems / limit));
     const safePage = Math.min(page, pages || 1);
     const skip = (safePage - 1) * limit;
 
-    const variants = await Variant.find(listFilter)
-      .populate(populateProduct)
-      .select(variantSelect)
-      .sort({ created_at: -1, _id: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
+    const variants = await fetchVariantsByAgg([
+      ...listAggBase,
+      { $sort: { created_at: -1, _id: -1 } },
+      { $skip: skip },
+      { $limit: limit },
+    ]);
 
     return res.status(200).json({
       success: true,
@@ -326,121 +335,87 @@ const adjustStock = async (req, res) => {
       });
     }
 
-    const previousQuantity =
-      variant.quantity ?? 0;
+    const performerName = req.user?.name || "Admin";
+    const performerId = req.user?._id || null;
+    const productId = variant.product_id?._id || variant.product_id || null;
+    const productName = variant.product_id?.name || "";
+    const sku = variant.sku || "";
+    const variantTitle = variant.title || "";
+    const previousSnapshot = variant.quantity ?? 0;
 
-    let newQuantity = previousQuantity;
+    // services/stock.js — stock_levels + movements + Variant dual-write (§3.9 / §4.1)
+    let history;
+    let previousQuantity;
+    let newQuantity;
+    let stockTouched = null;
+    try {
+      ({ result: { history, previousQuantity, newQuantity } } = await withTx(async () => {
+        stockTouched = null;
+        const input =
+          type === "set"
+            ? { setTo: qty, kind: "count_set" }
+            : type === "add"
+              ? { qty_delta: qty, kind: "adjust_add" }
+              : { qty_delta: -qty, kind: "adjust_remove" };
 
-    if (type === "add") {
-      newQuantity =
-        previousQuantity + qty;
-    } else if (type === "remove") {
-      if (qty > previousQuantity) {
-        return res.status(400).json({
-          message: `Cannot remove ${qty} units. Only ${previousQuantity} in stock.`,
+        const result = await stock.adjust({
+          variant_id: variant._id,
+          ...input,
+          reason: reasonText,
+          explanation: explanationText,
+          actor: { id: performerId, name: performerName },
+          ref_type: "manual_adjust",
         });
-      }
+        if (!result.ok) {
+          throw new TxAbort(result.status || 400, {
+            message:
+              result.message ||
+              (type === "remove"
+                ? `Cannot remove ${qty} units. Only ${previousSnapshot} in stock.`
+                : "Stock adjust failed"),
+          });
+        }
 
-      newQuantity =
-        previousQuantity - qty;
-    } else {
-      newQuantity = qty;
+        const next = result.on_hand ?? previousSnapshot;
+        const prev =
+          type === "set"
+            ? previousSnapshot
+            : type === "add"
+              ? next - qty
+              : next + qty;
+        stockTouched = { variant_id: variant._id, from: prev, to: next };
+
+        const [row] = await StockHistory.create([{
+          variant_id: variant._id,
+          product_id: productId,
+          product_name: productName,
+          sku,
+          variant_title: variantTitle,
+          previous_quantity: prev,
+          new_quantity: next,
+          change_quantity: next - prev,
+          adjustment_type: type,
+          reason: reasonText,
+          explanation: explanationText,
+          performed_by: performerId,
+          performed_by_name: performerName,
+        }]);
+        return { history: row, previousQuantity: prev, newQuantity: next };
+      }));
+    } catch (txError) {
+      if (txError instanceof TxAbort) return res.status(txError.status).json(txError.body);
+      throw txError;
     }
 
-    /* =====================================================
-       UPDATE VARIANT QUANTITY
-    ===================================================== */
-
     variant.quantity = newQuantity;
-
-    variant.updatedby =
-      req.user?._id || null;
-
-    await variant.save();
-
-    /* =====================================================
-       SAVE HISTORY
-    ===================================================== */
-
-    const performerName =
-      req.user?.name || "Admin";
-
-    const performerId =
-      req.user?._id || null;
-
-    const history = await StockHistory.create(
-      {
-        variant_id: variant._id,
-
-        product_id:
-          variant.product_id?._id ||
-          variant.product_id ||
-          null,
-
-        product_name:
-          variant.product_id?.name || "",
-
-        sku: variant.sku || "",
-
-        variant_title: variant.title || "",
-
-        previous_quantity:
-          previousQuantity,
-
-        new_quantity: newQuantity,
-
-        change_quantity:
-          newQuantity - previousQuantity,
-
-        adjustment_type: type,
-
-        reason: reasonText,
-
-        explanation: explanationText,
-
-        performed_by: performerId,
-
-        performed_by_name:
-          performerName,
-      }
-    );
 
     /* =====================================================
        ACTIVITY LOG
     ===================================================== */
 
-    const io = req.io || getIO();
+    let io = req.io || null;
+    try { io = io || getIO(); } catch { /* tests / pre-listen */ }
 
-    await pushGlobalActivity(
-      io,
-      {
-        action: `${performerName} adjusted stock for "${variant.product_id?.name || "Unknown Product"} - ${variant.title}" (${type} ${qty})`,
-
-        category: "Stock Management",
-
-        performedBy: performerId,
-
-        performedByName:
-          performerName,
-
-        details: {
-          variantId: variant._id,
-
-          sku: variant.sku,
-
-          previousQuantity,
-
-          newQuantity,
-
-          adjustmentType: type,
-
-          reason: reasonText,
-
-          explanation: explanationText,
-        },
-      },
-      performerId
-    );
 
     /* =====================================================
        SOCKET — realtime sync for all browsers
@@ -458,6 +433,8 @@ const adjustStock = async (req, res) => {
 
       quantity: newQuantity,
     });
+
+    refreshProductSummary(productId);
 
     res.status(200).json({
       success: true,

@@ -96,6 +96,9 @@ const posSaleSchema = new mongoose.Schema(
     customer_snapshot: {
       name: { type: String, default: "", trim: true },
       phone: { type: String, default: "", trim: true },
+      email: { type: String, default: "", trim: true },
+      address: { type: String, default: "", trim: true },
+      notes: { type: String, default: "", trim: true },
     },
 
     cashier_id: {
@@ -229,12 +232,11 @@ const posSaleSchema = new mongoose.Schema(
   }
 );
 
-posSaleSchema.index({ customer_id: 1, created_at: -1 });
-posSaleSchema.index({ created_at: -1 });
-
-
 // ── Multi-tenant ──
 posSaleSchema.plugin(tenantScope); // har store ka data alag (storeId)
 posSaleSchema.index({ storeId: 1, sale_number: 1 }, { unique: true }); // unique per store
+posSaleSchema.index({ storeId: 1, created_at: -1 });
+posSaleSchema.index({ storeId: 1, customer_id: 1, created_at: -1 });
+posSaleSchema.index({ storeId: 1, "items.variant_id": 1 });
 
 module.exports = mongoose.model("PosSale", posSaleSchema);

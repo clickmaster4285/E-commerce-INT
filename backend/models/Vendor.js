@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const tenantScope = require("../utils/tenantScopePlugin");
+const softDeletePlugin = require("../utils/softDeletePlugin");
 
 const auditChangeSchema = new mongoose.Schema({ field: String, before: String, after: String }, { _id: false });
 const activitySchema = new mongoose.Schema({ type: { type: String, required: true }, at: { type: Date, default: Date.now }, actor_id: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null }, actor_name: { type: String, default: "Administrator" }, changes: { type: [auditChangeSchema], default: [] } }, { _id: false });
@@ -64,9 +65,11 @@ const vendorSchema = new mongoose.Schema(
   { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } }
 );
 
-vendorSchema.index({ storeId: 1, vendor_code: 1, is_deleted: 1 }, { unique: true });
-vendorSchema.index({ name: 1, is_deleted: 1 });
-vendorSchema.index({ city: 1, is_deleted: 1 });
+vendorSchema.index(
+  { storeId: 1, vendor_code: 1 },
+  { unique: true, partialFilterExpression: { is_deleted: false } },
+);
+vendorSchema.index({ storeId: 1, is_deleted: 1, name: 1 });
 
 vendorSchema.statics.findActive = function (filter = {}) {
   return this.find({ ...filter, is_deleted: false });
@@ -89,5 +92,6 @@ vendorSchema.methods.restore = async function () {
 
 // ── Multi-tenant ──
 vendorSchema.plugin(tenantScope); // har store ka data alag (storeId)
+vendorSchema.plugin(softDeletePlugin);
 
 module.exports = mongoose.model("Vendor", vendorSchema);

@@ -12,6 +12,8 @@ const tokens = require("../utils/tokens");
 const { logActivity, activityRow, clientInfo } = require("../utils/superAdminActivity");
 const SuperAdminActivity = require("../models/SuperAdminActivity");
 const { storeAdminBaseUrl } = require("../utils/storeUrl");
+const { escapeRegex } = require("../utils/escapeRegex");
+const { readPlatformTotals } = require("../services/storeStats"); // PlatformStats counters (§4.3)
 
 // Seller ka employee: application ke store me (resume-flow wale purane records
 // bina storeId ke bhi ho sakte hain — woh seller_pending se pehchane jate hain)
@@ -26,6 +28,9 @@ const {
 } = require("../services/emailService");
 const log = require("../utils/logger");
 const { pushStoreActivity, getChanges } = require("../utils/activityHelper");
+// approveRequest aur createSellerStore dono ko chahiye (pehle sirf createSellerStore ke andar tha → approve par ReferenceError)
+const { uniqueUsername } = require("../utils/username");
+const { withTx, TxAbort } = require("../utils/tx");
 
 // Best-effort seller notification — delivery failure must never reverse a decision
 const notifySeller = async (sendFn, payload, action, entityId) => {
@@ -58,7 +63,7 @@ const loginSuperAdmin = async (req, res) => {
       return res.status(400).json({ success: false, message: "Email and password are required." });
     }
     const normalizedEmail = String(email).toLowerCase().trim();
-    const superAdmin = await SuperAdmin.findOne({ email: normalizedEmail });
+    const superAdmin = await SuperAdmin.findOne({ email: normalizedEmail }).select("+passwordHash");
     if (!superAdmin) {
       return res.status(401).json({ success: false, message: "Invalid email or password." });
     }
@@ -163,6 +168,7 @@ const meSuperAdmin = (req, res) => {
 
 const getDashboard = async (req, res) => {
   try {
+    const platformTotals = await readPlatformTotals(); // null = stale/missing → live counts
     const [
       totalUsers,
       totalSellers,
@@ -174,9 +180,10 @@ const getDashboard = async (req, res) => {
       recentRequests,
       recentUsers,
     ] = await Promise.all([
-      User.countDocuments({ is_deleted: { $ne: true }, role: "user" }),
-      SellerApplication.countDocuments({ status: "approved" }),
-      Store.countDocuments(),
+      // PlatformStats fresh ho to wahi (cheap); warna live count (fallback)
+      platformTotals?.customers ?? User.countDocuments({ is_deleted: { $ne: true }, role: "user" }),
+      platformTotals?.sellers ?? SellerApplication.countDocuments({ status: "approved" }),
+      platformTotals?.stores ?? Store.countDocuments(),
       SellerApplication.countDocuments({ status: "pending" }),
       SellerApplication.countDocuments({ status: "approved" }),
       SellerApplication.countDocuments({ status: "rejected" }),
@@ -252,7 +259,7 @@ const getDashboard = async (req, res) => {
    ========================================== */
 
 // Platform host par tenant context nahi hota, phir bhi cross-store queries explicit rakho
-const CROSS_STORE = { skipTenantScope: true };
+const CROSS_STORE = { skipTenantScope: true }; // super admin platform-level: saare stores par kaam
 const REQUEST_STATUSES = ["pending", "approved", "rejected"];
 
 const listRequests = async (req, res) => {
@@ -265,7 +272,7 @@ const listRequests = async (req, res) => {
       filter.status = String(status);
     }
     if (search) {
-      const pattern = new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const pattern = new RegExp(escapeRegex(String(search).trim()), "i");
       filter.$or = [
         { name: pattern },
         { email: pattern },
@@ -281,7 +288,7 @@ const listRequests = async (req, res) => {
         .sort({ created_at: sort === "oldest" ? 1 : -1 })
         .skip((pageNum - 1) * limitNum)
         .limit(limitNum)
-        .select("-passwordHash")
+        .select("_id name email store_name business_category city country logo status created_at phone username")
         .lean(),
       SellerApplication.countDocuments(filter),
       // Status tabs ke counts (search/filter se independent)
@@ -478,80 +485,104 @@ const deleteRequest = async (req, res) => {
 
 const approveRequest = async (req, res) => {
   try {
-    // Atomic guard: only flip pending → approved once
-    const application = await SellerApplication.findOneAndUpdate(
-      { _id: req.params.id, status: "pending" },
-      {
-        status: "approved",
-        reviewed_by: req.superAdmin._id,
-        reviewed_at: new Date(),
-      },
-      { returnDocument: "after" }
-    );
-    if (!application) {
-      return res
-        .status(409)
-        .json({ success: false, message: "This application is not pending (already reviewed)." });
+    let openStoreId = null;
+    let applicationSnap = null;    let claimedAppId = null;
+    try {
+      ({ result: { openStoreId, applicationSnap } } = await withTx(async () => {
+        // Atomic guard: only flip pending → approved once (inside withTx, §5.4)
+        const application = await SellerApplication.findOneAndUpdate(
+          { _id: req.params.id, status: "pending" },
+          {
+            status: "approved",
+            reviewed_by: req.superAdmin._id,
+            reviewed_at: new Date(),
+          },
+          { returnDocument: "after" },
+        );
+        if (!application) {
+          throw new TxAbort(409, { success: false, message: "This application is not pending (already reviewed)." });
+        }
+        claimedAppId = application._id;
+
+        const storeId = application.store_id;
+        let openStore = storeId
+          ? await Store.findByIdAndUpdate(storeId, { store_status: "open" }, { returnDocument: "after" }).setOptions(CROSS_STORE)
+          : null;
+
+        await Employee.findOneAndUpdate(
+          sellerEmployeeFilter(application),
+          { seller_pending: false, status: "active", role: OWNER_ROLE, ...(openStore ? { storeId: openStore._id } : {}) },
+        ).setOptions({ skipTenantScope: true }); // super admin platform-level: saare stores par kaam
+
+        if (!openStore) {
+          const storeName0 = application.store_name || [application.name, "Store"].filter(Boolean).join(" ");
+          openStore = await Store.create({
+            store_name: storeName0,
+            email: application.email,
+            phone: application.phone || "",
+            store_status: "open",
+          });
+        }
+
+        await SellerApplication.updateOne({ _id: application._id }, { store_id: openStore._id, user_id: null });
+
+        let sellerEmployee = await Employee.findOne(sellerEmployeeFilter(application)).setOptions({ skipTenantScope: true }); // super admin platform-level: saare stores par kaam
+        if (!sellerEmployee) {
+          const username = String(application.username || "").trim().toLowerCase() || (await uniqueUsername(application.name, application.email));
+          sellerEmployee = await Employee.create({
+            name: application.name,
+            username,
+            email: application.email,
+            phone: application.phone || "",
+            password: application.passwordHash,
+            role: OWNER_ROLE,
+            status: "active",
+            storeId: openStore._id,
+            seller_pending: false,
+          });
+        } else {
+          await Employee.updateOne(
+            { _id: sellerEmployee._id },
+            { seller_pending: false, status: "active", role: OWNER_ROLE, storeId: openStore._id },
+          ).setOptions({ skipTenantScope: true }); // super admin platform-level: saare stores par kaam
+        }
+
+        // Employee ban gaya — ab application par bcrypt hash rakhne ki zaroorat nahi (§3.6)
+        await SellerApplication.updateOne({ _id: application._id }, { $unset: { passwordHash: "" } });
+
+        return {
+          openStoreId: openStore._id,
+          applicationSnap: {
+            _id: application._id,
+            name: application.name,
+            email: application.email,
+            store_name: application.store_name,
+            subdomain: openStore.subdomain,
+          },
+        };
+      }));
+    } catch (txError) {
+      if (txError instanceof TxAbort) return res.status(txError.status).json(txError.body);
+      throw txError;
     }
 
-    // Store is provisioned at signup time; open it and unblock the pending seller employee.
-    const storeId = application.store_id;
-    const store = storeId
-      ? await Store.findByIdAndUpdate(storeId, { store_status: "open" }, { returnDocument: "after" })
-      : null;
-    // Email ab sirf store ke andar unique — isi application ke store ka seller employee
-    await Employee.findOneAndUpdate(
-      sellerEmployeeFilter(application),
-      { seller_pending: false, status: "active", role: OWNER_ROLE, ...(store ? { storeId: store._id } : {}) }
-    ).setOptions({ skipTenantScope: true });
-
-    // Store signup time pe already provision hota hai; nahi ho to ab banao.
-    let openStore = store;
-    if (!openStore) {
-      const storeName0 = application.store_name || [application.name, "Store"].filter(Boolean).join(" ");
-      openStore = await Store.create({
-        store_name: storeName0,
-        email: application.email,
-        phone: application.phone || "",
-        store_status: "open",
-      });
-    }
-
-    await SellerApplication.updateOne({ _id: application._id }, { store_id: openStore._id, user_id: null });
-
-    // Seller ka identity sirf Employee (admin_users) — na ho to ab banao.
-    let sellerEmployee = await Employee.findOne(sellerEmployeeFilter(application)).setOptions({ skipTenantScope: true });
-    if (!sellerEmployee) {
-      const username = String(application.username || "").trim().toLowerCase() || (await uniqueUsername(application.name, application.email));
-      sellerEmployee = await Employee.create({
-        name: application.name,
-        username,
-        email: application.email,
-        phone: application.phone || "",
-        password: application.passwordHash,
-        role: OWNER_ROLE,
-        status: "active",
-        storeId: openStore._id,
-        seller_pending: false,
-      });
-    } else {
-      await Employee.updateOne(
-        { _id: sellerEmployee._id },
-        { seller_pending: false, status: "active", role: OWNER_ROLE, storeId: openStore._id }
-      ).setOptions({ skipTenantScope: true });
-    }
-
+    const openStore = await Store.findById(openStoreId).setOptions(CROSS_STORE).lean();
     await notifySeller(
       sendApplicationApprovedEmail,
-      { name: application.name, email: application.email, storeName: application.store_name, storeUrl: storeAdminBaseUrl(openStore) },
+      {
+        name: applicationSnap.name,
+        email: applicationSnap.email,
+        storeName: applicationSnap.store_name,
+        storeUrl: storeAdminBaseUrl(openStore),
+      },
       "Approval",
-      application._id
+      applicationSnap._id,
     );
 
     return res.json({
       success: true,
       message: "Seller approved and store opened.",
-      data: { storeId: openStore._id },
+      data: { storeId: openStoreId },
     });
   } catch (error) {
     log.error("[super-admin] approve error:", error.message);
@@ -627,7 +658,7 @@ const rejectRequest = async (req, res) => {
       await Employee.findOneAndUpdate(
         sellerEmployeeFilter(application),
         { seller_pending: true, status: "inactive", storeId: application.store_id }
-      ).setOptions({ skipTenantScope: true });
+      ).setOptions({ skipTenantScope: true }); // super admin platform-level: saare stores par kaam
     }
 
     const storedReason = reason.slice(0, 500);
@@ -654,17 +685,18 @@ const listStores = async (req, res) => {
     const { status, search, page = 1, limit = 10 } = req.query;
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
     const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 10));
-    const filter = {};
+    const filter = { is_deleted: { $ne: true } };
     if (["open", "closed", "maintenance"].includes(String(status || ""))) {
       filter.store_status = String(status);
     }
     if (search) {
-      const pattern = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const pattern = new RegExp(escapeRegex(String(search)), "i");
       filter.$or = [{ store_name: pattern }, { email: pattern }];
     }
 
     const [stores, total] = await Promise.all([
       Store.find(filter)
+        .select("store_name email phone subdomain city country address zip_code business_category business_type description logo.img_url planId store_status createdAt")
         .sort({ createdAt: -1 })
         .skip((pageNum - 1) * limitNum)
         .limit(limitNum)
@@ -812,7 +844,6 @@ const PPP_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const createSellerStore = async (req, res) => {
   const PendingRegistration = require("../models/PendingRegistration");
   const { validateStoreAddress } = require("../utils/tenantHost");
-  const { uniqueUsername } = require("../utils/username");
   const b = req.body || {};
   const str = (v, max = 300) => String(v ?? "").trim().slice(0, max);
   const name = str(b.name, 80);
@@ -866,51 +897,48 @@ const createSellerStore = async (req, res) => {
     }
 
     const username = usernameIn || (await uniqueUsername(name, email, { excludeEmail: email }));
-    const passwordHash = await bcrypt.hash(password, 10);
-    const created = {};
+    const passwordHash = await bcrypt.hash(password, 10);    let created = {};
     try {
-      created.store = await Store.create({
-        store_name: storeName,
-        subdomain,
-        tagline: "Welcome to our store",
-        description: storeDescription,
-        business_category: businessCategory,
-        business_type: "individual",
-        email,
-        phone,
-        country,
-        city,
-        address,
-        zip_code: zipCode,
-        store_status: "open",
-        currency: "PKR",
-        tax_rate: 17,
-        weight_unit: "kg",
-      });
-      created.employee = await Employee.create({
-        name, username, email, phone, password: passwordHash,
-        role: OWNER_ROLE, status: "active", storeId: created.store._id, seller_pending: false,
-      });
-      created.application = await SellerApplication.create({
-        name, email, phone, username, passwordHash,
-        store_name: storeName,
-        store_description: storeDescription,
-        business_category: businessCategory,
-        business_type: "individual",
-        country, city, address, zip_code: zipCode,
-        status: "approved",
-        reviewed_by: req.superAdmin._id,
-        reviewed_at: new Date(),
-        user_id: null,
-        store_id: created.store._id,
-      });
+      ({ result: created } = await withTx(async () => {
+        created = {};
+        created.store = await Store.create({
+          store_name: storeName,
+          subdomain,
+          tagline: "Welcome to our store",
+          description: storeDescription,
+          business_category: businessCategory,
+          business_type: "individual",
+          email,
+          phone,
+          country,
+          city,
+          address,
+          zip_code: zipCode,
+          store_status: "open",
+          currency: "PKR",
+          tax_rate: 17,
+          weight_unit: "kg",
+        });
+        created.employee = await Employee.create({
+          name, username, email, phone, password: passwordHash,
+          role: OWNER_ROLE, status: "active", storeId: created.store._id, seller_pending: false,
+        });
+        created.application = await SellerApplication.create({
+          name, email, phone, username, passwordHash,
+          store_name: storeName,
+          store_description: storeDescription,
+          business_category: businessCategory,
+          business_type: "individual",
+          country, city, address, zip_code: zipCode,
+          status: "approved",
+          reviewed_by: req.superAdmin._id,
+          reviewed_at: new Date(),
+          user_id: null,
+          store_id: created.store._id,
+        });
+        return created;
+      }));
     } catch (err) {
-      // Aadha bana hua data na rahe
-      await Promise.allSettled([
-        created.application && SellerApplication.deleteOne({ _id: created.application._id }),
-        created.employee && Employee.deleteOne({ _id: created.employee._id }).setOptions(CROSS_STORE),
-        created.store && Store.deleteOne({ _id: created.store._id }).setOptions(CROSS_STORE),
-      ]);
       if (err?.code === 11000) {
         const key = Object.keys(err.keyPattern || err.keyValue || {}).find((k) => k !== "storeId") || "";
         const field = key === "subdomain" ? "subdomain" : key === "username" ? "username" : key === "phone" ? "phone" : "email";
@@ -1015,11 +1043,41 @@ const deleteStore = async (req, res) => {
   try {
     const store = await Store.findById(req.params.id);
     if (!store) return res.status(404).json({ success: false, message: "Store not found." });
+    if (store.is_deleted) {
+      return res.json({ success: true, message: "Store already deleted." });
+    }
     const storeName = store.store_name;
-    await Store.deleteOne({ _id: store._id });
-    await User.updateMany({ storeId: store._id }, { $unset: { storeId: 1 }, status: "inactive" });
-    await Employee.deleteMany({ storeId: store._id }).setOptions(CROSS_STORE);
-    await logActivity({ action: `Store deleted: ${storeName}`, actor: req.superAdmin, entityType: "store", entityId: String(store._id), details: {} });
+    const freedSubdomain = store.subdomain;
+    // Soft delete — keep products/orders/employees for offline purge (§3.7).
+    // Clear host fields so subdomain/custom domain can be reused.
+    store.is_deleted = true;
+    store.deleted_at = new Date();
+    store.deletedby = req.superAdmin?._id || null;
+    store.store_status = "closed";
+    store.subdomain = undefined;
+    store.customDomain = undefined;
+    store.domainVerified = false;
+    await store.save();
+    try {
+      require("../services/storeStats").bumpPlatform({ stores: -1 });
+    } catch (_) { /* fire-and-forget */ }
+    await Employee.updateMany(
+      { storeId: store._id, status: { $ne: "inactive" } },
+      { status: "inactive" },
+    ).setOptions(CROSS_STORE);
+    try {
+      require("../middleware/resolveStore").clearStoreHostCache();
+    } catch { /* cache optional */ }
+    await pushStoreActivity(store._id, req, "deleted", "Store soft-deleted by Super Admin", {
+      freedSubdomain: freedSubdomain || null,
+    });
+    await logActivity({
+      action: `Store deleted: ${storeName}`,
+      actor: req.superAdmin,
+      entityType: "store",
+      entityId: String(store._id),
+      details: { soft: true, freedSubdomain: freedSubdomain || null },
+    });
     return res.json({ success: true, message: "Store deleted." });
   } catch (error) {
     return res.status(500).json({ success: false, message: "Failed to delete store." });
@@ -1044,11 +1102,13 @@ const listUsers = async (req, res) => {
     if (role && String(role) === "user") filter.role = "user";
     if (status && ["active", "blocked", "inactive"].includes(String(status))) filter.status = String(status);
     if (search) {
-      const pattern = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      // ✅ Prefix-anchored (^) — index-friendly; "contains" search nahi
+      const pattern = new RegExp(`^${escapeRegex(String(search).trim())}`, "i");
       filter.$or = [{ name: pattern }, { email: pattern }, { username: pattern }];
     }
 
     const Order = require("../models/Order");
+    const platformTotals = await readPlatformTotals(); // null = stale/missing → live counts
     const [users, total, counts] = await Promise.all([
       User.find(filter)
         .sort({ created_at: -1 })
@@ -1060,7 +1120,7 @@ const listUsers = async (req, res) => {
       User.countDocuments(filter),
       // Tabs ke counts — search/filter se independent
       Promise.all([
-        User.countDocuments(base),
+        platformTotals?.customers ?? User.countDocuments(base), // PlatformStats fresh ho to wahi
         User.countDocuments({ ...base, status: "active" }),
         User.countDocuments({ ...base, status: "blocked" }),
       ]).then(([all, active, blocked]) => ({ all, active, blocked })),
@@ -1119,7 +1179,7 @@ const listStoreAdmins = async (req, res) => {
     const filter = { ...base };
     if (["active", "inactive"].includes(String(status))) filter.status = String(status);
     if (search) {
-      const pattern = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const pattern = new RegExp(escapeRegex(String(search)), "i");
       filter.$or = [{ name: pattern }, { email: pattern }, { username: pattern }, { phone: pattern }];
     }
 
@@ -1195,7 +1255,7 @@ const getStoreAdmin = async (req, res) => {
           sellerPending: !!admin.seller_pending,
           created_at: admin.created_at,
           updated_at: admin.updated_at,
-          activities: Array.isArray(admin.activities) ? admin.activities.slice(0, 100) : [],
+          activities: Array.isArray(admin.activities) ? admin.activities.slice(0, 20) : [],
           approval: application ? { status: application.status, requestedAt: application.created_at, reviewedAt: application.reviewed_at, reviewedBy: application.reviewed_by || null, rejectionReason: application.rejection_reason || "" } : null,
         },
         store: store
@@ -1409,7 +1469,7 @@ const deleteUser = async (req, res) => {
 };
 
 /* Store admin panel — super admin ko store owner ke taur par one-time sign-in link
-   (same store_handoff token jo seller login handoff use karta hai, 10 min, ek baar) */
+   (same store_handoff token jo seller login handoff use karta hai, 2 min, ek baar) */
 const openStoreAdmin = async (req, res) => {
   try {
     const store = await Store.findById(req.params.id).select("store_name subdomain").setOptions(CROSS_STORE).lean();
@@ -1426,7 +1486,7 @@ const openStoreAdmin = async (req, res) => {
     const token = jwt.sign(
       { type: "store_handoff", employeeId: String(target._id), storeId: String(store._id), jti: require("crypto").randomUUID(), via: "superadmin", by: String(req.superAdmin._id) },
       process.env.JWT_SECRET,
-      { expiresIn: 10 * 60 },
+      { expiresIn: 120 },
     );
     return res.json({ success: true, data: { url: `${baseUrl}/admin-handoff#token=${encodeURIComponent(token)}` } });
   } catch (error) {
@@ -1476,7 +1536,7 @@ const manageBlockReason = (target, me) => {
 };
 
 const ONLINE_WINDOW_MS = 5 * 60 * 1000;
-const publicMember = (m, me) => ({
+const publicMember = (m, me, { includeActivities = false } = {}) => ({
   id: m._id,
   name: m.name,
   email: m.email,
@@ -1492,7 +1552,10 @@ const publicMember = (m, me) => ({
   isSeed: isSeedAccount(m),
   isSelf: String(m._id) === String(me?._id),
   canManage: !manageBlockReason(m, me),
-  activities: Array.isArray(m.activities) ? m.activities.slice(0, 100) : [],
+  // List rows never render activities — only detail (§9.3)
+  ...(includeActivities
+    ? { activities: Array.isArray(m.activities) ? m.activities.slice(0, 20) : [] }
+    : {}),
 });
 
 const recordSuperAdminActivity = async (req, action, category = "System", details = {}) => {
@@ -1515,7 +1578,11 @@ const otherActiveSuperAdmins = (excludeId) =>
 const listTeam = async (req, res) => {
   try {
     // Team page = sirf staff. Super admin accounts (seeded) list me nahi aate.
-    const members = await SuperAdmin.find({ role: "staff" }).populate("createdBy", "name").sort({ created_at: -1 }).lean();
+    const members = await SuperAdmin.find({ role: "staff" })
+      .select("-activities -passwordHash")
+      .populate("createdBy", "name")
+      .sort({ created_at: -1 })
+      .lean();
     const counts = {
       all: members.length,
       active: members.filter((m) => m.status === "active").length,
@@ -1630,7 +1697,7 @@ const resetTeamMemberPassword = async (req, res) => {
     if (password.length < TEAM_PASSWORD_MIN) {
       return res.status(400).json({ success: false, message: `Password must be at least ${TEAM_PASSWORD_MIN} characters.`, errors: { password: `Password must be at least ${TEAM_PASSWORD_MIN} characters.` } });
     }
-    const member = await SuperAdmin.findById(req.params.id);
+    const member = await SuperAdmin.findById(req.params.id).select("+passwordHash");
     if (!member) return res.status(404).json({ success: false, message: "Team member not found." });
     const blocked = manageBlockReason(member, req.superAdmin);
     if (blocked) return res.status(403).json({ success: false, message: blocked });
@@ -1667,7 +1734,7 @@ const getTeamMember = async (req, res) => {
     const member = await SuperAdmin.findById(req.params.id).populate("createdBy", "name email").lean();
     if (!member) return res.status(404).json({ success: false, message: "Team member not found." });
     // Dekhna sab ko allowed hai — sirf badalna restricted (manageBlockReason)
-    return res.json({ success: true, data: { member: publicMember(member, req.superAdmin) } });
+    return res.json({ success: true, data: { member: publicMember(member, req.superAdmin, { includeActivities: true }) } });
   } catch (error) {
     return res.status(500).json({ success: false, message: "Failed to load the team member." });
   }
@@ -1685,19 +1752,31 @@ const activityFeed = async (actorId, query = {}) => {
   const base = { "actor.id": actorId };
   const filter = { ...base };
   if (type && ACTIVITY_TYPES.includes(String(type))) filter.entityType = String(type);
-  if (search) filter.action = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+  if (search) filter.action = new RegExp(escapeRegex(String(search)), "i");
 
   const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
   const startOfWeek = new Date(startOfDay); startOfWeek.setDate(startOfWeek.getDate() - 6);
 
-  const [items, total, byType, today, week, all] = await Promise.all([
+  // ✅ SuperAdminActivity (index: {actor.id, created_at}) — 6 alag scans ki jagah 3 queries:
+  // items + filtered total + ek aggregate (type-wise, today, week — teeno ek hi pass me)
+  const [items, total, byType] = await Promise.all([
     SuperAdminActivity.find(filter).sort({ created_at: -1 }).skip((pageNum - 1) * limitNum).limit(limitNum).lean(),
     SuperAdminActivity.countDocuments(filter),
-    SuperAdminActivity.aggregate([{ $match: base }, { $group: { _id: "$entityType", count: { $sum: 1 } } }]),
-    SuperAdminActivity.countDocuments({ ...base, created_at: { $gte: startOfDay } }),
-    SuperAdminActivity.countDocuments({ ...base, created_at: { $gte: startOfWeek } }),
-    SuperAdminActivity.countDocuments(base),
+    SuperAdminActivity.aggregate([
+      { $match: base },
+      {
+        $group: {
+          _id: "$entityType",
+          count: { $sum: 1 },
+          today: { $sum: { $cond: [{ $gte: ["$created_at", startOfDay] }, 1, 0] } },
+          week: { $sum: { $cond: [{ $gte: ["$created_at", startOfWeek] }, 1, 0] } },
+        },
+      },
+    ]),
   ]);
+  const all = byType.reduce((sum, row) => sum + row.count, 0);
+  const today = byType.reduce((sum, row) => sum + row.today, 0);
+  const week = byType.reduce((sum, row) => sum + row.week, 0);
   const counts = { all };
   for (const row of byType) counts[row._id] = row.count;
   return { items: items.map(activityRow), total, counts, stats: { today, week, all }, page: pageNum, limit: limitNum, pages: Math.ceil(total / limitNum) || 1 };
@@ -1773,6 +1852,8 @@ const publicPlan = (p, storeCount = 0) => ({
     analytics: p.features?.analytics || "basic",
     pos: Boolean(p.features?.pos),
     customDomain: Boolean(p.features?.customDomain),
+    // Missing (purane plans) = ON
+    storeEditor: p.features?.storeEditor !== false,
   },
   storeCount,
   createdBy: publicCreatedBy(p.createdBy),
@@ -1787,7 +1868,7 @@ const planEntityActivityFeed = async (planId, query = {}) => {
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 25));
   const base = { entityType: "plan", entityId: String(planId) };
   const filter = { ...base };
-  if (search) filter.action = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+  if (search) filter.action = new RegExp(escapeRegex(String(search)), "i");
 
   const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
   const startOfWeek = new Date(startOfDay); startOfWeek.setDate(startOfWeek.getDate() - 6);
@@ -1864,6 +1945,10 @@ const parsePlanBody = async (body, { forUpdate = false, existing = null } = {}) 
   const customDomain = hasFeature("customDomain")
     ? Boolean(featuresIn.customDomain)
     : Boolean(existing?.features?.customDomain);
+  // features object poora replace hota hai — storeEditor yahan na ho to save par mit jata
+  const storeEditor = hasFeature("storeEditor")
+    ? Boolean(featuresIn.storeEditor)
+    : existing?.features?.storeEditor !== false;
 
   if (Object.keys(errors).length) return { errors };
 
@@ -1880,7 +1965,7 @@ const parsePlanBody = async (body, { forUpdate = false, existing = null } = {}) 
       billingInterval,
       currency,
       limits,
-      features: { orderManagement, analytics, pos, customDomain },
+      features: { orderManagement, analytics, pos, customDomain, storeEditor },
     },
   };
 };
@@ -1891,7 +1976,7 @@ const listPlans = async (req, res) => {
     const filter = {};
     if (["active", "inactive"].includes(String(status || ""))) filter.status = String(status);
     if (search) {
-      const pattern = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const pattern = new RegExp(escapeRegex(String(search)), "i");
       filter.$or = [{ name: pattern }, { slug: pattern }, { description: pattern }];
     }
 
@@ -1909,7 +1994,7 @@ const listPlans = async (req, res) => {
       ? await Store.aggregate([
           { $match: { planId: { $in: planIds } } },
           { $group: { _id: "$planId", count: { $sum: 1 } } },
-        ]).option({ skipTenantScope: true })
+        ]).option({ skipTenantScope: true }) // super admin platform-level: saare stores par kaam
       : [];
     const countByPlan = new Map(storeCounts.map((r) => [String(r._id), r.count]));
 
@@ -1925,18 +2010,43 @@ const listPlans = async (req, res) => {
   }
 };
 
+// GET /super-admin/plans/options — store form dropdown (§9.3)
+const listPlanOptions = async (req, res) => {
+  try {
+    const { legacyCap } = require("../utils/legacyListCap");
+    const search = String(req.query.search || "").trim();
+    const limit = legacyCap(req.query.limit, 50);
+    const filter = {};
+    if (search) {
+      const pattern = new RegExp(escapeRegex(String(search)), "i");
+      filter.$or = [{ name: pattern }, { slug: pattern }];
+    }
+    const plans = await Plan.find(filter)
+      .select("_id name status")
+      .sort({ sortOrder: 1, name: 1 })
+      .limit(limit)
+      .lean();
+    return res.json({
+      success: true,
+      data: plans.map((p) => ({ id: p._id, _id: p._id, name: p.name || "", status: p.status || "inactive" })),
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: "Failed to load plan options." });
+  }
+};
+
 const getPlan = async (req, res) => {
   try {
     const plan = await Plan.findById(req.params.id).populate("createdBy", "name email").lean();
     if (!plan) return res.status(404).json({ success: false, message: "Plan not found." });
 
     const [storeCount, stores, activityTotal, activityWeek] = await Promise.all([
-      Store.countDocuments({ planId: plan._id }).setOptions({ skipTenantScope: true }),
+      Store.countDocuments({ planId: plan._id }).setOptions({ skipTenantScope: true }), // super admin platform-level: saare stores par kaam
       Store.find({ planId: plan._id })
         .select("store_name subdomain store_status logo createdAt")
         .sort({ createdAt: -1 })
         .limit(12)
-        .setOptions({ skipTenantScope: true })
+        .setOptions({ skipTenantScope: true }) // super admin platform-level: saare stores par kaam
         .lean(),
       SuperAdminActivity.countDocuments({ entityType: "plan", entityId: String(plan._id) }),
       SuperAdminActivity.countDocuments({
@@ -2017,7 +2127,7 @@ const updatePlan = async (req, res) => {
     const before = plan.name;
     Object.assign(plan, parsed.data);
     await plan.save();
-    const storeCount = await Store.countDocuments({ planId: plan._id }).setOptions({ skipTenantScope: true });
+    const storeCount = await Store.countDocuments({ planId: plan._id }).setOptions({ skipTenantScope: true }); // super admin platform-level: saare stores par kaam
     await logActivity({
       action: `Plan updated: ${plan.name}`,
       actor: req.superAdmin,
@@ -2044,12 +2154,12 @@ const setPlanStatus = async (req, res) => {
     if (!plan) return res.status(404).json({ success: false, message: "Plan not found." });
     const previous = plan.status;
     if (previous === status) {
-      const storeCount = await Store.countDocuments({ planId: plan._id }).setOptions({ skipTenantScope: true });
+      const storeCount = await Store.countDocuments({ planId: plan._id }).setOptions({ skipTenantScope: true }); // super admin platform-level: saare stores par kaam
       return res.json({ success: true, message: "No change.", data: publicPlan(plan.toObject(), storeCount) });
     }
     plan.status = status;
     await plan.save();
-    const storeCount = await Store.countDocuments({ planId: plan._id }).setOptions({ skipTenantScope: true });
+    const storeCount = await Store.countDocuments({ planId: plan._id }).setOptions({ skipTenantScope: true }); // super admin platform-level: saare stores par kaam
     await logActivity({
       action: `Plan ${previous} → ${status}: ${plan.name}`,
       actor: req.superAdmin,
@@ -2067,7 +2177,7 @@ const deletePlan = async (req, res) => {
   try {
     const plan = await Plan.findById(req.params.id);
     if (!plan) return res.status(404).json({ success: false, message: "Plan not found." });
-    const storeCount = await Store.countDocuments({ planId: plan._id }).setOptions({ skipTenantScope: true });
+    const storeCount = await Store.countDocuments({ planId: plan._id }).setOptions({ skipTenantScope: true }); // super admin platform-level: saare stores par kaam
     if (storeCount > 0) {
       return res.status(409).json({
         success: false,
@@ -2136,6 +2246,7 @@ module.exports = {
   setStoreAdminStatus,
   // plans
   listPlans,
+  listPlanOptions,
   getPlan,
   planActivity,
   createPlan,

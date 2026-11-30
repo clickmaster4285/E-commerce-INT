@@ -45,11 +45,11 @@ export default function StatCard({
   const body = loading ? (
     <>
       <div className="flex items-center gap-3">
-        <span className="h-9 w-9 animate-pulse rounded-lg bg-[var(--bg-tertiary)]" />
-        <span className="h-3 w-24 animate-pulse rounded bg-[var(--bg-tertiary)]" />
+        <span className="h-9 w-9 animate-pulse rounded-lg bg-subtle" />
+        <span className="h-3 w-24 animate-pulse rounded bg-subtle" />
       </div>
-      <span className="mt-4 block h-7 w-16 animate-pulse rounded bg-[var(--bg-tertiary)]" />
-      <span className="mt-2.5 block h-3 w-28 animate-pulse rounded bg-[var(--bg-tertiary)]" />
+      <span className="mt-4 block h-7 w-16 animate-pulse rounded bg-subtle" />
+      <span className="mt-2.5 block h-3 w-28 animate-pulse rounded bg-subtle" />
     </>
   ) : (
     <>
@@ -60,26 +60,26 @@ export default function StatCard({
               <Icon size={17} aria-hidden="true" />
             </span>
           ) : null}
-          <p className="truncate text-[12.5px] font-medium text-[var(--text-secondary)]">{label}</p>
+          <p className="truncate text-[12.5px] font-medium text-fg-secondary">{label}</p>
         </div>
         {href ? (
-          <span className="flex shrink-0 items-center gap-1 text-[12px] font-semibold text-[var(--accent)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+          <span className="flex shrink-0 items-center gap-1 text-[12px] font-semibold text-accent opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
             {linkLabel} <ArrowRight size={13} aria-hidden="true" className="rtl:rotate-180" />
           </span>
         ) : null}
       </div>
-      <p className="mt-3 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-[var(--text-primary)]">{value}</p>
-      {hint ? <p className="mt-1 truncate text-[12px] text-[var(--text-muted)]">{hint}</p> : null}
+      <p className="mt-3 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-fg">{value}</p>
+      {hint ? <p className="mt-1 truncate text-[12px] text-fg-muted">{hint}</p> : null}
     </>
   );
 
-  const base = `block rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5 ${className}`.trim();
+  const base = `block rounded-xl border border-line bg-card p-4 sm:p-5 ${className}`.trim();
 
   if (href && !loading) {
     return (
       <Link
         href={href}
-        className={`${base} group transition-[border-color,box-shadow] duration-150 hover:border-[color-mix(in_srgb,var(--accent)_40%,var(--border-color))] hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
+        className={`${base} group transition-[border-color,box-shadow] duration-150 hover:border-[color-mix(in_srgb,var(--accent)_40%,var(--border-color))] hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent`}
       >
         {body}
       </Link>

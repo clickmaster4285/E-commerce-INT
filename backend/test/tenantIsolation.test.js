@@ -9,7 +9,7 @@ const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
 const tenantScope = require("../utils/tenantScopePlugin");
-const { runWithStore } = require("../utils/tenantContext");
+const { runWithStore, runUnscoped } = require("../utils/tenantContext");
 
 mongoose.set("bufferTimeoutMS", 200);
 
@@ -59,7 +59,17 @@ test("Attribute: tenant-scoped with per-store unique code", () => {
   const Attribute = require("../models/Attribute");
   assert.equal(Attribute.schema.$tenantScopeField, "storeId");
   const indexes = Attribute.schema.indexes();
-  assert.ok(indexes.some(([k, o]) => k.storeId === 1 && k.code === 1 && k.is_deleted === 1 && o.unique));
+  // Soft-delete unique is partial on is_deleted:false (§3.3) — not {storeId,code,is_deleted}
+  assert.ok(
+    indexes.some(
+      ([k, o]) =>
+        k.storeId === 1 &&
+        k.code === 1 &&
+        !("is_deleted" in k) &&
+        o.unique &&
+        o.partialFilterExpression?.is_deleted === false,
+    ),
+  );
   assert.ok(!indexes.some(([k, o]) => o.unique && !("storeId" in k)));
 });
 
@@ -152,7 +162,8 @@ test("aggregate: $lookup / $unionWith / $graphLookup into store-owned collection
 });
 
 test("no store context (platform / scripts) → pipelines untouched", async () => {
-  await stopped(Thing.aggregate([{ $lookup: { from: "test_others", localField: "code", foreignField: "code", as: "o" } }]));
+  // fail-closed ke baad "no context" ka matlab explicit runUnscoped (platform host jaisa)
+  await stopped(runUnscoped(async () => await Thing.aggregate([{ $lookup: { from: "test_others", localField: "code", foreignField: "code", as: "o" } }])));
   assert.equal(captured.aggregate.length, 1);
   assert.equal(captured.aggregate[0].$lookup.pipeline, undefined);
 });

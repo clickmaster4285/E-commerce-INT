@@ -8,13 +8,13 @@ const Otp = require("../models/Otp");
 const User = require("../models/User");
 const PendingRegistration = require("../models/PendingRegistration");
 const Store = require("../models/Store");
-const { sendOtpEmail } = require("../utils/sendEmail");
+const { queueOtpEmail } = require("../utils/sendEmail");
 const SellerApplication = require("../models/SellerApplication");
 const { sendApplicationReceivedEmail } = require("../services/emailService");
 const { storeAdminBaseUrl } = require("../utils/storeUrl");
 const { getIO } = require("../utils/socket");
-const { pushGlobalActivity } = require("../utils/activityHelper");
 const log = require("../utils/logger");
+const { upsertCustomerForUser } = require("../utils/linkUserCustomer");
 
 // ==========================================
 // âš™ï¸ OTP CONFIG (sirf env se â€” koi hardcoded fallback nahi)
@@ -73,22 +73,14 @@ const issueOtp = async ({ email, purpose }) => {
 
   const created = await Otp.create({ email, purpose, code_hash, expires_at });
 
-  let delivery;
-  try {
-    delivery = await sendOtpEmail({
-      to: email,
-      otp: code,
-      purpose,
-      expiresInMinutes: OTP_EXPIRE_MINUTES,
-    });
-  } catch (emailError) {
-    // âœ… Email fail ho to bekaar OTP DB mein na chhodo â€” user dobara try kar sake
-    await Otp.deleteOne({ _id: created._id }).catch(() => {});
-    emailError.statusCode = 503;
-    emailError.retryAfter = SMTP_RETRY_SECONDS;
-    throw emailError;
-  }
-  if (!delivery.delivered && process.env.NODE_ENV === "production") {
+  // §6.3 — queue OTP email (SMTP await nahi); prod bina SMTP → rollback
+  const delivery = queueOtpEmail({
+    to: email,
+    otp: code,
+    purpose,
+    expiresInMinutes: OTP_EXPIRE_MINUTES,
+  });
+  if (!delivery.queued && !delivery.debugOtp && process.env.NODE_ENV === "production") {
     await Otp.deleteOne({ _id: created._id }).catch(() => {});
     const error = new Error("The email server did not accept the verification email. Please retry shortly.");
     error.statusCode = 503;
@@ -96,14 +88,12 @@ const issueOtp = async ({ email, purpose }) => {
     throw error;
   }
 
-  // ðŸ§ª DEV ONLY â€” SMTP off ho to bhi flow test ho sake (prod mein kabhi OTP expose nahi hoga)
-  const debugOtp =
-    !delivery.delivered && process.env.NODE_ENV !== "production" ? code : undefined;
+  const debugOtp = delivery.debugOtp || undefined;
   if (debugOtp) {
-    log.warn(`ðŸ§ª [DEV] OTP for ${email} (${purpose}): ${code} â€” SMTP set karne par real email jayegi`);
+    log.warn(`[DEV] OTP for ${email} (${purpose}): ${code} — SMTP set karne par real email jayegi`);
   }
 
-  return { delivered: delivery.delivered, debugOtp };
+  return { delivered: Boolean(delivery.delivered || delivery.queued), debugOtp, queued: Boolean(delivery.queued) };
 };
 
 // ==========================================
@@ -136,9 +126,21 @@ const verifyOtpCode = async ({ email, purpose, otp }) => {
 
   const isMatch = await bcrypt.compare(String(otp), record.code_hash);
   if (!isMatch) {
-    record.attempts += 1;
-    await record.save();
-    const left = Math.max(OTP_MAX_ATTEMPTS - record.attempts, 0);
+    // 🔒 Atomic claim: parallel wrong guesses pehle dono attempts padh kar
+    // limit se zyada try kar sakte the. Ab sirf attempts < max wala $inc hota hai.
+    const updated = await Otp.findOneAndUpdate(
+      { _id: record._id, consumed: false, attempts: { $lt: OTP_MAX_ATTEMPTS } },
+      { $inc: { attempts: 1 } },
+      { returnDocument: "after" },
+    );
+    if (!updated) {
+      await Otp.deleteOne({ _id: record._id }).catch(() => {});
+      const error = new Error("Too many incorrect attempts. Please request a new code.");
+      error.statusCode = 429;
+      throw error;
+    }
+    const left = Math.max(OTP_MAX_ATTEMPTS - updated.attempts, 0);
+    if (left <= 0) await Otp.deleteOne({ _id: record._id }).catch(() => {});
     const error = new Error(
       left > 0
         ? `Incorrect code. ${left} attempt${left === 1 ? "" : "s"} remaining.`
@@ -173,7 +175,7 @@ const withDebugOtp = (payload) => {
 // PendingRegistration flow: User tabhi banega jab OTP verify hoga.
 // Isliye resend sabse pehle Pending me dekhta hai.
 // ==========================================
-const sendVerificationOtpForEmail = async (rawEmail) => {
+const sendVerificationOtpForEmail = async (rawEmail, storeId = null) => {
   const email = normalizeEmail(rawEmail);
   if (!email || !isValidEmail(email)) {
     const error = new Error("Please provide a valid email address");
@@ -185,8 +187,9 @@ const sendVerificationOtpForEmail = async (rawEmail) => {
   // âœ… Verified (ya purana user jisme field undefined hai) â€” dobara OTP nahi
   if (user && user.emailVerified !== false) return { alreadyVerified: true, email };
 
-  // âœ… Pending registration hai to wahi par naya OTP issue karo (throttle ke saath)
-  const pending = await PendingRegistration.findOne({ email });
+  // ✅ Pending registration hai to wahi par naya OTP issue karo (throttle ke saath)
+  // storeId se scope: store A ka pending store B / platform par nahi dikhna chahiye (null = platform signup)
+  const pending = await PendingRegistration.findOne({ email, storeId: storeId || null });
   if (pending) {
     if (new Date(pending.expiresAt).getTime() < Date.now()) {
       await PendingRegistration.deleteOne({ _id: pending._id });
@@ -206,23 +209,13 @@ const sendVerificationOtpForEmail = async (rawEmail) => {
     }
     const code = generateOtpCode();
     const otpHash = await bcrypt.hash(code, 10);
-    let delivery;
-    try {
-      delivery = await sendOtpEmail({
-        to: email,
-        otp: code,
-        purpose: "email_verification",
-        expiresInMinutes: OTP_EXPIRE_MINUTES,
-      });
-    } catch (emailError) {
-      const cooldown = Number.isFinite(OTP_RESEND_SECONDS) && OTP_RESEND_SECONDS > 0 ? OTP_RESEND_SECONDS : 60;
-      pending.lastSentAt = new Date(Date.now() - Math.max(0, cooldown - Math.min(SMTP_RETRY_SECONDS, cooldown)) * 1000);
-      await pending.save();
-      emailError.statusCode = 503;
-      emailError.retryAfter = Math.min(SMTP_RETRY_SECONDS, cooldown);
-      throw emailError;
-    }
-    if (!delivery.delivered) {
+    const delivery = queueOtpEmail({
+      to: email,
+      otp: code,
+      purpose: "email_verification",
+      expiresInMinutes: OTP_EXPIRE_MINUTES,
+    });
+    if (!delivery.queued && !delivery.debugOtp) {
       const cooldown = Number.isFinite(OTP_RESEND_SECONDS) && OTP_RESEND_SECONDS > 0 ? OTP_RESEND_SECONDS : 60;
       pending.lastSentAt = new Date(Date.now() - Math.max(0, cooldown - Math.min(SMTP_RETRY_SECONDS, cooldown)) * 1000);
       await pending.save();
@@ -231,19 +224,23 @@ const sendVerificationOtpForEmail = async (rawEmail) => {
       error.retryAfter = Math.min(SMTP_RETRY_SECONDS, cooldown);
       throw error;
     }
-    // Sirf email successfully delivered hone par naya OTP active karein;
-    // SMTP failure purane valid code ko revoke na kare.
+    // Queue accepted (ya dev console) — naya OTP active
     pending.otpHash = otpHash;
     pending.expiresAt = new Date(Date.now() + OTP_EXPIRE_MINUTES * 60 * 1000);
     pending.attempts = 0;
     pending.lastSentAt = new Date();
     await pending.save();
-    const debugOtp =
-      !delivery.delivered && process.env.NODE_ENV !== "production" ? code : undefined;
+    const debugOtp = delivery.debugOtp || undefined;
     if (debugOtp) {
-      log.warn(`ðŸ§ª [DEV] OTP for ${email} (email_verification): ${code} â€” SMTP set karne par real email jayegi`);
+      log.warn(`[DEV] OTP for ${email} (email_verification): ${code} — SMTP set karne par real email jayegi`);
     }
-    return { alreadyVerified: false, email, delivered: delivery.delivered, debugOtp };
+    return {
+      alreadyVerified: false,
+      email,
+      delivered: Boolean(delivery.delivered || delivery.queued),
+      debugOtp,
+      queued: Boolean(delivery.queued),
+    };
   }
 
   // âœ… Legacy fallback: fix se PEHLE bana unverified User (ab User pehle nahi banta,
@@ -263,7 +260,7 @@ const sendVerificationOtpForEmail = async (rawEmail) => {
 // ==========================================
 const sendEmailVerificationOtp = async (req, res) => {
   try {
-    const result = await sendVerificationOtpForEmail(req.body?.email);
+    const result = await sendVerificationOtpForEmail(req.body?.email, req.store?._id || null);
 
     if (result.alreadyVerified)
       return res.json({
@@ -312,8 +309,8 @@ const verifyEmailVerificationOtp = async (req, res) => {
     if (!otp)
       return res.status(400).json({ success: false, message: "Please enter the code" });
 
-    // âœ… Naya flow: PendingRegistration se verify -> User create
-    const pending = await PendingRegistration.findOne({ email });
+    // ✅ Naya flow: PendingRegistration se verify -> User create
+    const pending = await PendingRegistration.findOne({ email, storeId: req.store?._id || null });
     if (pending) {
       if (new Date(pending.expiresAt).getTime() < Date.now()) {
         await PendingRegistration.deleteOne({ _id: pending._id });
@@ -329,15 +326,19 @@ const verifyEmailVerificationOtp = async (req, res) => {
       }
       const isMatch = await bcrypt.compare(String(otp), pending.otpHash);
       if (!isMatch) {
-        pending.attempts += 1;
-        await pending.save();
-        const left = Math.max(OTP_MAX_ATTEMPTS - pending.attempts, 0);
-        if (left <= 0) {
-          await PendingRegistration.deleteOne({ _id: pending._id });
+        // 🔒 Atomic attempts (same as Otp) — concurrent wrong guesses cannot bypass the limit
+        const updated = await PendingRegistration.findOneAndUpdate(
+          { _id: pending._id, attempts: { $lt: OTP_MAX_ATTEMPTS } },
+          { $inc: { attempts: 1 } },
+          { returnDocument: "after" },
+        );
+        if (!updated || updated.attempts >= OTP_MAX_ATTEMPTS) {
+          await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
           return res
             .status(429)
             .json({ success: false, message: "Too many incorrect attempts. Please register again to get a new code." });
         }
+        const left = Math.max(OTP_MAX_ATTEMPTS - updated.attempts, 0);
         return res
           .status(400)
           .json({ success: false, message: `Incorrect code. ${left} attempt${left === 1 ? "" : "s"} remaining.` });
@@ -370,7 +371,7 @@ const verifyEmailVerificationOtp = async (req, res) => {
         const uname = String(pending.username).toLowerCase().trim();
         const clash = pending.storeId
           ? await User.findOne({ username: uname })
-          : await Employee.findOne({ username: uname }).setOptions({ skipTenantScope: true });
+          : await Employee.findOne({ username: uname }).setOptions({ skipTenantScope: true }); // platform/signup flow: store context abhi nahi — cross-store lookup
         if (clash) {
           return res
             .status(400)
@@ -381,7 +382,7 @@ const verifyEmailVerificationOtp = async (req, res) => {
         const phone = String(pending.phone).trim();
         const phoneClash = pending.storeId
           ? await User.findOne({ phone })
-          : await Employee.findOne({ phone }).setOptions({ skipTenantScope: true });
+          : await Employee.findOne({ phone }).setOptions({ skipTenantScope: true }); // platform/signup flow: store context abhi nahi — cross-store lookup
         if (phoneClash) {
           return res
             .status(400)
@@ -411,6 +412,9 @@ const verifyEmailVerificationOtp = async (req, res) => {
           referralCode: null,
           referredByCode: pending.referralCode || "",
         });
+        await upsertCustomerForUser({ storeId: req.store._id, user: customer }).catch((err) => {
+          log.warn("upsertCustomerForUser after signup:", err?.message || err);
+        });
         await PendingRegistration.deleteOne({ _id: pending._id });
         // âœ… Loyalty welcome bonus (program off ho to kuch nahi hota)
         await loyalty.awardSignupBonus(customer._id);
@@ -427,17 +431,7 @@ const verifyEmailVerificationOtp = async (req, res) => {
         await setAuthCookies(req, res, customer);
 
         const io = req.io || getIO();
-        await pushGlobalActivity(
-          io,
-          {
-            action: `${customer.name} verified their email`,
-            category: "Authentication",
-            performedBy: customer._id,
-            performedByName: customer.name,
-            details: { email: customer.email },
-          },
-          customer._id,
-        );
+
 
         return res.json({
           success: true,
@@ -469,7 +463,7 @@ const verifyEmailVerificationOtp = async (req, res) => {
       if (isSeller) {
         // Seller ka chuna hua address â€” beech me kisi ne le liya ho to us se milta-julta free address
         let subdomain = String(pending.subdomain || "").trim().toLowerCase();
-        if (!subdomain || (await Store.exists({ subdomain }).setOptions({ skipTenantScope: true }))) {
+        if (!subdomain || (await Store.exists({ subdomain }).setOptions({ skipTenantScope: true }))) { // platform/signup flow: store context abhi nahi — cross-store lookup
           subdomain = await Store.generateUniqueSubdomain(subdomain || pending.storeName);
         }
         store = await Store.create({
@@ -566,17 +560,7 @@ const verifyEmailVerificationOtp = async (req, res) => {
         }
       } catch (e) { /* ignore */ }
       const io = req.io || getIO();
-      await pushGlobalActivity(
-        io,
-        {
-          action: `${employee.name} verified their email`,
-          category: "Authentication",
-          performedBy: employee._id,
-          performedByName: employee.name,
-          details: { email: employee.email },
-        },
-        employee._id,
-      );
+
 
       return res.json({
         success: true,
@@ -616,17 +600,7 @@ const verifyEmailVerificationOtp = async (req, res) => {
     await setAuthCookies(req, res, user);
 
     const io = req.io || getIO();
-    await pushGlobalActivity(
-      io,
-      {
-        action: `${user.name} verified their email`,
-        category: "Authentication",
-        performedBy: user._id,
-        performedByName: user.name,
-        details: { email: user.email },
-      },
-      user._id,
-    );
+
 
     return res.json({
       success: true,
@@ -656,6 +630,16 @@ const sendForgotPasswordOtp = async (req, res) => {
       return res
         .status(400)
         .json({ success: false, message: "Please provide a valid email address" });
+
+    // Customer accounts are per-store — refuse on the platform host so we never
+    // reset an arbitrary store's user by email alone (optimizeplan.md §2.3).
+    if (!req.store) {
+      return res.status(400).json({
+        success: false,
+        code: "STORE_REQUIRED",
+        message: "Password reset must be started on a store host.",
+      });
+    }
 
     const user = await User.findOne({ email });
     if (!user)
@@ -759,6 +743,13 @@ const resetPasswordWithOtp = async (req, res) => {
     }
 
     const requestStoreId = req.store?._id ? String(req.store._id) : null;
+    if (!requestStoreId) {
+      return res.status(400).json({
+        success: false,
+        code: "STORE_REQUIRED",
+        message: "Password reset must be completed on a store host.",
+      });
+    }
     if (
       payload.purpose !== "password_reset" ||
       normalizeEmail(payload.email) !== email ||
@@ -792,17 +783,7 @@ const resetPasswordWithOtp = async (req, res) => {
     await record.save();
 
     const io = req.io || getIO();
-    await pushGlobalActivity(
-      io,
-      {
-        action: `${user.name} reset their password via OTP`,
-        category: "Authentication",
-        performedBy: user._id,
-        performedByName: user.name,
-        details: { email: user.email },
-      },
-      user._id,
-    );
+
 
     // âœ… Security: is account ke SAARE sessions (har device) band + cookies clear
     await tokens.revokeAllForSubject("user", user._id, { reason: "password_reset" });

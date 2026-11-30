@@ -23,7 +23,9 @@ const attributeSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     code: { type: String, required: true, trim: true, lowercase: true },
 
-    // Category field for filtering attributes by type
+    // ⚠️ DEPRECATED (§3.7): free-text category string. Ab koi code ise nahi likhta
+    // (seedAttributes $unset karta hai); sirf purane docs ke liye read-fallback.
+    // Asli link CategoryAttribute / Category.attributes se hota hai.
     category: { type: String, trim: true, lowercase: true, index: true },
 
     data_type: {
@@ -35,6 +37,9 @@ const attributeSchema = new mongoose.Schema(
 
     values: { type: [attributeValueSchema], default: [] },
     variant_allowed: { type: Boolean, default: true },
+    filterable: { type: Boolean, default: false },
+    searchable: { type: Boolean, default: false },
+    visible: { type: Boolean, default: true },
     is_active: { type: Boolean, default: true },
     is_deleted: { type: Boolean, default: false },
     createdby: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
@@ -68,6 +73,9 @@ const attributeSchema = new mongoose.Schema(
 // store admin dusre stores ke attributes badal / delete kar sakta tha).
 // Purane global docs: node scripts/migrateAttributesPerStore.js
 attributeSchema.plugin(tenantScope);
-attributeSchema.index({ storeId: 1, code: 1, is_deleted: 1 }, { unique: true });
+attributeSchema.index(
+  { storeId: 1, code: 1 },
+  { unique: true, partialFilterExpression: { is_deleted: false } },
+);
 
 module.exports = mongoose.model("Attribute", attributeSchema);

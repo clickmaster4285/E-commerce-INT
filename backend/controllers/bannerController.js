@@ -1,16 +1,13 @@
+const { statusCounts, sumCounts, facetCounts } = require("../utils/statusCounts"); // status tabs ke liye ek aggregate (§4.3)
 const Banner = require("../models/Banner");
 const fs = require("fs");
-const path = require("path");
-const { uploadUrlFor, localPathForUrl } = require("../utils/uploadPaths");
-const { getIO } = require("../utils/socket");
+const { uploadUrlFor, localPathForUrl, maybeRemoveFromObjectStorage } = require("../utils/uploadPaths");
+const { emitSocketEvent } = require("../utils/emitSocketEvent");
+const { escapeRegex } = require("../utils/escapeRegex");
+const { parseLocale } = require("../utils/parseLocale");
+const { parsePagination, paginationMeta } = require("../utils/paginate");
+const { withoutProtected } = require("../utils/sanitizeBody"); // mass assignment guard
 const { queueTranslationSync } = require("../utils/translationService");
-
-const emitSocketEvent = (event, data) => {
-  try {
-    const io = getIO();
-    if (io) io.emit(event, data);
-  } catch (_) {}
-};
 
 // Banner image paths DB me bina leading slash: "uploads/stores/<id>/banners/x.webp"
 const storedPath = (file) => uploadUrlFor(file.path).slice(1);
@@ -20,6 +17,7 @@ const deleteFile = (filePath) => {
   // Sirf isi store ki (ya purani shared) file — dusre store ka path / ../ kabhi nahi
   const fullPath = localPathForUrl(null, filePath);
   if (fullPath && fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+  void maybeRemoveFromObjectStorage(filePath);
 };
 
 // ==========================================
@@ -27,11 +25,6 @@ const deleteFile = (filePath) => {
 // getBrandById / getBrandsAdmin ka exact pattern: sirf selected locale ki
 // translation return karo, poori translations map nahi.
 // ==========================================
-const parseLocale = (value) => {
-  const requestedLocale = String(value || "en").trim().toLowerCase();
-  return /^[a-z]{2}$/.test(requestedLocale) ? requestedLocale : "en";
-};
-
 // ✅ Selected locale ki slim translation object (brand paginated response jaisa).
 const slimBannerTranslations = (banner, locale) => {
   if (locale === "en" || !banner.translations) return null;
@@ -73,9 +66,10 @@ const frontBannerFields = (banner) => ({
   ...(banner.description && { description: banner.description }),
   ...(banner.primaryButton && Object.keys(banner.primaryButton).length > 0 && { primaryButton: banner.primaryButton }),
   ...(banner.secondaryButton?.text && { secondaryButton: banner.secondaryButton }),
-  ...(Array.isArray(banner.displayRules) && banner.displayRules.length > 0 && { displayRules: banner.displayRules }),
-  ...(banner.autoPublish !== undefined && { autoPublish: banner.autoPublish }),
-  ...(banner.linkedDealId && { linkedDealId: banner.linkedDealId }),
+  ...(banner.displayRules &&
+    typeof banner.displayRules === "object" &&
+    !Array.isArray(banner.displayRules) &&
+    Object.keys(banner.displayRules).length > 0 && { displayRules: banner.displayRules }),
 });
 
 // ==========================================
@@ -85,9 +79,9 @@ const frontBannerFields = (banner) => ({
 // ==========================================
 exports.getBanner = async (req, res) => {
   try {
-    const locale = parseLocale(req.query.locale);
+    const locale = parseLocale(req);
     const banner = await Banner.findById(req.params.id)
-      .select("title translations bannerType status position startDate endDate eyebrow heading description altText backgroundColor primaryButton secondaryButton displayRules autoPublish linkedDealId desktopImage tabletImage mobileImage createdAt updatedAt createdby updatedby")
+      .select("title translations bannerType status position startDate endDate eyebrow heading description altText backgroundColor primaryButton secondaryButton displayRules desktopImage tabletImage mobileImage createdAt updatedAt createdby updatedby")
       .populate("createdby", "name email")
       .populate("updatedby", "name email")
       .lean();
@@ -118,9 +112,6 @@ const BANNER_SORT_FIELDS = {
   position: "position",
   created: "createdAt",
 };
-
-// ✅ Search string ko safe regex banane ke liye (special chars se crash na ho)
-const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // ==========================================
 // 🛡️ GET ALL BANNERS — ADMIN / STOREFRONT
@@ -154,10 +145,12 @@ exports.getAllBanners = async (req, res) => {
     }
 
     // ---- SERVER SIDE PAGINATION (brand admin list ka exact pattern) ----
-    const requestedPage = Math.max(1, parseInt(page, 10) || 1);
-    const limitNum = Math.min(100, Math.max(1, limitRaw));
+    const { page: requestedPage, limit: limitNum } = parsePagination(
+      { page, limit: limitRaw },
+      { defaultLimit: 20, maxLimit: 100 }
+    );
 
-    const locale = parseLocale(req.query.locale);
+    const locale = parseLocale(req);
 
     // ✅ Sorting bhi server par hoti hai (whitelist ke ilawa koi custom field nahi)
     const sortKeyRaw = String(req.query.sort || "").trim();
@@ -168,25 +161,27 @@ exports.getAllBanners = async (req, res) => {
     const sortOrder = hasSort ? (rawOrder === "desc" ? -1 : 1) : 1;
 
     const total = await Banner.countDocuments(buildFilter());
-    const pages = Math.max(1, Math.ceil(total / limitNum));
+    const { pages } = paginationMeta(requestedPage, limitNum, total);
     const safePage = Math.min(requestedPage, pages);
 
-    const [banners, totalBanners, activeBanners, inactiveBanners, scheduledBanners, expiredBanners, draftBanners, typeList, positionList] =
+    // ✅ 6 countDocuments ki jagah ek $group (§4.3)
+    const [banners, bannerStatusMap, typeList, positionList] =
       await Promise.all([
         Banner.find(buildFilter())
           .sort({ [sortField]: sortOrder, _id: 1 })
           .skip((safePage - 1) * limitNum)
           .limit(limitNum)
           .lean(),
-        Banner.countDocuments({}),
-        Banner.countDocuments({ status: "active" }),
-        Banner.countDocuments({ status: "inactive" }),
-        Banner.countDocuments({ status: "scheduled" }),
-        Banner.countDocuments({ status: "expired" }),
-        Banner.countDocuments({ status: "draft" }),
+        statusCounts(Banner),
         Banner.distinct("bannerType"),
         Banner.distinct("position"),
       ]);
+    const totalBanners = sumCounts(bannerStatusMap);
+    const activeBanners = bannerStatusMap.active || 0;
+    const inactiveBanners = bannerStatusMap.inactive || 0;
+    const scheduledBanners = bannerStatusMap.scheduled || 0;
+    const expiredBanners = bannerStatusMap.expired || 0;
+    const draftBanners = bannerStatusMap.draft || 0;
 
     // Har row sirf front-visible fields — edit modal ki form fields + list columns
     // (bilkul wahi shape jo brand paginated response rakhta hai).
@@ -237,11 +232,19 @@ exports.getActiveBanners = async (req, res) => {
     // ✅ Optional ?limit= (user cap 50) — na bhejo to purana full-array response
     const limitRaw = parseInt(req.query.limit, 10);
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 50) : 0;
-    const query = Banner.find({
+    // ⚠️ Pehle object me do `$or` keys thi — doosri (endDate) pehli (startDate) ko
+    // overwrite kar deti thi, future startDate wale banners pehle hi dikh jate the.
+    const filter = {
       status: "active",
-      $or: [{ startDate: null }, { startDate: { $lte: now } }],
-      $or: [{ endDate: null }, { endDate: { $gte: now } }],
-    }).sort({ position: 1 });
+      $and: [
+        { $or: [{ startDate: null }, { startDate: { $lte: now } }] },
+        { $or: [{ endDate: null }, { endDate: { $gte: now } }] },
+      ],
+    };
+    // ✅ Optional ?type=homepage_hero (default: sab types — purana behavior)
+    const BANNER_TYPES = ["homepage_hero", "promotional", "product", "collection", "popup"];
+    if (BANNER_TYPES.includes(req.query.type)) filter.bannerType = req.query.type;
+    const query = Banner.find(filter).sort({ position: 1 });
     if (limit) query.limit(limit);
     const banners = await query.lean();
     res.json({ success: true, data: banners });
@@ -252,7 +255,7 @@ exports.getActiveBanners = async (req, res) => {
 
 exports.createBanner = async (req, res) => {
   try {
-    const data = { ...req.body };
+    const data = withoutProtected(req.body);
     ["primaryButton", "secondaryButton", "displayRules"].forEach((k) => {
       if (typeof data[k] === "string") data[k] = JSON.parse(data[k]);
     });
@@ -288,7 +291,6 @@ exports.createBanner = async (req, res) => {
     queueTranslationSync(Banner, banner._id);
 
     emitSocketEvent("banner:created", { success: true, data: banner });
-    emitSocketEvent("bannerCreated", { success: true, data: banner });
 
     res.status(201).json({ success: true, data: banner });
   } catch (err) {
@@ -301,7 +303,7 @@ exports.updateBanner = async (req, res) => {
     const banner = await Banner.findById(req.params.id);
     if (!banner) return res.status(404).json({ success: false, message: "Not found" });
 
-    const data = { ...req.body };
+    const data = withoutProtected(req.body);
 
     // FIX: Multipart mein koi field 2 baar append ho to uska array ban jata hai
     // (e.g. status -> ["active","active"]). Mongoose String path par array cast
@@ -350,7 +352,6 @@ exports.updateBanner = async (req, res) => {
     queueTranslationSync(Banner, updated._id);
 
     emitSocketEvent("banner:updated", { success: true, data: updated });
-    emitSocketEvent("bannerUpdated", { success: true, data: updated });
 
     res.json({ success: true, data: updated });
   } catch (err) {
@@ -397,7 +398,6 @@ exports.duplicateBanner = async (req, res) => {
     queueTranslationSync(Banner, newBanner._id);
 
     emitSocketEvent("banner:created", { success: true, data: newBanner });
-    emitSocketEvent("bannerCreated", { success: true, data: newBanner });
 
     res.status(201).json({ success: true, data: newBanner });
   } catch (err) {
@@ -413,7 +413,6 @@ exports.deleteBanner = async (req, res) => {
     await Banner.findByIdAndDelete(req.params.id);
 
     emitSocketEvent("banner:deleted", { success: true, data: { id: req.params.id } });
-    emitSocketEvent("bannerDeleted", { success: true, data: { id: req.params.id } });
 
     res.json({ success: true, message: "Deleted successfully" });
   } catch (err) {

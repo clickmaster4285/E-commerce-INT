@@ -12,12 +12,10 @@ import {
   useCallback,
   useSyncExternalStore,
 } from "react";
-import { useSelector, useDispatch } from "react-redux";
-import { io } from "socket.io-client";
-import { attachSocketAuthSync } from "@/lib/socketAuthSync";
 import { getBackendOrigin } from "@/lib/tenantHost";
-import { setStoreInfo } from "@/redux/slices/storeInfoSlice";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { storeApi } from "@/apis/admin/storeApi";
+import { getAdminSocket, disposeAdminSocket } from "@/hooks/admin/useAdminSocket";
 import { slugKey } from "@/utils/slugKey";
 import { useTranslation } from "../../i18n/LanguageProvider";
 import adminHttp from "@/apis/axiosInstance";
@@ -59,15 +57,20 @@ function StoreMark({
   roundedClass = "rounded-lg",
 }) {
   const [imageFailed, setImageFailed] = useState(false);
+  const [prevLogoUrl, setPrevLogoUrl] = useState(logoUrl);
+  if (prevLogoUrl !== logoUrl) {
+    setPrevLogoUrl(logoUrl);
+    setImageFailed(false);
+  }
   const showLogo = Boolean(logoUrl && !imageFailed);
 
   return (
     <span
       aria-label={name}
       className={`${sizeClass} ${roundedClass} flex shrink-0 items-center justify-center overflow-hidden shadow-sm ${
-        showLogo ? "bg-[var(--sidebar-text-hover)] ring-1 ring-[var(--sidebar-border)]" : "text-[var(--sidebar-text-hover)] ring-1 ring-[var(--sidebar-border)]"
+        showLogo ? "bg-white ring-1 ring-black/10" : "text-white ring-1 ring-white/20"
       }`}
-      style={showLogo ? undefined : { background: "linear-gradient(135deg, var(--sidebar-accent), var(--sidebar-bg))" }}
+      style={showLogo ? undefined : { background: "linear-gradient(135deg, var(--sidebar-accent), #4338ca)" }}
     >
       {showLogo ? (
         <FallbackImage
@@ -106,41 +109,12 @@ const sectionIcons = {
 // SIDEBAR SOCKET
 // ============================================================
 
-let sidebarSocket = null;
-
 function getSidebarSocket() {
-  const SOCKET_URL = getBackendOrigin(); // page host ke saath aligned (tenantHost.js)
-
-  if (sidebarSocket) return sidebarSocket;
-
-  sidebarSocket = io(SOCKET_URL, {
-    withCredentials: true,
-    auth: { aud: "admin" }, // backend isi session ka cookie dekhta hai (a_at / u_at)
-    transports: ["websocket", "polling"],
-    reconnection: true,
-    reconnectionAttempts: Infinity,
-    reconnectionDelay: 500,
-    reconnectionDelayMax: 3000,
-    autoConnect: true,
-    forceNew: false,
-  });
-
-  sidebarSocket.on("connect_error", (error) => {
-    // ✅ Silent — error console par show na ho, reconnection waise hi chalega
-  });
-
-  sidebarSocket.on("disconnect", (reason) => {});
-  attachSocketAuthSync(sidebarSocket, "admin");
-
-  return sidebarSocket;
+  return getAdminSocket();
 }
 
 export function disconnectSidebarSocket() {
-  if (sidebarSocket) {
-    sidebarSocket.removeAllListeners();
-    sidebarSocket.disconnect();
-    sidebarSocket = null;
-  }
+  disposeAdminSocket();
 }
 
 // ============================================================
@@ -188,12 +162,15 @@ function setCollapsed(next) {
 export default function Sidebar({ onNavigate, userData }) {
   const pathname = usePathname();
   const router = useRouter();
-  const dispatch = useDispatch();
   const queryClient = useQueryClient();
-
-  const storeName = useSelector((state) => state.storeInfo.storeName);
-  const storeLogo = useSelector((state) => state.storeInfo.logo);
-  const isLoaded = useSelector((state) => state.storeInfo.isLoaded);
+  const { data: storeInfo, isFetched: storeFetched } = useQuery({
+    queryKey: ["admin-store-info"],
+    queryFn: storeApi.get,
+    staleTime: 5 * 60 * 1000,
+  });
+  const storeName = storeInfo?.store_name || "My Store";
+  const storeLogo = storeInfo?.logo || null;
+  const isLoaded = storeFetched || !!storeInfo;
 
   const isSelfDispatching = useRef(false);
 
@@ -291,7 +268,7 @@ export default function Sidebar({ onNavigate, userData }) {
   // ============================================================
 
   const handleConnect = useCallback(() => {
-    const socket = sidebarSocket;
+    const socket = getSidebarSocket();
     if (socket && socket.connected) {
       socket.emit("getProfile");
     }
@@ -332,7 +309,7 @@ export default function Sidebar({ onNavigate, userData }) {
       const permissionData = data?.data || data?.user || data;
 
       if (!permissionData || !permissionData.permissions) {
-        if (sidebarSocket?.connected) sidebarSocket.emit("getProfile");
+        if (getSidebarSocket()?.connected) getSidebarSocket().emit("getProfile");
         return;
       }
 
@@ -377,7 +354,7 @@ export default function Sidebar({ onNavigate, userData }) {
       }
 
       setTimeout(() => {
-        if (sidebarSocket?.connected) sidebarSocket.emit("getProfile");
+        if (getSidebarSocket()?.connected) getSidebarSocket().emit("getProfile");
       }, 150);
     },
     [queryClient, pathname, router, socketRole]
@@ -486,11 +463,12 @@ export default function Sidebar({ onNavigate, userData }) {
 
   useEffect(() => {
     const socket = getSidebarSocket();
+    if (!socket) return undefined;
 
     const handleStoreData = (data) => {
       if (!data || !data.store_name) return;
       isSelfDispatching.current = true;
-      dispatch(setStoreInfo(data));
+      queryClient.setQueryData(["admin-store-info"], (prev) => ({ ...(prev || {}), ...data }));
       setTimeout(() => { isSelfDispatching.current = false; }, 100);
     };
 
@@ -499,6 +477,10 @@ export default function Sidebar({ onNavigate, userData }) {
     };
 
     const handleStoreUpdated = (data) => {
+      if (data?.changed === true || data?._id) {
+        queryClient.invalidateQueries({ queryKey: ["admin-store-info"] });
+        return;
+      }
       if (data?.store_name) handleStoreData(data);
     };
 
@@ -515,7 +497,7 @@ export default function Sidebar({ onNavigate, userData }) {
       socket.off("storeUpdated", handleStoreUpdated);
       socket.off("connect", handleConnectStore);
     };
-  }, [dispatch]);
+  }, [queryClient]);
 
   // ============================================================
   // STORE CUSTOM EVENT
@@ -526,14 +508,14 @@ export default function Sidebar({ onNavigate, userData }) {
       if (isSelfDispatching.current) return;
       if (event.detail?.store_name) {
         isSelfDispatching.current = true;
-        dispatch(setStoreInfo(event.detail));
+        queryClient.setQueryData(["admin-store-info"], (prev) => ({ ...(prev || {}), ...event.detail }));
         setTimeout(() => { isSelfDispatching.current = false; }, 100);
       }
     };
 
     window.addEventListener("storeUpdated", handleCustomEvent);
     return () => window.removeEventListener("storeUpdated", handleCustomEvent);
-  }, [dispatch]);
+  }, [queryClient]);
 
   // ============================================================
   // STORE LOAD FALLBACK
@@ -588,13 +570,12 @@ export default function Sidebar({ onNavigate, userData }) {
             fixed top-4 ${dir === "rtl" ? "right-4 left-auto" : "left-4 right-auto"} z-[60]
             flex h-10 w-10 items-center justify-center
             rounded-lg
-            bg-[var(--sidebar-bg)]
-            text-[var(--sidebar-text)]
+            bg-sidebar
+            text-sidebar-fg
             shadow-md
             transition-all duration-300
-            focus:outline-none
-            hover:bg-[var(--sidebar-hover-bg)]
-          lg:hidden
+            hover:bg-sidebar-hover
+            md:hidden
           `}
         >
           <Menu size={20} />
@@ -625,11 +606,12 @@ export default function Sidebar({ onNavigate, userData }) {
         className={`
           fixed inset-y-0 ${dir === "rtl" ? "right-0 left-auto border-l border-r-0" : "left-0 right-auto border-r border-l-0"} z-50
           flex h-screen w-[280px] flex-col
-          border-r border-[var(--sidebar-border)]
-          text-[var(--sidebar-text)]
-          transition-[width,transform] duration-200 ease-in-out
-          lg:relative lg:translate-x-0
-          ${iconOnly ? "lg:w-[72px]" : "lg:w-[248px]"}
+          border-sidebar-line
+          bg-sidebar
+          text-sidebar-fg
+          transition-[width,transform] duration-300 ease-in-out
+          md:relative md:translate-x-0
+          ${iconOnly ? "md:w-[64px]" : "md:w-[var(--sidebar-width)]"}
           ${isMobileOpen ? "translate-x-0" : dir === "rtl" ? "translate-x-full" : "-translate-x-full"}
         `}
         style={{ background: "var(--sidebar-bg-gradient)" }}
@@ -639,8 +621,8 @@ export default function Sidebar({ onNavigate, userData }) {
         ================================================== */}
         <div
           className={`
-            flex h-[72px] shrink-0 items-center
-            gap-2 border-b border-[var(--sidebar-border)]
+            flex h-16 shrink-0 items-center
+            gap-2 border-b border-sidebar-line
             px-3
             ${iconOnly ? "flex-col justify-center gap-0.5" : "justify-between"}
           `}
@@ -662,10 +644,10 @@ export default function Sidebar({ onNavigate, userData }) {
             />
             {!iconOnly && (
               <span className="flex min-w-0 flex-col leading-tight">
-                <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--sidebar-text)]">
+                <span className="truncate text-[13.5px] font-semibold tracking-tight text-sidebar-fg">
                   {displayName}
                 </span>
-                <span className="mt-0.5 truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--sidebar-muted)]">
+                <span className="mt-0.5 truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-fg-muted">
                   {t("admin.sidebar.adminPanel")}
                 </span>
               </span>
@@ -679,12 +661,11 @@ export default function Sidebar({ onNavigate, userData }) {
             aria-label={t("admin.sidebar.close")}
             className="
               shrink-0 rounded-md p-1
-              text-[var(--sidebar-text]]
+              text-sidebar-fg-muted
               transition-colors
-              focus:outline-none
-              hover:bg-[var(--sidebar-hover-bg)]
-              hover:text-[var(--sidebar-text-hover)]
-              lg:hidden
+              hover:bg-sidebar-hover
+              hover:text-sidebar-fg
+              md:hidden
             "
           >
             <X size={18} />
@@ -699,12 +680,11 @@ export default function Sidebar({ onNavigate, userData }) {
             className="
               hidden h-7 w-7 shrink-0 items-center justify-center
               rounded-lg
-              text-[var(--sidebar-muted)]
+              text-sidebar-fg-muted
               transition-colors duration-150
-              focus:outline-none
-              hover:bg-[var(--sidebar-hover-bg)]
-              hover:text-[var(--sidebar-text-hover)]
-              lg:inline-flex
+              hover:bg-sidebar-hover
+              hover:text-sidebar-fg
+              md:inline-flex
             "
           >
             {iconOnly ? <ChevronsRight size={15} /> : <ChevronsLeft size={15} />}
@@ -723,33 +703,23 @@ export default function Sidebar({ onNavigate, userData }) {
             const sectionItems = visibleMenuItems.filter((item) => section.items.includes(item.name));
             if (sectionItems.length === 0) return null;
             return (
-              <div key={section.id || sectionTitle} className="mb-0.5">
-                {(() => {
-                  const SectionIcon = sectionIcons[section.id] || Package;
-                  return (
-                    <button
-                      type="button"
-                      aria-expanded={!iconOnly && openSection === section.id}
-                      aria-label={sectionTitle}
-                      title={sectionTitle}
-                      onClick={() => {
-                        if (iconOnly) { toggleCollapse(); setOpenSection(section.id); return; }
-                        setOpenSection((current) => current === section.id ? null : section.id);
-                      }}
-                      className={`group relative flex h-10 w-full items-center gap-3 rounded-lg border px-3 text-left text-sm font-medium tracking-normal transition-colors duration-150 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--sidebar-focus)] focus-visible:outline-offset-[-2px] ${iconOnly ? "justify-center px-0" : "justify-between"} border-transparent text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--sidebar-text-hover)]`}
-                    >
-                      <span className={`flex min-w-0 items-center gap-3 ${iconOnly ? "justify-center" : ""}`}>
-                        <SectionIcon size={18} strokeWidth={1.75} className="shrink-0 text-[var(--sidebar-text)] transition-colors group-hover:text-[var(--sidebar-text-hover)]" />
-                        {!iconOnly && <span className="flex-1 min-w-0 truncate text-sm font-medium tracking-normal">{sectionTitle}</span>}
-                      </span>
-                      {!iconOnly && <ChevronRight size={16} className={`shrink-0 text-[var(--sidebar-muted)] transition-all duration-200 ease-out group-hover:text-[var(--sidebar-text-hover)] ${openSection === section.id ? "rotate-90" : ""}`} />}
-                    </button>
-                  );
-                })()}
-                {!iconOnly && <div className={`grid transition-[grid-template-rows,opacity] duration-[180ms] ease-out ${openSection === section.id ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
-                <div className="min-h-0 overflow-hidden pt-1">
-                <div className="ml-[21px] space-y-1 border-l border-[var(--sidebar-divider)] pl-3">
+              <div key={section.id || sectionTitle} className="mb-1.5">
+                {iconOnly ? (
+                  <div
+                    aria-hidden="true"
+                    className="mx-auto my-2 h-px w-6 rounded-full"
+                    style={{ backgroundColor: "var(--sidebar-divider)" }}
+                  />
+                ) : !section.hideSidebarHeading ? (
+                  <div className="px-2.5 pt-1.5 pb-1">
+                    <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-sidebar-fg-muted">
+                      {navLabel("section", sectionTitle)}
+                    </span>
+                  </div>
+                ) : null}
+                <div className="space-y-0.5">
                   {sectionItems.map((item) => {
+                    const Icon = item.icon;
                     const active =
                       pathname === item.path ||
                       pathname.startsWith(`${item.path}/`);
@@ -766,26 +736,34 @@ export default function Sidebar({ onNavigate, userData }) {
                           group relative flex h-9
                           items-center gap-2.5
                           rounded-lg
-                          text-[13px] font-normal tracking-normal
+                          text-xs font-medium
                           transition-all duration-150
-                          focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--sidebar-focus)] focus-visible:outline-offset-[-2px]
-                          h-9 px-2
+                          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40
+                          ${iconOnly ? "justify-center px-0" : "px-2.5"}
                           ${
                             active
-                              ? "bg-[var(--sidebar-active-bg)] text-[var(--sidebar-text-hover)]"
-                              : "text-[var(--sidebar-muted)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--sidebar-text-hover)]"
+                              ? "bg-sidebar-active text-white"
+                              : "text-sidebar-fg-muted hover:bg-sidebar-hover hover:text-sidebar-fg"
                           }
                         `}
                       >
-                        {active && (
+                        {active && !iconOnly && (
                           <span
                             aria-hidden="true"
-                            className="absolute -left-[13px] bottom-2 top-2 w-[3px] rounded-full bg-[var(--sidebar-accent)]"
+                            className="absolute -left-2 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-white/90"
                           />
                         )}
-                        <span className="min-w-0 flex-1 truncate">{navLabel("item", item.name)}</span>
+                        <Icon
+                          size={16}
+                          className={`shrink-0 transition-colors ${
+                            active
+                              ? "text-white"
+                              : "text-sidebar-fg-muted group-hover:text-sidebar-fg"
+                          }`}
+                        />
+                        {!iconOnly && <span className="min-w-0 flex-1 truncate">{navLabel("item", item.name)}</span>}
                         {item.name === "Chats" && isStaffRole(socketRole) && (isAdminRole(socketRole) || socketPermissions?.order !== false) && unreadChats > 0 && (
-                          <span className={`flex min-w-5 items-center justify-center rounded-full bg-[var(--sidebar-badge)] px-1.5 py-0.5 text-[10px] font-bold leading-none text-[var(--sidebar-text-hover)] ${iconOnly ? "absolute -right-0.5 -top-0.5" : "ml-auto"}`}>
+                          <span className={`flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ${iconOnly ? "absolute -right-0.5 -top-0.5" : "ml-auto"}`}>
                             {unreadChats > 99 ? "99+" : unreadChats}
                           </span>
                         )}
@@ -793,7 +771,6 @@ export default function Sidebar({ onNavigate, userData }) {
                     );
                   })}
                 </div>
-                </div></div>}
               </div>
             );
           })}
@@ -802,15 +779,15 @@ export default function Sidebar({ onNavigate, userData }) {
         {/* ==================================================
             FOOTER
         ================================================== */}
-        <div className="shrink-0 border-t border-[var(--sidebar-border)] px-3.5 py-3.5">
+        <div className="shrink-0 border-t border-sidebar-line px-3 py-2.5">
           {iconOnly ? (
-            <p className="text-center text-[9px] font-semibold text-[var(--sidebar-muted)]">
+            <p className="text-center text-[9px] font-semibold text-sidebar-fg-muted">
               v1.0
             </p>
           ) : (
-          <p className="flex items-center justify-center gap-1.5 text-[11px] text-[var(--sidebar-muted)]">
-              {t("admin.sidebar.poweredBy")} <span className="font-semibold text-[var(--sidebar-text)]">Click Master</span>
-              <span className="rounded-full bg-[var(--sidebar-pill-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--sidebar-muted)]">V1.0</span>
+            <p className="text-center text-[10px] text-sidebar-fg-muted">
+              {t("admin.sidebar.poweredBy")}{" "}
+              <span className="font-semibold text-sidebar-fg">ClickMaster</span> {t("admin.sidebar.version")}
             </p>
           )}
         </div>

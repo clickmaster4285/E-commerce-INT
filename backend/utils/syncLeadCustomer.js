@@ -1,7 +1,6 @@
 const Customer = require("../models/Customer");
 const Lead = require("../models/Lead");
-
-const escapeRegex = (value) => String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const { escapeRegex } = require("./escapeRegex");
 
 async function syncLeadCustomer(lead, actorId = null) {
   const customerName = lead.lead_type === "Business" && lead.company_name ? lead.company_name : lead.name;
@@ -62,6 +61,10 @@ async function syncLeadCustomer(lead, actorId = null) {
   }
   if (actorId && String(customer.updatedby || "") !== String(actorId)) {
     customer.updatedby = actorId;
+    customerChanged = true;
+  }
+  if (String(customer.lead_id || "") !== String(lead._id)) {
+    customer.lead_id = lead._id;
     customerChanged = true;
   }
   if (customerChanged) await customer.save();

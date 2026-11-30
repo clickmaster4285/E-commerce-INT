@@ -80,7 +80,7 @@ export default function LanguageSwitcher({ className = "" }) {
         aria-label={t("switcher.label")}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex h-9 shrink-0 items-center justify-center gap-2 rounded-full border border-[var(--user-border)] px-2.5 text-[13px] font-medium transition-all duration-200 hover:border-[var(--user-border-hover)] hover:bg-[var(--user-bg-hover)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--user-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--user-bg-card)] pointer-coarse:h-10 sm:h-10"
+        className="flex h-9 shrink-0 items-center justify-center gap-2 rounded-full border border-user-line px-2.5 text-[13px] font-medium transition-all duration-200 hover:border-user-line-hover hover:bg-user-hover active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-user-accent focus-visible:ring-offset-2 focus-visible:ring-offset-user-card pointer-coarse:h-10 sm:h-10"
         style={{ color: "var(--user-text)" }}
       >
         <Languages size={16} strokeWidth={1.8} style={{ color: "var(--user-text-muted)" }} />

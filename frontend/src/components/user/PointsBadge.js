@@ -53,30 +53,30 @@ export default function PointsBadge({ points = 0, href = "/account?tab=rewards",
 
   if (loading) {
     return (
-      <span aria-hidden="true" className="inline-flex h-9 w-[7.5rem] shrink-0 animate-pulse rounded-full bg-[var(--user-bg-hover)] pointer-coarse:h-10" />
+      <span aria-hidden="true" className="inline-flex h-9 w-[7.5rem] shrink-0 animate-pulse rounded-full bg-user-hover pointer-coarse:h-10" />
     );
   }
 
   const className = [
     "relative inline-flex h-9 shrink-0 items-center gap-2 rounded-full ps-1 pe-2",
     "bg-transparent transition-all duration-200 ease-out hover:-translate-y-px active:scale-[0.97]",
-    "hover:bg-[var(--user-bg-hover)]",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--user-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--user-bg-card)]",
+    "hover:bg-user-hover",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-user-accent focus-visible:ring-offset-2 focus-visible:ring-offset-user-card",
     "pointer-coarse:h-10 sm:h-10",
     boost ? "motion-safe:animate-[coinBoostGlow_1.4s_ease-out]" : "",
   ].join(" ");
 
   const inner = (
     <>
-      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--user-accent)]">
-        <Coins size={14} strokeWidth={2.2} className="text-[var(--user-accent-text)]" aria-hidden="true" />
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-user-accent">
+        <Coins size={14} strokeWidth={2.2} className="text-user-accent-fg" aria-hidden="true" />
       </span>
-      <span className="text-sm font-bold tabular-nums text-[var(--user-text)]">
+      <span className="text-sm font-bold tabular-nums text-user-fg">
         <span className="min-[380px]:hidden">{abbreviate(display)}</span>
         <span className="hidden min-[380px]:inline">{fmt(display)}</span>
       </span>
       {delta !== null && Number(delta) > 0 && (
-        <span aria-hidden="true" className="pointer-events-none absolute -top-2 end-0 rounded-full bg-[var(--user-accent)] px-1.5 py-0.5 text-[0.625rem] font-bold leading-none text-[var(--user-accent-text)] motion-safe:animate-[pointsDeltaIn_1.2s_ease-out_both]">
+        <span aria-hidden="true" className="pointer-events-none absolute -top-2 end-0 rounded-full bg-user-accent px-1.5 py-0.5 text-[0.625rem] font-bold leading-none text-user-accent-fg motion-safe:animate-[pointsDeltaIn_1.2s_ease-out_both]">
           +{fmt(delta)}
         </span>
       )}

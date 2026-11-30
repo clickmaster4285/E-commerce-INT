@@ -1,4 +1,5 @@
 import { userHttp } from "../axiosInstance";
+import { toUserMessage } from "@/lib/toUserMessage";
 // ==========================================
 // 🔐 AUTH / OTP API
 // ==========================================
@@ -34,15 +35,8 @@ export const authApi = {
 };
 
 // ✅ Backend ke friendly error message nikaalne ke liye
-export const getApiErrorMessage = (err, fallback = "Something went wrong. Please try again.") => {
-  if (err?.code === "ECONNABORTED" || /timeout|timed out/i.test(err?.message || "")) {
-    return "The request took too long. Please check your connection and try again.";
-  }
-  if (!err?.response && /network|failed to fetch/i.test(err?.message || "")) {
-    return "Network error. Please check your connection and try again.";
-  }
-  return err?.response?.data?.message || err?.response?.data?.error || err?.message || fallback;
-};
+export const getApiErrorMessage = (err, fallback = "Something went wrong. Please try again.") =>
+  toUserMessage(err, err?.response?.data?.error || fallback);
 
 // ✅ Resend button ke cooldown ke liye (backend 429 + retryAfter bhejta hai)
 export const getApiRetryAfter = (err) => {

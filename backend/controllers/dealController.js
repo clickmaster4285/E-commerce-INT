@@ -1,16 +1,15 @@
+const { statusCounts, sumCounts, facetCounts } = require("../utils/statusCounts"); // status tabs ke liye ek aggregate (§4.3)
 const Deal = require("../models/Deal");
 const log = require("../utils/logger");
 const User = require("../models/User");
 const Employee = require("../models/Employee");
-const { getIO } = require("../utils/socket");
+const { emitSocketEvent } = require("../utils/emitSocketEvent");
+const { escapeRegex } = require("../utils/escapeRegex");
 const { queueTranslationSync } = require("../utils/translationService");
-
-const emitSocketEvent = (event, data) => {
-  try {
-    const io = getIO();
-    if (io) io.emit(event, data);
-  } catch (_) {}
-};
+const { withoutProtected } = require("../utils/sanitizeBody");
+const { hydrate } = require("../utils/hydrate");
+// Client usedCount / createdBy / storeId wagaira set na kar sake (mass assignment)
+const DEAL_PROTECTED = ["usedCount"];
 
 // ==========================================
 // ✅ CREATEDBY / UPDATEDBY RESOLUTION
@@ -25,8 +24,6 @@ const ACTOR_FIELDS = "name email role";
 
 // ✅ SEARCH SAFETY — user ka text seedha $regex me chala jata tha, is liye "." ya "["
 //    jaise special characters query bigaad (ya slow) kar dete thay.
-const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 const resolveActor = async (rawId) => {
   if (!rawId) return null;
   // Pehle se populated (User/Employee document) → waisa hi return karo
@@ -140,7 +137,7 @@ const BUNDLE_FREE_PRODUCT_FIELDS = "name sku images selling_price price variants
 
 const createDeal = async (req, res) => {
   try {
-    const payload = applyBundleRule({ ...req.body });
+    const payload = applyBundleRule(withoutProtected(req.body, DEAL_PROTECTED));
 
     const deal = await Deal.create({
       ...payload,
@@ -150,7 +147,6 @@ const createDeal = async (req, res) => {
     queueTranslationSync(Deal, deal._id);
 
     emitSocketEvent("deal:created", { success: true, data: deal });
-    emitSocketEvent("dealCreated", { success: true, data: deal });
 
     res.status(201).json({
       success: true,
@@ -187,7 +183,7 @@ const getDeals = async (req, res) => {
 
     const now = new Date();
     const searchTerm = String(search).trim();
-    const safeSearch = searchTerm ? escapeRegExp(searchTerm) : "";
+    const safeSearch = searchTerm ? escapeRegex(searchTerm) : "";
 
     // ==========================================
     // BASE CLAUSES (search + type + applyTo)
@@ -253,18 +249,17 @@ const getDeals = async (req, res) => {
     // GET DATA (+ server-side stats)
     // ==========================================
 
-    const [deals, total, baseTotal, activeCount, inactiveCount, scheduledCount, expiredCount, disabledCount] =
+    // ✅ 7 countDocuments ki jagah ek $facet (§4.3)
+    const [deals, dealCounts] =
       await Promise.all([
         (adminList
-          ? Deal.find(query).select(["name", "code", "translations.name." + locale, "type", "applyTo", "discountValue", "buyQuantity", "getQuantity", "getDiscountValue", "bundlePrice", "bundleRule.rewardType", "bundleRule.value", "bundleRule.buyQuantity", "bundleRule.freeQuantity", "bundleRule.freeProduct", "isActive", "startDate", "endDate", "isFeatured", "priority", "createdAt"].join(" "))
+          ? Deal.find(query).select(["name", "code", "translations.name." + locale, "type", "applyTo", "discountValue", "buyQuantity", "getQuantity", "getDiscountValue", "bundlePrice", "bundleRule.rewardType", "bundleRule.value", "bundleRule.buyQuantity", "bundleRule.freeQuantity", "bundleRule.freeProduct", "isActive", "startDate", "endDate", "isFeatured", "priority", "createdAt", "createdBy", "updatedBy"].join(" "))
             .populate("bundleRule.freeProduct", ["name", `translations.name.${locale}`, "sku"].join(" "))
           : Deal.find(query)
           .populate("productIds", "name translations sku images selling_price")
           .populate("bundleRule.freeProduct", `${BUNDLE_FREE_PRODUCT_FIELDS} translations`)
           .populate("categoryIds", "name translations code")
-          .populate("brandIds", "name translations logo")
-          .populate("createdBy", "name email role")
-          .populate("updatedBy", "name email role"))
+          .populate("brandIds", "name translations logo"))
           .sort({
             priority: -1,
             createdAt: -1,
@@ -273,16 +268,31 @@ const getDeals = async (req, res) => {
           .limit(perPage)
           .lean(),
 
-        Deal.countDocuments(query),
-        Deal.countDocuments(buildQuery()),
-        Deal.countDocuments(buildQuery(statusClauses.active)),
-        Deal.countDocuments(buildQuery(statusClauses.inactive)),
-        Deal.countDocuments(buildQuery(statusClauses.upcoming)),
-        Deal.countDocuments(buildQuery(statusClauses.expired)),
-        Deal.countDocuments(buildQuery(statusClauses.disabled)),
+        facetCounts(Deal, {
+          filtered: query,
+          base: buildQuery(),
+          active: buildQuery(statusClauses.active),
+          inactive: buildQuery(statusClauses.inactive),
+          upcoming: buildQuery(statusClauses.upcoming),
+          expired: buildQuery(statusClauses.expired),
+          disabled: buildQuery(statusClauses.disabled),
+        }),
       ]);
+    const total = dealCounts.filtered;
+    const baseTotal = dealCounts.base;
+    const activeCount = dealCounts.active;
+    const inactiveCount = dealCounts.inactive;
+    const scheduledCount = dealCounts.upcoming;
+    const expiredCount = dealCounts.expired;
+    const disabledCount = dealCounts.disabled;
 
-    const pageDeals = adminList ? deals.map((deal) => ({
+    let hydratedDeals = deals;
+    if (!adminList) {
+      hydratedDeals = await hydrate(deals, { field: "createdBy", model: Employee, select: "name email role" });
+      hydratedDeals = await hydrate(hydratedDeals, { field: "updatedBy", model: Employee, select: "name email role" });
+    }
+
+    const pageDeals = adminList ? hydratedDeals.map((deal) => ({
       _id: deal._id,
       name: deal.name,
       code: deal.code,
@@ -299,7 +309,7 @@ const getDeals = async (req, res) => {
       startDate: deal.startDate,
       endDate: deal.endDate,
       isFeatured: deal.isFeatured,
-    })) : deals;
+    })) : hydratedDeals;
 
     res.status(200).json({
       success: true,
@@ -449,7 +459,7 @@ const updateDeal = async (req, res) => {
       });
     }
 
-    Object.assign(deal, applyBundleRule({ ...req.body }));
+    Object.assign(deal, applyBundleRule(withoutProtected(req.body, DEAL_PROTECTED)));
 
     deal.updatedBy =
       req.user?._id ||
@@ -474,7 +484,6 @@ const updateDeal = async (req, res) => {
     const dealPayload = await resolveDealActors(updatedDeal);
 
     emitSocketEvent("deal:updated", { success: true, data: dealPayload });
-    emitSocketEvent("dealUpdated", { success: true, data: dealPayload });
 
     res.status(200).json({
       success: true,
@@ -511,7 +520,6 @@ const deleteDeal = async (req, res) => {
     await Deal.findByIdAndDelete(id);
 
     emitSocketEvent("deal:deleted", { success: true, data: { id } });
-    emitSocketEvent("dealDeleted", { success: true, data: { id } });
 
     res.status(200).json({
       success: true,
@@ -555,7 +563,6 @@ const toggleDealStatus = async (req, res) => {
     await deal.save();
 
     emitSocketEvent("deal:updated", { success: true, data: deal });
-    emitSocketEvent("dealUpdated", { success: true, data: deal });
 
     res.status(200).json({
       success: true,
@@ -583,6 +590,8 @@ const getActiveDeals = async (req, res) => {
     const now = new Date();
     const limitRaw = parseInt(req.query.limit, 10);
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 50) : 0; // 0 = legacy mode (cap 50)
+    const pageRaw = parseInt(req.query.page, 10);
+    const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1; // paginated mode me pehle undefined tha → har request throw
 
     const query = {
       isActive: true,
@@ -590,11 +599,10 @@ const getActiveDeals = async (req, res) => {
       endDate: { $gte: now },
     };
 
-    // ---- LEGACY MODE (no limit) → exact old behavior ----
-    // ✅ slim=1 (opt-in, home storefront): sirf wahi fields jo user GUI
-    // padhta hai (name/type/pricing/matching/cover/bundleRule). Bina slim
-    // ke response bilkul purana — koi caller nahi toot ta.
+    // ---- LEGACY MODE (no limit) → hard-capped 50 (§4.5) ----
     if (!limit) {
+      const { legacyCap } = require("../utils/legacyListCap");
+      const cap = legacyCap(0, 50);
       if (req.query.slim === "1") {
         const deals = await Deal.find(query)
           .select(
@@ -605,6 +613,7 @@ const getActiveDeals = async (req, res) => {
           .populate("brandIds", "_id")
           .populate("bundleRule.freeProduct", "_id name images.img_url")
           .sort({ priority: -1, createdAt: -1 })
+          .limit(cap)
           .lean();
 
         return res.status(200).json({ success: true, data: deals });
@@ -616,6 +625,7 @@ const getActiveDeals = async (req, res) => {
         .populate("bundleProducts.product", "name sku images selling_price")
         .populate("bundleRule.freeProduct", BUNDLE_FREE_PRODUCT_FIELDS)
         .sort({ priority: -1, createdAt: -1 })
+        .limit(cap)
         .lean();
 
       return res.status(200).json({ success: true, data: deals });
@@ -671,14 +681,21 @@ const getActiveDealById = async (req, res) => {
 
     log.debug("🔍 Fetching deal with ID:", id);
 
-    const deal = await Deal.findById(id)
+    const now = new Date();
+    const deal = await Deal.findOne({
+      _id: id,
+      isActive: true,
+      startDate: { $lte: now },
+      endDate: { $gte: now },
+    })
+      .select("-createdBy -usageLimit -usedCount -perUserLimit")
       .populate("productIds", "name sku images selling_price variants brand_id category_id price discount")
       .populate("categoryIds", "name code")
       .populate("brandIds", "name")
       .populate("bundleRule.freeProduct", BUNDLE_FREE_PRODUCT_FIELDS);
 
     if (!deal) {
-      log.debug("❌ Deal not found in database");
+      log.debug("❌ Deal not found / not active");
       return res.status(404).json({ success: false, message: "Deal not found" });
     }
 
@@ -724,6 +741,7 @@ const getActiveDealById = async (req, res) => {
       product_id: { $in: variantProductIds },
       is_deleted: { $ne: true },
     })
+      .select("-cost_price -createdby -updatedby -deletedby -min_qnt -max_qnt -topup")
       .sort({ created_at: 1, _id: 1 })
       .lean();
     const variantsMap = {};

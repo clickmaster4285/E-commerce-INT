@@ -7,7 +7,7 @@ import { cx } from "./cx";
 /** Underline tabs — status filters wagaira. items: [{ value, label, count? }] */
 export function Tabs({ items, value, onChange, label = "Filter", className }) {
   return (
-    <div role="tablist" aria-label={label} className={cx("flex gap-6 overflow-x-auto overflow-y-hidden border-b border-[var(--border-color)] px-5 [scrollbar-width:none]", className)}>
+    <div role="tablist" aria-label={label} className={cx("flex gap-6 overflow-x-auto overflow-y-hidden border-b border-line px-5 [scrollbar-width:none]", className)}>
       {items.map((item) => {
         const active = item.value === value;
         return (
@@ -25,10 +25,10 @@ export function Tabs({ items, value, onChange, label = "Filter", className }) {
 export function SearchInput({ value, onChange, placeholder = "Search…", label = "Search", className }) {
   return (
     <div className={cx("relative min-w-[200px] flex-1", className)}>
-      <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" aria-hidden="true" />
+      <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
       <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} className="sa-input ps-9 pe-9 [&::-webkit-search-cancel-button]:hidden" />
       {value ? (
-        <button type="button" onClick={() => onChange("")} aria-label="Clear search" className="absolute end-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]">
+        <button type="button" onClick={() => onChange("")} aria-label="Clear search" className="absolute end-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-fg-muted hover:bg-subtle hover:text-fg">
           <X size={14} aria-hidden="true" />
         </button>
       ) : null}
@@ -41,16 +41,16 @@ export function Field({ label, hint, error, required, htmlFor, className, childr
   return (
     <div className={className}>
       {label ? (
-        <label htmlFor={htmlFor} className="mb-1.5 block text-[12.5px] font-semibold text-[var(--text-secondary)]">
+        <label htmlFor={htmlFor} className="mb-1.5 block text-[12.5px] font-semibold text-fg-secondary">
           {label}
-          {required ? <span className="ms-0.5 text-[var(--danger-text)]">*</span> : null}
+          {required ? <span className="ms-0.5 text-danger">*</span> : null}
         </label>
       ) : null}
       {children}
       {error ? (
-        <p className="mt-1.5 text-[12px] font-medium text-[var(--danger-text)]">{error}</p>
+        <p className="mt-1.5 text-[12px] font-medium text-danger">{error}</p>
       ) : hint ? (
-        <p className="mt-1.5 text-[12px] text-[var(--text-muted)]">{hint}</p>
+        <p className="mt-1.5 text-[12px] text-fg-muted">{hint}</p>
       ) : null}
     </div>
   );
@@ -92,7 +92,7 @@ export function SelectInput({ label, hint, error, className, id, children, ...pr
 export function FormSection({ title, children }) {
   return (
     <fieldset className="space-y-3.5">
-      <legend className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">{title}</legend>
+      <legend className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-muted">{title}</legend>
       {children}
     </fieldset>
   );
@@ -169,21 +169,21 @@ export function SearchSelect({ label, hint, error, required, className, id, valu
           aria-expanded={open}
           onClick={() => (open ? close() : openMenu())}
           onKeyDown={(e) => { if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); openMenu(); } }}
-          className={cx("sa-input flex items-center justify-between gap-2 text-start", error && "!border-[var(--danger)]")}
+          className={cx("sa-input flex items-center justify-between gap-2 text-start", error && "!border-danger-solid")}
         >
-          <span className={cx("truncate", !selected && "text-[var(--text-muted)]")}>{selected ? selected.label : placeholder}</span>
-          <ChevronDown size={16} aria-hidden="true" className={cx("shrink-0 text-[var(--text-muted)] transition-transform", open && "rotate-180")} />
+          <span className={cx("truncate", !selected && "text-fg-muted")}>{selected ? selected.label : placeholder}</span>
+          <ChevronDown size={16} aria-hidden="true" className={cx("shrink-0 text-fg-muted transition-transform", open && "rotate-180")} />
         </button>
 
         {open ? (
           <div
             className={cx(
-              "absolute inset-x-0 z-50 overflow-hidden rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] shadow-[var(--shadow-pop,0_10px_30px_rgb(0_0_0/0.12))]",
+              "absolute inset-x-0 z-50 overflow-hidden rounded-lg border border-line bg-card shadow-lg",
               dropUp ? "bottom-full mb-1" : "top-full mt-1",
             )}
           >
-            <div className="relative border-b border-[var(--border-color)]">
-              <Search size={15} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+            <div className="relative border-b border-line">
+              <Search size={15} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" />
               <input
                 ref={searchRef}
                 type="text"
@@ -195,12 +195,12 @@ export function SearchSelect({ label, hint, error, required, className, id, valu
                 aria-controls={listId}
                 aria-expanded="true"
                 aria-activedescendant={filtered[active] ? `${listId}-${active}` : undefined}
-                className="h-10 w-full bg-transparent ps-9 pe-3 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                className="h-10 w-full bg-transparent ps-9 pe-3 text-[13px] text-fg outline-none placeholder:text-fg-muted"
               />
             </div>
             <ul ref={listRef} id={listId} role="listbox" className="max-h-64 overflow-y-auto overscroll-contain py-1">
               {filtered.length === 0 ? (
-                <li className="px-3 py-6 text-center text-[12.5px] text-[var(--text-muted)]">{emptyText}</li>
+                <li className="px-3 py-6 text-center text-[12.5px] text-fg-muted">{emptyText}</li>
               ) : (
                 filtered.map((o, i) => {
                   const isSel = o.value === value;
@@ -215,8 +215,8 @@ export function SearchSelect({ label, hint, error, required, className, id, valu
                       onMouseDown={(e) => { e.preventDefault(); choose(o); }}
                       className={cx(
                         "mx-1 flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px]",
-                        i === active ? "bg-[var(--bg-tertiary)]" : "",
-                        isSel ? "font-semibold text-[var(--accent)]" : "text-[var(--text-primary)]",
+                        i === active ? "bg-subtle" : "",
+                        isSel ? "font-semibold text-accent" : "text-fg",
                       )}
                     >
                       <span className="min-w-0 flex-1 truncate">{o.label}</span>

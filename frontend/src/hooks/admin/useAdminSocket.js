@@ -109,6 +109,10 @@ export function getAdminSocket() {
   return adminSocket;
 }
 
+export function disposeAdminSocket() {
+  disposeSocket();
+}
+
 export function reconnectAdminSocket() {
   disposeSocket();
   return getAdminSocket();
@@ -116,7 +120,7 @@ export function reconnectAdminSocket() {
 
 export function useAdminSocket() {
   const [connected, setConnected] = useState(false);
-  const socketRef = useRef(null);
+  const [socket, setSocket] = useState(null);
   const isMounted = useRef(true);
 
   useEffect(() => {
@@ -124,12 +128,21 @@ export function useAdminSocket() {
     const s = getAdminSocket();
 
     if (!s) {
-      setConnected(false);
-      return () => {};
+      queueMicrotask(() => {
+        if (!isMounted.current) return;
+        setSocket(null);
+        setConnected(false);
+      });
+      return () => {
+        isMounted.current = false;
+      };
     }
 
-    socketRef.current = s;
-    setConnected(s.connected);
+    queueMicrotask(() => {
+      if (!isMounted.current) return;
+      setSocket(s);
+      setConnected(s.connected);
+    });
 
     const onConnect = () => {
       if (isMounted.current) setConnected(true);
@@ -140,8 +153,6 @@ export function useAdminSocket() {
 
     s.on("connect", onConnect);
     s.on("disconnect", onDisconnect);
-
-    if (s.connected) setConnected(true);
 
     return () => {
       isMounted.current = false;
@@ -154,7 +165,7 @@ export function useAdminSocket() {
     };
   }, []);
 
-  return { socket: socketRef.current, isConnected: connected };
+  return { socket, isConnected: connected };
 }
 
 /* ==========================================================
@@ -215,17 +226,11 @@ export function socketCall(
 }
 
 /* ==========================================================
-   EMPLOYEE SOCKET API
+   EMPLOYEE SOCKET API — reads only (writes → employeeApi REST)
    ========================================================== */
 export const employeeSocketApi = {
   getAll: () => socketCall("getEmployees", "employeesList"),
   getById: (id) => socketCall("getEmployeeById", "employeeDetails", { id }),
-  create: (data) => socketCall("createEmployee", "employeeCreated", data),
-  update: ({ id, data }) =>
-    socketCall("updateEmployee", "employeeUpdated", { id, ...data }),
-  delete: (id) => socketCall("deleteEmployee", "employeeDeleted", { id }),
-  toggleStatus: (id) =>
-    socketCall("toggleEmployeeStatus", "employeeStatusToggled", { id }),
 };
 
 /* ==========================================================

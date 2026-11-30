@@ -129,10 +129,15 @@ const discountSchema = new mongoose.Schema(
     ],
 
     // =====================================================
-    // PRICE RANGE
+    // PRICE RANGE (applyTo: price_range) — pehle controller/UI
+    // ye fields bhejte the lekin schema me nahi thin (strict drop)
     // =====================================================
+    priceMin: { type: Number, default: null, min: 0 },
+    priceMax: { type: Number, default: null, min: 0 },
+    maxDiscountAmount: { type: Number, default: null, min: 0 },
+    priority: { type: Number, default: 0 },
+    usageCount: { type: Number, default: 0, min: 0 },
 
-  
     // =====================================================
     // CONDITIONS
     // =====================================================
@@ -242,24 +247,10 @@ const discountSchema = new mongoose.Schema(
 // INDEXES
 // =====================================================
 
-discountSchema.index({
-  isActive: 1,
-  endDate: 1,
-});
-
-discountSchema.index({
-  code: 1,
-  is_deleted: 1,
-});
-
-discountSchema.index({
-  applyTo: 1,
-  isActive: 1,
-});
-
-
 // ── Multi-tenant ──
 discountSchema.plugin(tenantScope); // har store ka data alag (storeId)
 discountSchema.index({ storeId: 1, code: 1 }, { unique: true }); // unique per store
+discountSchema.index({ storeId: 1, isActive: 1, endDate: 1 });
+discountSchema.index({ storeId: 1, createdAt: -1 });
 
 module.exports = mongoose.model("Discount", discountSchema);

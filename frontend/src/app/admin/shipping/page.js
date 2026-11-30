@@ -65,7 +65,10 @@ function EditShippingModal({ open, type, config, onClose, onSave, saving }) {
   const { t } = useTranslation();
   const [form, setForm] = useState({ fee: 0, min_days: 0, max_days: 0 });
 
-  useEffect(() => {
+  // open/config/type badalne par form sync (render ke dauran adjust)
+  const [prevEditDeps, setPrevEditDeps] = useState({ open: undefined, config: undefined, type: undefined });
+  if (prevEditDeps.open !== open || prevEditDeps.config !== config || prevEditDeps.type !== type) {
+    setPrevEditDeps({ open, config, type });
     if (open && config) {
       if (type === "standard") {
         setForm({
@@ -81,7 +84,7 @@ function EditShippingModal({ open, type, config, onClose, onSave, saving }) {
         });
       }
     }
-  }, [open, config, type]);
+  }
 
   if (!open) return null;
 
@@ -244,7 +247,10 @@ function ShippingMethodModal({ open, method, onClose, onSave, saving }) {
   const { t } = useTranslation();
   const [form, setForm] = useState({ name: "", fee: 0, min_days: 2, max_days: 4, is_active: true });
 
-  useEffect(() => {
+  // open/method badalne par form sync (render ke dauran adjust)
+  const [prevMethodDeps, setPrevMethodDeps] = useState({ open: undefined, method: undefined });
+  if (prevMethodDeps.open !== open || prevMethodDeps.method !== method) {
+    setPrevMethodDeps({ open, method });
     if (open) {
       if (method) {
         setForm({
@@ -258,7 +264,7 @@ function ShippingMethodModal({ open, method, onClose, onSave, saving }) {
         setForm({ name: "", fee: 0, min_days: 2, max_days: 4, is_active: true });
       }
     }
-  }, [open, method]);
+  }
 
   if (!open) return null;
 
@@ -721,7 +727,7 @@ export default function ShippingManagementPage() {
                           <BoxIcon className="w-4 h-4" />
                         </div>
                         <span className="font-medium text-[13px]" style={{ color: m.is_active ? "var(--text-primary)" : "var(--text-muted)" }}>
-                          {showMethodTranslationSkeletons && m.name?.trim() && !m.translations?.name?.[locale]?.trim() ? <span className="inline-block h-3 w-24 rounded bg-[var(--bg-tertiary)] animate-pulse align-middle" aria-busy="true" /> : shippingMethodName(m)}
+                          {showMethodTranslationSkeletons && m.name?.trim() && !m.translations?.name?.[locale]?.trim() ? <span className="inline-block h-3 w-24 rounded bg-subtle animate-pulse align-middle" aria-busy="true" /> : shippingMethodName(m)}
                           {!m.is_active && <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full" style={{ backgroundColor: "var(--bg-tertiary)", color: "var(--text-muted)" }}>{t("admin.shipping.page.inactive")}</span>}
                         </span>
                       </div>
@@ -826,7 +832,7 @@ export default function ShippingManagementPage() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-[13px] font-medium truncate leading-tight" style={{ color: m.is_active ? "var(--text-primary)" : "var(--text-muted)" }}>
-                    {showMethodTranslationSkeletons && m.name?.trim() && !m.translations?.name?.[locale]?.trim() ? <span className="inline-block h-3 w-24 rounded bg-[var(--bg-tertiary)] animate-pulse align-middle" aria-busy="true" /> : shippingMethodName(m)}
+                    {showMethodTranslationSkeletons && m.name?.trim() && !m.translations?.name?.[locale]?.trim() ? <span className="inline-block h-3 w-24 rounded bg-subtle animate-pulse align-middle" aria-busy="true" /> : shippingMethodName(m)}
                     {!m.is_active && <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full" style={{ backgroundColor: "var(--bg-tertiary)", color: "var(--text-muted)" }}>{t("admin.shipping.page.inactive")}</span>}
                   </p>
                   <p className="text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>{formatNumber(m.min_days)}-{formatNumber(m.max_days)} {t("admin.shipping.page.days")}</p>

@@ -44,22 +44,22 @@ export default function LoyaltyPage() {
   const closeMember = useCallback(() => setMemberId(null), []);
 
   return (
-    <div dir={dir} className="min-h-full space-y-4 text-[var(--text-primary)]">
+    <div dir={dir} className="min-h-full space-y-4 text-fg">
       <AdminPageHeader
         title={t("admin.loyalty.title")}
         subtitle={t("admin.loyalty.subtitle")}
         actions={tab === "settings" ? headerActions : null}
       />
 
-      <div role="tablist" aria-label={t("admin.loyalty.title")} className="flex gap-1 overflow-x-auto border-b border-[var(--border-color)] [scrollbar-width:none]">
+      <div role="tablist" aria-label={t("admin.loyalty.title")} className="flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]">
         {TABS.map(({ id, icon: Icon }) => {
           const active = tab === id;
           return (
             <button key={id} type="button" role="tab" aria-selected={active} onClick={() => go(id)}
-              className={`relative inline-flex h-10 shrink-0 items-center gap-2 px-3 text-[13px] font-semibold transition ${active ? "text-[var(--accent)]" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"}`}>
+              className={`relative inline-flex h-10 shrink-0 items-center gap-2 px-3 text-[13px] font-semibold transition ${active ? "text-accent" : "text-fg-muted hover:text-fg"}`}>
               <Icon size={15} aria-hidden="true" />
               {t(`admin.loyalty.tab.${id}`)}
-              {active && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-[var(--accent)]" />}
+              {active && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent" />}
             </button>
           );
         })}

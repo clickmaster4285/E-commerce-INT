@@ -35,33 +35,15 @@
 
 const crypto = require("crypto");
 const log = require("./logger");
-const { TARGET_LOCALES, isEnabled, translateBatch } = require("./libreTranslate");
+const { escapeRegex } = require("./escapeRegex");
+const { TARGET_LOCALES, isEnabled, translateBatch, SOURCE_LANG } = require("./libreTranslate");
+const TranslationMemory = require("../models/TranslationMemory");
 
 // ==========================================
 // WHICH FIELDS GET TRANSLATED (per model)
 // ==========================================
-const TRANSLATABLE_FIELDS = {
-  Brand: ["name", "description"],
-  Category: ["name", "description"],
-  Product: ["name", "description"],
-  Attribute: ["name"], // + values[].label (values[].value raw rehta hai)
-  Review: ["title", "comment", "storeResponse.message"],
-  Discount: ["name", "description"],
-  Deal: ["name", "description"],
-  Banner: ["title", "eyebrow", "heading", "description", "altText", "primaryButton.text", "secondaryButton.text"],
-  Variant: ["title"],
-  StockHistory: ["product_name", "variant_title", "reason", "explanation"],
-  Order: ["notes", "cancel_reason"],
-  PurchaseOrder: ["notes", "cancel_reason"],
-  Vendor: ["name", "company_name", "address", "city", "state", "country"],
-  ShippingMethod: ["name"],
-  Customer: ["name", "address"],
-  Lead: ["name", "company_name"],
-  Quote: ["customer_name"],
-  Invoice: ["customer_name"],
-  Employee: ["name"],
-};
-
+// ⚠️ TRANSLATABLE_FIELDS ab CONTENT_FIELDS se DERIVE hota hai (neeche) — pehle dono list
+// alag alag copy thi aur drift ho sakti thi. Naya field sirf CONTENT_FIELDS me add karo.
 // Ye sab translatable *content* fields hain. Jo is list me hain par
 // TRANSLATABLE_FIELDS me nahi — unka status hamesha `skipped` set hota hai,
 // taake admin UI / debugging me pata chale ke wo jaan-boojh kar chhore gaye
@@ -76,17 +58,23 @@ const CONTENT_FIELDS = {
   Deal: ["name", "description"],
   Banner: ["title", "eyebrow", "heading", "description", "altText", "primaryButton.text", "secondaryButton.text"],
   Variant: ["title"],
-  StockHistory: ["product_name", "variant_title", "reason", "explanation"],
   Order: ["notes", "cancel_reason"],
   PurchaseOrder: ["notes", "cancel_reason"],
   Vendor: ["name", "company_name", "address", "city", "state", "country"],
   ShippingMethod: ["name"],
-  Customer: ["name", "address"],
-  Lead: ["name", "company_name"],
-  Quote: ["customer_name"],
-  Invoice: ["customer_name"],
-  Employee: ["name"],
+  // Customer/Lead/Quote/Invoice/Employee/StockHistory: people naam / log fields translate NAHI hote (plan §3.6)
+  // content (HTML) abhi skipped — LibreTranslate markup tod sakta hai
+  StorePage: ["title", "content"],
 };
+
+// Jaan-boojh kar translate NAHI hone wale (CONTENT_FIELDS me hain, status `skipped`)
+const SKIPPED_FIELDS = { StorePage: ["content"] };
+const TRANSLATABLE_FIELDS = Object.fromEntries(
+  Object.entries(CONTENT_FIELDS).map(([model, fields]) => [
+    model,
+    fields.filter((f) => !(SKIPPED_FIELDS[model] || []).includes(f)),
+  ]),
+);
 
 // Translation writes update Mongo directly (outside the normal CRUD routes),
 // so invalidate public API memoized responses as soon as translated data lands.
@@ -98,6 +86,7 @@ const PUBLIC_CACHE_NAMESPACES = {
   Deal: ["deals"],
   Banner: ["banners"],
   Variant: ["products"],
+  StorePage: ["pages"],
 };
 
 /** Chhota, stable hash — staleness detect karne ke liye. */
@@ -105,6 +94,71 @@ function hashText(value) {
   const text = String(value ?? "").trim();
   if (!text) return "";
   return crypto.createHash("md5").update(text).digest("hex").slice(0, 12);
+}
+
+/** Translation memory ke liye poora md5 (§3.10) */
+function sourceHashFull(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  return crypto.createHash("md5").update(text).digest("hex");
+}
+
+/** Pehle memory dekho — LibreTranslate par load kam */
+async function lookupTranslationMemory(texts, targetLang) {
+  const unique = [...new Set(texts.map((t) => String(t ?? "").trim()).filter(Boolean))];
+  if (!unique.length) return new Map();
+
+  const hashes = unique.map(sourceHashFull).filter(Boolean);
+  const rows = await TranslationMemory.find({
+    source_hash: { $in: hashes },
+    target_lang: String(targetLang).toLowerCase(),
+  }).lean();
+
+  const byHash = new Map(rows.map((row) => [row.source_hash, row.text]));
+  const hits = new Map();
+  for (const text of unique) {
+    const hash = sourceHashFull(text);
+    const hit = byHash.get(hash);
+    if (hit) hits.set(text, String(hit).trim());
+  }
+  return hits;
+}
+
+/** Successful LT results ko memory me likho — fire-and-forget */
+function rememberTranslationMemory(pairs, targetLang) {
+  const target = String(targetLang).toLowerCase();
+  const source = String(SOURCE_LANG || "en").toLowerCase();
+  const entries = pairs
+    .map(({ text, translated }) => {
+      const source_hash = sourceHashFull(text);
+      const out = String(translated ?? "").trim();
+      if (!source_hash || !out) return null;
+      return {
+        source_hash,
+        source_lang: source,
+        target_lang: target,
+        text: out,
+        engine: "libretranslate",
+      };
+    })
+    .filter(Boolean);
+
+  if (!entries.length) return;
+
+  setImmediate(() => {
+    TranslationMemory.bulkWrite(
+      entries.map((doc) => ({
+        updateOne: {
+          filter: { source_hash: doc.source_hash, target_lang: doc.target_lang },
+          update: { $set: doc },
+          upsert: true,
+        },
+      })),
+      { ordered: false },
+    ).catch((err) => {
+      log.debug("[translationMemory] write skip:", err?.message || err);
+    });
+  });
 }
 
 /**
@@ -156,11 +210,11 @@ function cleanRepeatedProductTitle(text, productName) {
   let output = String(text || "");
   const title = String(productName || "").trim();
   if (!output || !title) return output;
-  const escapedTitle = title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedTitle = escapeRegex(title);
   const brand = title.match(/[A-Za-z]+(?:['’][A-Za-z]+)?/)?.[0];
   output = output.replace(new RegExp(escapedTitle, "gi"), " ");
   if (brand) {
-    const escapedBrand = brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escapedBrand = escapeRegex(brand);
     output = output.replace(new RegExp(`(?:by|کی طرف سے|بذریعہ)\\s*${escapedBrand}\\.?`, "gi"), " ");
   }
   return output.replace(/[.،,:;\s]+/g, " ").trim();
@@ -193,7 +247,7 @@ function cleanCategoryDescription(text, sourceDescription, translatedName, local
     tr: (name) => name + " ürünleri",
     zh: (name) => name + "商品",
   };
-  return categoryDescriptions[locale]?.(izedName) || (izedName + (output ? " " + output : ""));
+  return categoryDescriptions[locale]?.(localizedName) || (localizedName + (output ? " " + output : ""));
 }
 
 function isUsableTranslation(source, translation, locale, options = {}) {
@@ -463,13 +517,31 @@ async function syncDocumentTranslations(Model, docOrId, opts = {}) {
       );
       if (!textsForLocale.length) continue;
 
-      const translated = await translateBatch(textsForLocale, locale);
-      if (translated === null) {
-        failed = true;
-        break;
+      let memoryHits = new Map();
+      try {
+        memoryHits = await lookupTranslationMemory(textsForLocale, locale);
+      } catch (memErr) {
+        log.debug("[translationMemory] lookup skip:", memErr?.message || memErr);
       }
-      const bySource = new Map();
-      textsForLocale.forEach((text, i) => bySource.set(text, String(translated[i] ?? "").trim()));
+
+      const needTranslate = textsForLocale.filter((text) => !memoryHits.has(text));
+      let batchOut = [];
+
+      if (needTranslate.length) {
+        const translated = await translateBatch(needTranslate, locale);
+        if (translated === null) {
+          failed = true;
+          break;
+        }
+        batchOut = translated;
+        rememberTranslationMemory(
+          needTranslate.map((text, i) => ({ text, translated: batchOut[i] })),
+          locale,
+        );
+      }
+
+      const bySource = new Map(memoryHits);
+      needTranslate.forEach((text, i) => bySource.set(text, String(batchOut[i] ?? "").trim()));
       results.set(locale, bySource);
     }
   }
@@ -632,16 +704,43 @@ async function syncDocumentTranslations(Model, docOrId, opts = {}) {
  * Request ka wait nahi karta — user ko turant response milta hai,
  * translation peeche generate hota hai.
  */
-function queueTranslationSync(Model, docId) {
-  if (!isEnabled()) return;
-  setImmediate(async () => {
+// jobs/queue.js (in-process, dedupe by jobId) — ek hi doc par bar bar save ho to
+// ek hi sync pending rehta hai (pehle har save par alag setImmediate).
+const TRANSLATION_JOB = "translation";
+let translationJobRegistered = false;
+function ensureTranslationJob(queue) {
+  if (translationJobRegistered) return;
+  // Payload JSON-safe rakho (BullMQ Redis me save karta hai) — Model object nahi, sirf modelName.
+  queue.register(TRANSLATION_JOB, async ({ modelName, docId }) => {
     try {
+      const Model = require("mongoose").model(modelName);
       await syncDocumentTranslations(Model, docId);
     } catch (error) {
-      // Translation failure kabhi original save ko fail nahi karta.
-      log.error(`[translation] ${Model.modelName} sync failed:`, error?.message || error);
+      // Translation failure kabhi original save ko fail nahi karta (retry bhi nahi — LibreTranslate band ho to spam).
+      log.error(`[translation] ${modelName} sync failed:`, error?.message || error);
     }
   });
+  translationJobRegistered = true;
+}
+
+/** jobId = model-id-<hash(fields)> — ":" nahi (BullMQ custom id me reject hota hai) */
+function translationJobId(Model, docId, fields) {
+  const list = Array.isArray(fields) ? [...fields].sort().join(",") : "";
+  const hash = crypto.createHash("md5").update(list).digest("hex").slice(0, 8);
+  return `${Model.modelName}-${String(docId)}-${hash}`;
+}
+
+function queueTranslationSync(Model, docId, fields) {
+  if (!isEnabled()) return;
+  const queue = require("../jobs/queue");
+  // queue.queue.has check ke baad bhi translationJobRegistered tests me _reset() se gir sakta hai
+  if (!queue._hasHandler?.(TRANSLATION_JOB)) translationJobRegistered = false;
+  ensureTranslationJob(queue);
+  queue.add(
+    TRANSLATION_JOB,
+    { modelName: Model.modelName, docId: String(docId) },
+    { jobId: translationJobId(Model, docId, fields) },
+  ).catch(() => {});
 }
 
 /**
@@ -717,5 +816,6 @@ module.exports = {
   cleanCategoryDescription,
   syncDocumentTranslations,
   queueTranslationSync,
+  translationJobId,
   backfillTranslations,
 };

@@ -106,22 +106,42 @@ export function reconnectUserSocket() {
   return getUserSocket();
 }
 
-export function useUserSocket() {
+export function useUserSocket({ enabled = true } = {}) {
   const [connected, setConnected] = useState(false);
-  const socketRef = useRef(null);
+  const [socket, setSocket] = useState(null);
   const isMounted = useRef(true);
 
   useEffect(() => {
     isMounted.current = true;
+    if (!enabled) {
+      queueMicrotask(() => {
+        if (!isMounted.current) return;
+        setSocket(null);
+        setConnected(false);
+      });
+      return () => {
+        isMounted.current = false;
+      };
+    }
+
     const s = getUserSocket();
 
     if (!s) {
-      setConnected(false);
-      return () => {};
+      queueMicrotask(() => {
+        if (!isMounted.current) return;
+        setSocket(null);
+        setConnected(false);
+      });
+      return () => {
+        isMounted.current = false;
+      };
     }
 
-    socketRef.current = s;
-    setConnected(s.connected);
+    queueMicrotask(() => {
+      if (!isMounted.current) return;
+      setSocket(s);
+      setConnected(s.connected);
+    });
 
     const onConnect = () => {
       if (isMounted.current) setConnected(true);
@@ -133,8 +153,6 @@ export function useUserSocket() {
     s.on("connect", onConnect);
     s.on("disconnect", onDisconnect);
 
-    if (s.connected) setConnected(true);
-
     return () => {
       isMounted.current = false;
       try {
@@ -144,7 +162,7 @@ export function useUserSocket() {
         // ignore
       }
     };
-  }, []);
+  }, [enabled]);
 
-  return { socket: socketRef.current, isConnected: connected };
+  return { socket: enabled ? socket : null, isConnected: connected };
 }

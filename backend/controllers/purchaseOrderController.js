@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+const { nextSeq, peekSeq, formatNumber, maxNumericSuffix } = require("../utils/counter"); // atomic per-store numbers
+const { withTx, TxAbort } = require("../utils/tx");
 const PurchaseOrder = require("../models/PurchaseOrder");
 const PurchasePayment = require("../models/PurchasePayment");
 const Vendor = require("../models/Vendor");
@@ -7,12 +9,16 @@ const Product = require("../models/Product");
 const StockHistory = require("../models/StockHistory");
 const log = require("../utils/logger");
 const { getIO } = require("../utils/socket");
-const { pushGlobalActivity } = require("../utils/activityHelper");
+const { aggregateVendorBalances } = require("../utils/vendorBalance");
 const { auditEvent, diffFields, diffItems } = require("../utils/auditHistory");
+const { escapeRegex } = require("../utils/escapeRegex");
+const stock = require("../services/stock");
+const payments = require("../services/payments");
+const { toMinor } = require("../utils/money");
+const { normalizeMethod: normalizePayMethod } = require("../config/paymentMethods");
 
 const emitPO = (event, data) => { try { const io = getIO(); if (io) io.emit(event, data); } catch {} };
 const emitStock = (data) => emitPO("stockUpdated", data);
-const escapeRegex = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // ==========================================
 // 🌐 LOCALE + SLIM HELPERS — admin purchase orders (brands/banner/vendors ka exact pattern)
@@ -85,14 +91,12 @@ const PO_SORT_FIELDS = {
   created: "created_at",
 };
 
-const generateNextPONumber = async () => {
-  const pos = await PurchaseOrder.find({ po_number: { $regex: /^PO-\d+$/ } }).select("po_number").lean();
-  let max = 0;
-  for (const p of pos) { const n = parseInt(String(p.po_number).split("-")[1], 10); if (Number.isFinite(n) && n > max) max = n; }
-  return `PO-${String(max + 1).padStart(5, "0")}`;
-};
+// Atomic counter; preview (next-code endpoint) number consume nahi karta
+const poSeed = () => maxNumericSuffix(PurchaseOrder, "po_number", /^PO-d+$/);
+const generateNextPONumber = async () => formatNumber("PO-", await nextSeq("purchase_order", { seed: poSeed }), 5);
+const previewNextPONumber = async () => formatNumber("PO-", await peekSeq("purchase_order", { seed: poSeed }), 5);
 const getNextPONumber = async (req, res) => {
-  try { res.status(200).json({ success: true, data: { nextCode: await generateNextPONumber() } }); }
+  try { res.status(200).json({ success: true, data: { nextCode: await previewNextPONumber() } }); }
   catch (e) { res.status(400).json({ success: false, message: e.message }); }
 };
 
@@ -214,10 +218,13 @@ const getAllPOs = async (req, res) => {
     }
 
     const [pos, total] = await Promise.all([
-      PurchaseOrder.find(q).select("po_number vendor_id vendor_snapshot status payment_status total expected_date created_at items.qty_ordered items.received_qty")
-        .populate("vendor_id", "name vendor_code is_active company_name phone email address city translations")
-        .sort({ [sortField]: sortOrder, _id: 1 })
-        .skip((page - 1) * limit).limit(limit).lean(),
+      // vendor_snapshot.name pehle se PO mein hai — "en" mein vendor populate ki zaroorat nahi (§4.5).
+      // Sirf non-en locale mein translated naam ke liye minimal populate.
+      (() => {
+        let qy = PurchaseOrder.find(q).select("po_number vendor_id vendor_snapshot status payment_status total expected_date created_at items.qty_ordered items.received_qty");
+        if (locale !== "en") qy = qy.populate("vendor_id", "name vendor_code translations.name");
+        return qy.sort({ [sortField]: sortOrder, _id: 1 }).skip((page - 1) * limit).limit(limit).lean();
+      })(),
       PurchaseOrder.countDocuments(q),
     ]);
     const pages = Math.max(1, Math.ceil(total / limit));
@@ -399,14 +406,7 @@ const closePO = async (req, res) => {
   } catch (e) { res.status(400).json({ success: false, message: e.message }); }
 };
 
-const supportsTx = async () => {
-  try { const admin = mongoose.connection.db.admin(); const hello = await admin.hello(); return !!hello.setName; }
-  catch { return false; }
-};
-
 const deliverPO = async (req, res) => {
-  const useTx = await supportsTx();
-  let session = null;
   try {
     const po = await PurchaseOrder.findById(req.params.id);
     if (!po) return res.status(404).json({ success: false, message: "Purchase order not found" });
@@ -439,57 +439,105 @@ const deliverPO = async (req, res) => {
     });
     if (notFull) return res.status(400).json({ success: false, message: "Deliver the full ordered quantity for all lines" });
 
-    if (useTx) { session = await mongoose.startSession(); session.startTransaction(); }
-    const touched = [];
-    const receivedAt = new Date();
-    for (const n of norm) {
-      const variant = await Variant.findById(n.variant_id).session(session || null);
-      if (!variant) throw new Error("Variant not found");
-      const prev = variant.quantity ?? 0;
-      await Variant.updateOne(
-        { _id: variant._id },
-        {
-          $inc: { quantity: n.qty },
-          $set: {
-            cost_price: Math.max(0, Number(n.item.cost_price) || 0),
-            selling_price: Math.max(0, Number(n.item.sell_price) || 0),
-            expiry_after_delivery: Math.max(0, Number(n.item.expiry_after_delivery) || 0),
-            expiry_after_delivery_unit: n.item.expiry_after_delivery_unit || "days",
-          },
-        },
-        { session },
-      );
-      await StockHistory.create([{
-        variant_id: variant._id, product_id: n.product_id, product_name: n.item.name,
-        sku: n.item.sku || variant.sku || "", variant_title: n.item.variantTitle || variant.title || "",
-        previous_quantity: prev, new_quantity: prev + n.qty, change_quantity: n.qty,
-        adjustment_type: "add", reason: "purchase",
-        explanation: `${explanation} | PO ${po.po_number}${invoice_no ? ` | Inv ${invoice_no}` : " | No invoice provided"}`,
-        performed_by: req.user?._id || null, performed_by_name: req.user?.name || "Admin",
-      }], { session });
-      n.item.received_qty += n.qty;
-      touched.push({ variant_id: variant._id, change: n.qty });
+    let touched = [];
+    let stockApplied = [];    let deliveredPo;
+    try {
+      ({ result: deliveredPo } = await withTx(async () => {
+        touched = [];
+        stockApplied = [];
+        // Conditional status claim — second concurrent deliver loses (WriteConflict / 409)
+        const claimed = await PurchaseOrder.findOneAndUpdate(
+          { _id: po._id, status: "confirmed" },
+          { $set: { status: "delivered", updatedby: req.user?._id || null } },
+          { returnDocument: "after" },
+        );
+        if (!claimed) {
+          throw new TxAbort(409, {
+            success: false,
+            code: "PO_CHANGED",
+            message: "PO was already delivered or its status changed. Refresh and try again.",
+          });
+        }
+
+        const receivedAt = new Date();
+        for (const n of norm) {
+          const variant = await Variant.findById(n.variant_id);
+          if (!variant) throw new TxAbort(400, { success: false, message: "Variant not found" });
+          const prev = variant.quantity ?? 0;
+          const unitCostMinor = Math.round((Math.max(0, Number(n.item.cost_price) || 0) * 100));
+          const recv = await stock.receive({
+            variant_id: variant._id,
+            qty: n.qty,
+            ref_type: "purchase_order",
+            ref_id: claimed._id,
+            unit_cost_minor: unitCostMinor,
+            party_id: claimed.vendor_id || claimed.vendor || null,
+          });
+          if (!recv.ok) throw new TxAbort(400, { success: false, message: recv.message || "Could not receive stock" });
+          await Variant.updateOne(
+            { _id: variant._id },
+            {
+              $set: {
+                cost_price: Math.max(0, Number(n.item.cost_price) || 0),
+                selling_price: Math.max(0, Number(n.item.sell_price) || 0),
+                expiry_after_delivery: Math.max(0, Number(n.item.expiry_after_delivery) || 0),
+                expiry_after_delivery_unit: n.item.expiry_after_delivery_unit || "days",
+              },
+            },
+          );
+          stockApplied.push({ variant_id: variant._id, qty: n.qty });
+          await StockHistory.create([{
+            variant_id: variant._id, product_id: n.product_id, product_name: n.item.name,
+            sku: n.item.sku || variant.sku || "", variant_title: n.item.variantTitle || variant.title || "",
+            previous_quantity: prev, new_quantity: prev + n.qty, change_quantity: n.qty,
+            adjustment_type: "add", reason: "purchase",
+            explanation: `${explanation} | PO ${claimed.po_number}${invoice_no ? ` | Inv ${invoice_no}` : " | No invoice provided"}`,
+            performed_by: req.user?._id || null, performed_by_name: req.user?.name || "Admin",
+          }]);
+          const line = claimed.items.find((i) => String(i.variant_id) === String(n.variant_id));
+          if (line) line.received_qty = (Number(line.received_qty) || 0) + n.qty;
+          touched.push({ variant_id: variant._id, change: n.qty });
+        }
+        claimed.receivings.push({
+          received_at: receivedAt,
+          invoice_no,
+          explanation,
+          items: norm.map((n) => ({ variant_id: n.variant_id, product_id: n.product_id, qty: n.qty })),
+          received_by: req.user?._id || null,
+          received_by_name: req.user?.name || "Admin",
+        });
+        claimed.activity.push(auditEvent(req, "received", [
+          { field: "Status", before: "confirmed", after: "delivered" },
+          ...(invoice_no ? [{ field: "Supplier invoice", before: "—", after: invoice_no }] : []),
+          { field: "Receiving note", before: "—", after: explanation },
+          ...norm.map(({ item, qty, priorReceived }) => ({
+            action: "received",
+            field: "Received quantity",
+            product_name: item.name,
+            variant_title: item.variantTitle || "",
+            sku: item.sku || "",
+            before: String(priorReceived),
+            after: String(priorReceived + qty),
+            from_quantity: priorReceived,
+            to_quantity: priorReceived + qty,
+          })),
+        ]));
+        await claimed.save();
+        return claimed;
+      }));
+    } catch (txError) {
+      if (txError instanceof TxAbort) return res.status(txError.status).json(txError.body);
+      throw txError;
     }
-    po.receivings.push({ received_at: receivedAt, invoice_no, explanation, items: norm.map((n) => ({ variant_id: n.variant_id, product_id: n.product_id, qty: n.qty })), received_by: req.user?._id || null, received_by_name: req.user?.name || "Admin" });
-    po.activity.push(auditEvent(req, "received", [
-      { field: "Status", before: "confirmed", after: "delivered" },
-      ...(invoice_no ? [{ field: "Supplier invoice", before: "—", after: invoice_no }] : []),
-      { field: "Receiving note", before: "—", after: explanation },
-      ...norm.map(({ item, qty, priorReceived }) => ({ action: "received", field: "Received quantity", product_name: item.name, variant_title: item.variantTitle || "", sku: item.sku || "", before: String(priorReceived), after: String(priorReceived + qty), from_quantity: priorReceived, to_quantity: priorReceived + qty })),
-    ]));
-    po.status = "delivered";
-    po.updatedby = req.user?._id || null;
-    await po.save({ session });
-    if (session) await session.commitTransaction();
+
     emitStock({ variants: touched, source: "po_delivered" });
-    emitPO("po:delivered", { success: true, data: po });
-    emitPO("po:updated", { success: true, data: po });
-    res.status(200).json({ success: true, message: "PO delivered — inventory, prices, and expiry settings updated", data: po });
+    emitPO("po:delivered", { success: true, data: deliveredPo });
+    emitPO("po:updated", { success: true, data: deliveredPo });
+    res.status(200).json({ success: true, message: "PO delivered — inventory, prices, and expiry settings updated", data: deliveredPo });
   } catch (e) {
-    if (session) { try { await session.abortTransaction(); } catch {} }
     log.error("deliverPO error:", e.message);
     res.status(400).json({ success: false, message: e.message });
-  } finally { if (session) { try { await session.endSession(); } catch {} } }
+  }
 };
 // Legacy alias — the old POST .../receive endpoint maps to the same deliver logic.
 const receivePO = deliverPO;
@@ -505,31 +553,63 @@ const recordPOPayment = async (req, res) => {
     if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ success: false, message: "amount must be > 0" });
     if (!["bank", "cash", "cod", "credit", "advance_adjust"].includes(method)) return res.status(400).json({ success: false, message: "Invalid method" });
     if (po.paid_amount + amount > po.total + 0.001) return res.status(400).json({ success: false, message: `Over-pay: due is ${po.total - po.paid_amount}` });
-    const pay = await PurchasePayment.create({
-      po_id: po._id, vendor_id: po.vendor_id, amount, method,
-      paid_at: req.body?.paid_at || new Date(), createdby: req.user?._id || null,
-    });
+    // 🔒 PO update CONDITIONAL (paid_amount wahi jo padha) + payment record — ek
+    // transaction me. Pehle payment pehle create hota tha aur PO read→check→save:
+    // do concurrent payments over-pay kar deti thin.
     const oldPaidAmount = po.paid_amount;
     const oldDueAmount = po.due_amount;
     const oldStatus = po.status;
-    po.paid_amount = Math.round((po.paid_amount + amount) * 100) / 100;
-    po.due_amount = Math.max(0, Math.round((po.total - po.paid_amount) * 100) / 100);
-    po.payment_status = po.paid_amount <= 0 ? "unpaid" : po.paid_amount >= po.total ? "paid" : "partial";
-    if (po.payment_status === "paid") po.status = "closed";
-    po.activity.push(auditEvent(req, "payment", [
+    const newPaid = Math.round((po.paid_amount + amount) * 100) / 100;
+    const newDue = Math.max(0, Math.round((po.total - newPaid) * 100) / 100);
+    const newPaymentStatus = newPaid <= 0 ? "unpaid" : newPaid >= po.total ? "paid" : "partial";
+    const newStatus = newPaymentStatus === "paid" ? "closed" : po.status;
+    const activityEntry = auditEvent(req, "payment", [
       { field: "Payment", before: "—", after: `${method} · ${amount} · ${new Date(req.body?.paid_at || Date.now()).toISOString().slice(0, 10)}` },
-      ...(oldPaidAmount !== po.paid_amount ? [{ field: "Paid amount", before: String(oldPaidAmount), after: String(po.paid_amount) }] : []),
-      ...(oldDueAmount !== po.due_amount ? [{ field: "Due amount", before: String(oldDueAmount), after: String(po.due_amount) }] : []),
-      ...(oldStatus !== po.status ? [{ field: "Status", before: oldStatus, after: po.status }] : []),
-    ]));
-    po.updatedby = req.user?._id || null;
-    await po.save();
-    await Vendor.updateOne({ _id: po.vendor_id }, { $inc: { total_paid: amount }, $set: { balance_payable: Math.max(0, po.total - po.paid_amount) } }).catch(() => {});
-    const sums = await PurchasePayment.aggregate([{ $match: { vendor_id: po.vendor_id } }, { $group: { _id: null, paid: { $sum: "$amount" } } }]);
-    const poSums = await PurchaseOrder.aggregate([{ $match: { vendor_id: po.vendor_id, is_deleted: { $ne: true } } }, { $group: { _id: null, purchased: { $sum: "$total" } } }]);
-    await Vendor.updateOne({ _id: po.vendor_id }, { $set: { total_paid: sums[0]?.paid || 0, total_purchased: poSums[0]?.purchased || 0, balance_payable: Math.max(0, (poSums[0]?.purchased || 0) - (sums[0]?.paid || 0)) } }).catch(() => {});
-    emitPO("po:paymentUpdated", { success: true, data: po });
-    res.status(200).json({ success: true, data: { po, payment: pay } });
+      ...(oldPaidAmount !== newPaid ? [{ field: "Paid amount", before: String(oldPaidAmount), after: String(newPaid) }] : []),
+      ...(oldDueAmount !== newDue ? [{ field: "Due amount", before: String(oldDueAmount), after: String(newDue) }] : []),
+      ...(oldStatus !== newStatus ? [{ field: "Status", before: oldStatus, after: newStatus }] : []),
+    ]);    let updatedPO = null;
+    let pay = null;
+    try {
+      ({ result: { updatedPO, pay } } = await withTx(async () => {
+        const nextPO = await PurchaseOrder.findOneAndUpdate(
+          { _id: po._id, paid_amount: po.paid_amount, status: { $in: ["delivered", "closed"] } },
+          {
+            $set: { paid_amount: newPaid, due_amount: newDue, payment_status: newPaymentStatus, status: newStatus, updatedby: req.user?._id || null },
+            $push: { activity: activityEntry },
+          },
+          { returnDocument: "after" },
+        );
+        if (!nextPO) throw new TxAbort(409, { success: false, code: "PO_CHANGED", message: "Another payment was recorded at the same time. Refresh and try again." });
+        const [created] = await PurchasePayment.create([{
+          po_id: po._id, vendor_id: po.vendor_id, amount, method,
+          paid_at: req.body?.paid_at || new Date(), createdby: req.user?._id || null,
+        }]);
+        // Append-only Payment + ledger (§3.9) — dual-write with PurchasePayment
+        await payments.record({
+          direction: "out",
+          method_code: normalizePayMethod(method === "bank" ? "bank_transfer" : method),
+          amount_minor: toMinor(amount),
+          status: "captured",
+          ref_type: "purchase_order",
+          ref_id: po._id,
+          party_type: "vendor",
+          party_id: po.vendor_id || null,
+          reference: po.po_number || "",
+          received_by: req.user?._id || null,
+          idempotency_key: `po:${po._id}:pay:${oldPaidAmount}:${amount}`,
+        });
+        return { updatedPO: nextPO, pay: created };
+      }));
+    } catch (txError) {
+      if (txError instanceof TxAbort) return res.status(txError.status).json(txError.body);
+      throw txError;
+    }
+    // Vendor balance: saari POs + payments se recompute (shared helper)
+    const balances = await aggregateVendorBalances(po.vendor_id);
+    await Vendor.updateOne({ _id: po.vendor_id }, { $set: balances }).catch(() => {});
+    emitPO("po:paymentUpdated", { success: true, data: updatedPO });
+    res.status(200).json({ success: true, data: { po: updatedPO, payment: pay } });
   } catch (e) { res.status(400).json({ success: false, message: e.message }); }
 };
 

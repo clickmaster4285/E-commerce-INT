@@ -3,11 +3,13 @@ const express = require("express");
 const {
   createProduct,
   getProducts,
+  getProductTiles,
   getProductStats,
   getProductFacets,
   getCategoryTiles,
   getProductById,
   getProductDocumentHistory,
+  getProductOptions,
   updateProduct,
   deleteProduct,
   toggleProductStatus,
@@ -18,6 +20,8 @@ const {
 // Sirf admin/employee session (a_at) — customer token yahan 401
 const authMiddleware = require("../middleware/authMiddleware").requireAdmin;
 const { checkPermission } = require("../middleware/checkPermission");
+const { optionalAdmin } = require("../middleware/authMiddleware");
+const { redactPublic } = require("../middleware/redactPublic");
 
 const {
   productImagesUpload,
@@ -26,17 +30,21 @@ const {
 
 const saveProductImages = require("../middleware/saveProductImages");
 
-const { publicCache, invalidate } = require("../utils/publicCache");
+const { publicCache } = require("../utils/publicCache");
+const { invalidateOn } = require("../middleware/invalidateOn");
 
 // ✅ Admin mutation ke baad public cache drop (foran fresh)
-const dropProductsCache = (req, res, next) => { invalidate("products"); next(); };
+const dropProductsCache = invalidateOn("products");
 
 const router = express.Router();
 
 // ==========================================
 // 🌐 PUBLIC ROUTES — bina login (User GUI)
 // ==========================================
-router.get("/", getProducts);
+// Shared route (admin list + storefront): admin session → full, warna admin-only fields redact
+router.get("/", optionalAdmin, redactPublic(), getProducts);
+// Dedicated ProductTile DTO (§9.2) — "/:id" se pehle
+router.get("/tiles", publicCache(30 * 1000), getProductTiles);
 // ✅ Summary stats (stat cards) — list se alag route, taake independently load ho sake.
 //    Note: "/:id" se PEHLE register hona zaroori hai warna "stats" id samajh liya jayega.
 router.get("/stats", getProductStats);
@@ -56,8 +64,15 @@ router.get("/stats", getProductStats);
 //    liye conditional GET deta hai (cheap), aur fresh data hamesha server se aata hai.
 router.get("/facets", publicCache(30 * 1000), getProductFacets);
 router.get("/category-tiles", publicCache(60 * 1000), getCategoryTiles);
+router.get("/options", authMiddleware, checkPermission("products"), getProductOptions);
 router.get("/admin/:id/history", authMiddleware, checkPermission("products"), getProductDocumentHistory);
-router.get("/:id", getProductById);
+// Dedicated admin detail (§9.3) — always admin DTO (cost, PO history, actors)
+router.get("/admin/:id", authMiddleware, checkPermission("products"), (req, res, next) => {
+  req.authAud = "admin";
+  return getProductById(req, res, next);
+});
+// Public detail; admin session ho to admin view (cost price, PO history, actors) — warna shopper DTO
+router.get("/:id", optionalAdmin, redactPublic(), getProductById);
 
 // ==========================================
 // 🛡️ ADMIN ROUTES — login + permission

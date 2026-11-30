@@ -1,18 +1,21 @@
+const { statusCounts, sumCounts, facetCounts } = require("../utils/statusCounts"); // status tabs ke liye ek aggregate (§4.3)
 const mongoose = require("mongoose");
+const { roundMoney: round } = require("../utils/roundMoney"); // ek hi rounding (invoice jaisa)
+const { nextSeq, peekSeq, formatNumber, maxNumericSuffix } = require("../utils/counter"); // atomic per-store numbers
 const { randomUUID } = require("crypto");
 const Quote = require("../models/Quote");
 const QuoteNumberReservation = Quote.NumberReservation;
 const { auditEvent, diffFields, diffItems, valueText } = require("../utils/auditHistory");
+const { escapeRegex } = require("../utils/escapeRegex");
 
-const nextQuoteNumber = async () => {
-  const pattern = /^(?:QT|QUO)-(?:\d{4}-)?\d+$/;
-  const [existing, reserved] = await Promise.all([
-    Quote.find({ quote_number: pattern }).select("quote_number").lean(),
-    QuoteNumberReservation.find({ quote_number: pattern }).select("quote_number").lean(),
-  ]);
-  const max = [...existing, ...reserved].reduce((highest, quote) => Math.max(highest, Number(String(quote.quote_number).split("-").at(-1)) || 0), 0);
-  return `QUO-${String(max + 1).padStart(4, "0")}`;
-};
+// Atomic counter — reservations bhi isi se number lete hain (pehle 2 collections scan)
+const nextQuoteNumber = async () =>
+  formatNumber("QUO-", await nextSeq("quote", {
+    seed: async () => Math.max(
+      await maxNumericSuffix(Quote, "quote_number", /^(?:QT|QUO)-(?:d{4}-)?d+$/),
+      await maxNumericSuffix(QuoteNumberReservation, "quote_number", /^(?:QT|QUO)-(?:d{4}-)?d+$/),
+    ),
+  }), 4);
 
 exports.reserveQuoteNumber = async (req, res) => {
   try {
@@ -41,7 +44,7 @@ exports.reserveQuoteNumber = async (req, res) => {
         if (error.code !== 11000 || attempt === 9) throw error;
       }
     }
-  } catch (error) { res.status(500).json({ success: false, message: error.message }); }
+  } catch (error) { (require("../utils/logger").error({ err: error }, "quoteController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." })); }
 };
 
 const buildQuote = (body = {}) => {
@@ -53,7 +56,7 @@ const buildQuote = (body = {}) => {
   if (expiryDate < quoteDate) throw new Error("Expiry date must be on or after the quote date");
   if (!Array.isArray(body.items) || !body.items.length) throw new Error("Add at least one product");
 
-  const round = (value) => Math.round(value * 100) / 100;
+  // round = roundMoney (utils/roundMoney.js) — invoice ke saath ek hi jagah ka rounding
   const items = body.items.map((item) => {
     const quantity = Number(item.quantity);
     const unitPrice = Number(item.unit_price);
@@ -107,7 +110,7 @@ exports.listQuotes = async (req, res) => {
     const filter = { is_deleted: false };
     const search = String(req.query.search || "").trim();
     if (search) {
-      const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const regex = new RegExp(escapeRegex(search), "i");
       filter.$or = [
         { quote_number: regex },
         { customer_name: regex },
@@ -123,12 +126,22 @@ exports.listQuotes = async (req, res) => {
       if (req.query.dateTo) filter.quote_date.$lte = new Date(`${req.query.dateTo}T23:59:59.999Z`);
     }
 
-    // Keep the unpaginated shape for callers outside the Quotes list.
+    const listFields = "_id quote_number customer_type customer_name customer_email customer_phone quote_date expiry_date total status created_at updated_at translations";
+    const locale = String(req.query.locale || "en").toLowerCase();
+    const localizeQuote = (quote) => {
+      const values = quote.translations?.customer_name;
+      const translated = values instanceof Map ? values.get(locale) : values?.[locale];
+      return { ...quote, translations: { customer_name: translated ? { [locale]: translated } : {} } };
+    };
+
+    // Keep the unpaginated shape for callers outside the Quotes list (hard-capped §4.5).
     if (req.query.page === undefined) {
-      const quotes = await Quote.find(filter)
-        .select("_id quote_number customer_type customer_name customer_email customer_phone quote_date expiry_date total status created_at updated_at translations")
+      const { legacyCap } = require("../utils/legacyListCap");
+      const quotes = (await Quote.find(filter)
+        .select(listFields)
         .sort({ created_at: -1, _id: -1 })
-        .lean();
+        .limit(legacyCap(0, 50))
+        .lean()).map(localizeQuote);
       return res.json({ success: true, data: quotes });
     }
 
@@ -138,25 +151,27 @@ exports.listQuotes = async (req, res) => {
     const filteredTotal = await Quote.countDocuments(filter);
     const pages = Math.max(1, Math.ceil(filteredTotal / limit));
     const page = Math.min(requestedPage, pages);
-    const [quotes, total, sent, accepted, rejected] = await Promise.all([
+    // ✅ 4 countDocuments ki jagah ek $group (§4.3)
+    const [quotes, statusMap] = await Promise.all([
       Quote.find(filter)
-        .select("_id quote_number customer_type customer_name customer_email customer_phone quote_date expiry_date total status created_at updated_at translations")
+        .select(listFields)
         .sort({ created_at: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
-      Quote.countDocuments({ is_deleted: false }),
-      Quote.countDocuments({ is_deleted: false, status: "Sent" }),
-      Quote.countDocuments({ is_deleted: false, status: "Accepted" }),
-      Quote.countDocuments({ is_deleted: false, status: "Rejected" }),
+      statusCounts(Quote, { match: { is_deleted: false } }),
     ]);
+    const total = sumCounts(statusMap);
+    const sent = statusMap.Sent || 0;
+    const accepted = statusMap.Accepted || 0;
+    const rejected = statusMap.Rejected || 0;
     return res.json({
       success: true,
-      data: quotes,
+      data: quotes.map(localizeQuote),
       stats: { total, sent, accepted, rejected },
       pagination: { total: filteredTotal, page, limit, pages, hasNext: page < pages, hasPrev: page > 1 },
     });
-  } catch (error) { res.status(500).json({ success: false, message: error.message }); }
+  } catch (error) { (require("../utils/logger").error({ err: error }, "quoteController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." })); }
 };
 
 exports.getQuote = async (req, res) => {

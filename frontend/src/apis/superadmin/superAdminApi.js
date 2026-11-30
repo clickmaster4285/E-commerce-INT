@@ -38,6 +38,7 @@ const redirectToLogin = () => {
   if (typeof window === "undefined") return;
   const path = window.location.pathname;
   if (path === "/super-admin/login" || path.startsWith("/super-admin/login/")) return;
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- hard redirect: full reload se auth state/cookies reset
   window.location.href = "/super-admin/login";
 };
 
@@ -141,6 +142,8 @@ export const superAdminApi = {
   // Plans (platform subscription catalog)
   listPlans: (params = {}) =>
     superAdminHttp.get("/super-admin/plans", { params }).then((r) => r.data),
+  listPlanOptions: (params = {}) =>
+    superAdminHttp.get("/super-admin/plans/options", { params }).then((r) => r.data),
   getPlan: (id) => superAdminHttp.get(`/super-admin/plans/${id}`).then((r) => r.data),
   planActivity: (id, params = {}) =>
     superAdminHttp.get(`/super-admin/plans/${id}/activity`, { params }).then((r) => r.data),

@@ -11,14 +11,17 @@
      header me bhejte hain (src/proxy.js ye header set karta hai).
    ========================================================== */
 
-import { headers } from "next/headers";
 import HomeClient from "./HomeClient";
+import { SERVER_API_BASE, getServerStoreHost } from "@/lib/serverStore";
 
 async function getInitialBanners() {
   try {
-    const base = process.env.NEXT_PUBLIC_SERVERURL;
+    // Internal URL (proxy.js jaisa) — public HTTPS cert Node me fail hota tha
+    const base = SERVER_API_BASE;
     if (!base) return null;
-    const storeHost = (await headers()).get("x-store-host") || "";
+    // Tenant asli Host se (client ka x-store-host kabhi forward nahi) — lib/serverStore.js
+    const storeHost = await getServerStoreHost();
+    if (!storeHost) return null;
     const res = await fetch(`${base}/banners/active?limit=12`, {
       // Backend `x-store-host` sirf INTERNAL_PROXY_SECRET ke saath maanta hai (server-only env)
       headers: {
@@ -66,13 +69,15 @@ function HeroPreload({ banners }) {
     if (!base) return null;
     src = `${base}${src.startsWith("/") ? "" : "/"}${src}`;
   }
+  let isFastCdn = false;
   try {
     const host = new URL(src, "http://localhost").hostname;
-    if (FAST_CDN_PRELOAD.test(host)) {
-      return <link rel="preload" as="image" href={src} fetchPriority="high" />;
-    }
+    isFastCdn = FAST_CDN_PRELOAD.test(host);
   } catch {
     // neeche optimizer path
+  }
+  if (isFastCdn) {
+    return <link rel="preload" as="image" href={src} fetchPriority="high" />;
   }
   const enc = encodeURIComponent(src);
   const srcSet = [640, 1080, 1920]

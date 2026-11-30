@@ -22,13 +22,23 @@ const employeeSchema = new mongoose.Schema(
       trim: true,
       lowercase: true,
     },
-    password: { type: String, required: true, minlength: 6 },
+    password: { type: String, required: true, minlength: 6, select: false },
     phone: { type: String, default: "", trim: true },
     // storehandler = store owner (seller signup). Dekho utils/roles.js
     role: {
       type: String,
       default: "staff",
       enum: ["storehandler", "admin", "manager", "staff"],
+    },
+    // Optional Role document ref (§3.10) — permissions can come from role + overrides
+    role_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Role",
+      default: null,
+    },
+    permission_overrides: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
     },
     // Seller-owner account created at signup stays pending until Super Admin approves.
     // While pending: the admin panel opens in read-only mode (GETs allowed, mutations blocked).
@@ -46,7 +56,6 @@ const employeeSchema = new mongoose.Schema(
       brands: { type: Boolean, default: true },
       categories: { type: Boolean, default: true },
       users: { type: Boolean, default: true },
-      orders: { type: Boolean, default: true },
       settings: { type: Boolean, default: true },
       profile: { type: Boolean, default: true },
       employees: { type: Boolean, default: true },
@@ -57,6 +66,8 @@ const employeeSchema = new mongoose.Schema(
       banners: { type: Boolean, default: true },
       manageStock: { type: Boolean, default: true },
       shipping: { type: Boolean, default: true },
+      // Canonical `orders` + legacy `order` (fixPermissions alias §5.4)
+      orders: { type: Boolean, default: true },
       order: { type: Boolean, default: true },
       attribute: { type: Boolean, default: true },
       vendors: { type: Boolean, default: true },
@@ -69,6 +80,7 @@ const employeeSchema = new mongoose.Schema(
       pos: { type: Boolean, default: true },
       featuredProducts: { type: Boolean, default: true },
       reviews: { type: Boolean, default: true },
+      storeEditor: { type: Boolean, default: true },
       loyalty: { type: Boolean, default: false },
     },
 
@@ -151,12 +163,14 @@ const employeeSchema = new mongoose.Schema(
   }
 );
 
-employeeSchema.index({ "activities.timestamp": -1 });
 employeeSchema.index({ storeId: 1, department: 1 });
+employeeSchema.index({ storeId: 1, role: 1 });
 // Per-store unique (purane global unique indexes migrateTenantIndexes.js hatata hai)
 employeeSchema.index({ storeId: 1, email: 1 }, { unique: true });
 employeeSchema.index({ storeId: 1, username: 1 }, { unique: true });
-// Platform login (seller owner by email, saare stores)
+// Platform-wide login checks (seller ownership, duplicate phone)
+employeeSchema.index({ username: 1 });
+employeeSchema.index({ phone: 1 });
 employeeSchema.index({ email: 1 });
 
 

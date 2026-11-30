@@ -4,8 +4,6 @@ import FallbackImage from "@/components/common/FallbackImage";
 import { isAdminRole } from "@/lib/roles";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useDispatch } from "react-redux";
-import { setStoreInfo } from "@/redux/slices/storeInfoSlice";
 import { toast } from "sonner";
 import { useTranslation } from "@/i18n/LanguageProvider";
 
@@ -40,17 +38,23 @@ import {
 } from "lucide-react";
 
 import { useAdminSocket } from "@/hooks/admin/useAdminSocket";
-import { useQuery } from "@tanstack/react-query";
-import adminHttp from "@/apis/axiosInstance"
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import adminHttp from "@/apis/axiosInstance";
+import { storeApi } from "@/apis/admin/storeApi";
 import PhoneInput from "react-phone-input-2";
 import "react-phone-input-2/lib/style.css";
 
-import { Country, State, City } from "country-state-city";
 import cc from "currency-codes";
 
 // ======================================================
 // CONFIG
 // ======================================================
+
+let __geoMod = null;
+const loadGeo = () => {
+  if (__geoMod) return Promise.resolve(__geoMod);
+  return import("country-state-city").then((m) => { __geoMod = m; return m; });
+};
 
 const getServerUrl = () => {
   // Sirf `NEXT_PUBLIC_SERVERURL` — `NEXT_PUBLIC_API_URL` kabhi define nahi hua,
@@ -483,7 +487,11 @@ function SearchSelect({
 
 export default function StoreInfoPage() {
   const { t, locale } = useTranslation();
-  const dispatch = useDispatch();
+  const queryClient = useQueryClient();
+  const syncStoreCache = (data) => {
+    if (!data) return;
+    queryClient.setQueryData(["admin-store-info"], (prev) => ({ ...(prev || {}), ...data }));
+  };
   const { socket, isConnected } = useAdminSocket();
 
   const [loading, setLoading] = useState(false);
@@ -494,6 +502,12 @@ export default function StoreInfoPage() {
   const [logoFile, setLogoFile] = useState(null);
   const [logoError, setLogoError] = useState(false);
   const [isLogoDragOver, setIsLogoDragOver] = useState(false);
+  const [geo, setGeo] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    loadGeo().then((m) => { if (alive) setGeo(m); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   // ✅ Current user — 'store' permission wala hi edit kar sakta hai (admin bypass)
   const { data: currentUserProfile } = useQuery({
@@ -521,24 +535,24 @@ export default function StoreInfoPage() {
   //    nahi hain) — dropdown me A→Z hona chahiye warna dhoondhna mushkil hota hai.
   const countryOptions = useMemo(
     () =>
-      Country.getAllCountries()
+      (geo?.Country || { getAllCountries: () => [] }).getAllCountries()
         .map((c) => ({
           value: c.isoCode,
           label: new Intl.DisplayNames([locale === "ur" ? "ur-PK" : locale], { type: "region" }).of(c.isoCode) || c.name,
         }))
         .sort((a, b) => a.label.localeCompare(b.label)),
-    [locale]
+    [locale, geo]
   );
 
   const stateOptions = useMemo(() => {
     if (!formData.country) return [];
-    return State.getStatesOfCountry(formData.country)
+    return (geo?.State || { getStatesOfCountry: () => [] }).getStatesOfCountry(formData.country)
       .map((s) => ({
         value: s.isoCode,
         label: s.name,
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [formData.country]);
+  }, [formData.country, geo]);
 
   // ✅ City list ka BUG FIX: pehle sirf selected state ki cities dikhti thi. Dataset
   //    me bahut jagah city data missing hai — UK ke 247 states/counties me se 243 ke
@@ -549,7 +563,7 @@ export default function StoreInfoPage() {
     if (!formData.country || !formData.state) {
       return { cityOptions: [], cityFallbackToCountry: false };
     }
-    const inState = (City.getCitiesOfState(formData.country, formData.state) || []).map((c) => ({
+    const inState = ((geo?.City || { getCitiesOfState: () => [] }).getCitiesOfState(formData.country, formData.state) || []).map((c) => ({
       value: c.name,
       label: c.name,
     }));
@@ -559,13 +573,13 @@ export default function StoreInfoPage() {
         cityFallbackToCountry: false,
       };
     }
-    const inCountry = (City.getCitiesOfCountry(formData.country) || []).map((c) => ({
+    const inCountry = ((geo?.City || { getCitiesOfCountry: () => [] }).getCitiesOfCountry(formData.country) || []).map((c) => ({
       value: c.name,
       label: c.name,
     }));
     inCountry.sort((a, b) => a.label.localeCompare(b.label));
     return { cityOptions: inCountry, cityFallbackToCountry: inCountry.length > 0 };
-  }, [formData.country, formData.state]);
+  }, [formData.country, formData.state, geo]);
 
   // Placeholders/hint — dataset me data hai ya nahi, uska saaf signal
   const statePlaceholder = !formData.country
@@ -601,7 +615,7 @@ export default function StoreInfoPage() {
 
   useEffect(() => {
     if (!socket || !isConnected) {
-      if (!isConnected) setFetching(false);
+      if (!isConnected) queueMicrotask(() => setFetching(false));
       return;
     }
 
@@ -617,7 +631,7 @@ export default function StoreInfoPage() {
           social_links: { ...EMPTY_FORM.social_links, ...(data.social_links || {}) },
         };
         setFormData(updated);
-        dispatch(setStoreInfo(data));
+        syncStoreCache(data);
 
         const url = getLogoUrl(data);
         if (url) {
@@ -637,7 +651,7 @@ export default function StoreInfoPage() {
         ...d,
         social_links: { ...prev.social_links, ...(d.social_links || {}) },
       }));
-      dispatch(setStoreInfo(d));
+      syncStoreCache(d);
 
       const url = getLogoUrl(d);
       if (url) {
@@ -655,7 +669,8 @@ export default function StoreInfoPage() {
       socket.off("storeInfo", handleStoreData);
       socket.off("storeUpdated", handleStoreUpdate);
     };
-  }, [socket, isConnected, dispatch]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- syncStoreCache unstable; socket re-bind nahi chahiye
+  }, [socket, isConnected, queryClient]);
 
   // ====================================================
   // HELPERS
@@ -709,7 +724,7 @@ export default function StoreInfoPage() {
   const processLogoFile = (file) => {
     if (!file) return;
     
-    const validTypes = ['image/png', 'image/jpeg', 'image/svg+xml', 'image/webp'];
+    const validTypes = ['image/png', 'image/jpeg', 'image/webp'];
     if (!validTypes.includes(file.type)) {
       toast.error(t("admin.storeInfo.toast.imageType"));
       return;
@@ -753,20 +768,19 @@ export default function StoreInfoPage() {
     if (file) processLogoFile(file);
   };
 
-  // Saved logo ka actual delete — toast ke "Remove" action se call hota hai
-  const removeSavedLogo = () => {
-    socket.emit("deleteStoreLogo", null, (resp) => {
-      if (resp?.success) {
-        setLogoFile(null);
-        setLogoPreview("");
-        setLogoError(false);
-        setFormData((p) => ({ ...p, logo: { img_url: "", public_id: "" } }));
-        if (resp.data) dispatch(setStoreInfo(resp.data));
-        toast.success(t("admin.storeInfo.toast.logoRemoved"));
-      } else {
-        toast.error(t("admin.storeInfo.toast.logoRemoveFailed"));
-      }
-    });
+  // Saved logo ka actual delete — toast ke "Remove" action se call hota hai (REST)
+  const removeSavedLogo = async () => {
+    try {
+      const saved = await storeApi.deleteLogo();
+      setLogoFile(null);
+      setLogoPreview("");
+      setLogoError(false);
+      setFormData((p) => ({ ...p, logo: { img_url: "", public_id: "" } }));
+      if (saved) syncStoreCache(saved);
+      toast.success(t("admin.storeInfo.toast.logoRemoved"));
+    } catch {
+      toast.error(t("admin.storeInfo.toast.logoRemoveFailed"));
+    }
   };
 
   const handleRemoveLogo = () => {
@@ -825,95 +839,72 @@ export default function StoreInfoPage() {
       return;
     }
 
-    // ✅ Check socket connection first
-    if (!socket || !isConnected) {
-      toast.error(t("admin.storeInfo.toast.connectionLost"));
-      return;
-    }
-
     setLoading(true);
 
     try {
-      let logoBase64 = null;
-      let logoFileName = null;
-      let logoMimeType = null;
-
+      // REST cutover — socket updateStoreInfo / base64 logo deprecated
+      let saved = await storeApi.update({
+        store_name: formData.store_name,
+        tagline: formData.tagline,
+        email: formData.email,
+        phone: formData.phone,
+        support_email: formData.support_email,
+        support_phone: formData.support_phone,
+        country: formData.country,
+        state: formData.state,
+        city: formData.city,
+        zip_code: formData.zip_code,
+        address: formData.address,
+        currency: formData.currency,
+        tax_rate: formData.tax_rate,
+        weight_unit: formData.weight_unit,
+        business_type: formData.business_type,
+        total_employees: formData.total_employees,
+        year_established: formData.year_established,
+        maintenance_message: formData.maintenance_message,
+        meta_title: formData.meta_title,
+        meta_description: formData.meta_description,
+        meta_keywords: formData.meta_keywords,
+        return_policy: formData.return_policy,
+        privacy_policy: formData.privacy_policy,
+        terms_conditions: formData.terms_conditions,
+        quote_terms_conditions: formData.quote_terms_conditions,
+        invoice_terms_conditions: formData.invoice_terms_conditions,
+        social_links: formData.social_links,
+      });
       if (logoFile) {
-        logoFileName = logoFile.name;
-        logoMimeType = logoFile.type;
+        saved = (await storeApi.uploadLogo(logoFile)) || saved;
+      }
+      setFormData((p) => ({
+        ...p,
+        ...saved,
+        social_links: { ...p.social_links, ...(saved?.social_links || {}) },
+      }));
+      syncStoreCache(saved);
 
-        logoBase64 = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onloadend = () => resolve(reader.result);
-          reader.onerror = () => reject(new Error("Failed to read file"));
-          reader.readAsDataURL(logoFile);
-        });
-
+      const url = getLogoUrl(saved);
+      if (url) {
+        setLogoPreview(url);
+        setLogoError(false);
+      } else {
+        setLogoPreview("");
       }
 
-      const dataToSend = {
-        ...formData,
-        logoBase64,
-        logoFileName,
-        logoMimeType,
-      };
-
-      socket.emit(
-        "updateStoreInfo",
-        dataToSend,
-        (resp) => {
-
-          // ✅ CHECK FOR PERMISSION ERROR
-          if (resp?.success === false && resp?.message?.toLowerCase().includes("permission")) {
-            toast.error(t("admin.storeInfo.toast.updateFailed"), {
-              duration: 6000,
-              description: t("admin.storeInfo.toast.accessDeniedBody"),
-            });
-            setLoading(false);
-            return;
-          }
-
-          if (resp?.success) {
-            const saved = resp.data || formData;
-            setFormData((p) => ({
-              ...p,
-              ...saved,
-              social_links: { ...p.social_links, ...(saved.social_links || {}) },
-            }));
-            dispatch(setStoreInfo(saved));
-
-            const url = getLogoUrl(saved);
-            if (url) {
-              setLogoPreview(url);
-              setLogoError(false);
-            } else {
-              setLogoPreview("");
-            }
-
-            setLogoFile(null);
-            setIsEditing(false);
-            toast.success(t("admin.storeInfo.toast.updated"));
-          } else {
-            toast.error(resp?.message || t("admin.storeInfo.toast.updateFailed"));
-          }
-          setLoading(false);
-        }
-      );
-
-      const timeoutId = setTimeout(() => {
-        setLoading((prev) => {
-          if (prev) {
-            toast.error(t("admin.storeInfo.toast.timeout"));
-            return false;
-          }
-          return prev;
-        });
-      }, 15000);
-
-      return () => clearTimeout(timeoutId);
+      setLogoFile(null);
+      setIsEditing(false);
+      toast.success(t("admin.storeInfo.toast.updated"));
     } catch (err) {
       console.error("❌ Submit error:", err);
-      toast.error(t("admin.storeInfo.toast.saveError"));
+      const msg = err?.response?.data?.message || t("admin.storeInfo.toast.saveError");
+      if (String(msg).toLowerCase().includes("permission")) {
+        toast.error(t("admin.storeInfo.toast.updateFailed"), {
+          duration: 6000,
+          description: t("admin.storeInfo.toast.accessDeniedBody"),
+        });
+      } else {
+        toast.error(msg);
+      }
+    } finally {
       setLoading(false);
     }
   };
@@ -1102,14 +1093,14 @@ export default function StoreInfoPage() {
                   </div>
                   <div className="flex flex-col items-center px-4 py-5">
                     <div
-                      className={`w-full rounded-xl border-2 border-dashed p-4 text-center transition-all duration-200 ${isLogoDragOver ? "border-[var(--accent)] bg-[var(--accent-soft)]/10 scale-[1.01]" : "border-[var(--border-color)] hover:border-[var(--accent)] hover:bg-[var(--bg-tertiary)]/30"}`}
+                      className={`w-full rounded-xl border-2 border-dashed p-4 text-center transition-all duration-200 ${isLogoDragOver ? "border-accent bg-accent-soft/10 scale-[1.01]" : "border-line hover:border-accent hover:bg-subtle/30"}`}
                       onDragEnter={handleLogoDragEnter}
                       onDragOver={handleLogoDragOver}
                       onDragLeave={handleLogoDragLeave}
                       onDrop={handleLogoDrop}
                     >
                     <label className="flex flex-col items-center cursor-pointer">
-                      <input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" onChange={handleLogoChange} className="hidden" />
+                      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoChange} className="hidden" />
                       <div className="relative">
                       <div className="w-28 h-28 rounded-xl flex items-center justify-center overflow-hidden"
                         style={{ backgroundColor: logoPreview && !logoError ? "#ffffff" : "var(--bg-tertiary)", border: "1px dashed var(--border-color)", boxShadow: logoPreview && !logoError ? "var(--shadow-sm)" : "none" }}>

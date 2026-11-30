@@ -10,32 +10,13 @@ import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import adminHttp from "@/apis/axiosInstance";
 import { toast } from "sonner";
-import { io } from "socket.io-client";
-import { attachSocketAuthSync } from "@/lib/socketAuthSync";
-import { getBackendOrigin } from "@/lib/tenantHost";
-import { disconnectSidebarSocket } from "./Sidebar";
+import { getAdminSocket, disposeAdminSocket } from "@/hooks/admin/useAdminSocket";
 import AdminLanguageSwitcher from "@/components/adminComponents/AdminLanguageSwitcher";
 import { useTranslation } from "@/i18n/LanguageProvider";
-
-// ✅ GLOBAL singleton socket for navbar
-let navbarSocket = null;
+import { clearSensitiveClientStorage } from "@/lib/clientStorage";
 
 function getNavbarSocket() {
-  if (navbarSocket && navbarSocket.connected) return navbarSocket;
-
-  const SOCKET_URL = getBackendOrigin(); // page host ke saath aligned (tenantHost.js)
-
-  navbarSocket = io(SOCKET_URL, {
-    withCredentials: true,
-    auth: { aud: "admin" }, // backend isi session ka cookie dekhta hai (a_at / u_at)
-    transports: ["websocket", "polling"],
-    reconnection: true,
-    reconnectionAttempts: Infinity,
-    reconnectionDelay: 500,
-  });
-  attachSocketAuthSync(navbarSocket, "admin");
-
-  return navbarSocket;
+  return getAdminSocket();
 }
 
 const profileOptions = [
@@ -44,7 +25,11 @@ const profileOptions = [
 
 function UserAvatar({ src, name, className = "", style }) {
   const [imageFailed, setImageFailed] = useState(false);
-  useEffect(() => setImageFailed(false), [src]);
+  const [prevSrc, setPrevSrc] = useState(src);
+  if (prevSrc !== src) {
+    setPrevSrc(src);
+    setImageFailed(false);
+  }
 
   const showAvatar = Boolean(src && !imageFailed);
   const initial = name?.trim()?.charAt(0)?.toUpperCase() || "U";
@@ -88,9 +73,13 @@ export default function Navbar({ theme, toggleTheme, onMenuClick, userData }) {
   const [liveUser, setLiveUser] = useState(null);
 
   // ✅ FIX: Jab pathname change ho (login/logout) to liveUser reset karo
-  useEffect(() => {
+  // (render ke dauran adjust: liveUser aur dropdown dono pathname par reset)
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
     setLiveUser(null);
-  }, [pathname]);
+    setIsOpen(false);
+  }
 
   // ✅ Fetch live user data via socket — pathname dependency se login pe re-run hoga
   useEffect(() => {
@@ -151,6 +140,7 @@ export default function Navbar({ theme, toggleTheme, onMenuClick, userData }) {
       socket.off("permissionsUpdated", handlePermissionsUpdated);
       socket.off("employeeUpdated", handleEmployeeUpdated);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- sirf pathname par re-subscribe
   }, [pathname]);
 
   // ✅ Merge: liveUser (socket) priority, fallback to userData (prop)
@@ -168,8 +158,6 @@ export default function Navbar({ theme, toggleTheme, onMenuClick, userData }) {
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  useEffect(() => { setIsOpen(false); }, [pathname]);
-
   // ✅ FIXED LOGOUT FUNCTION - NO CONFIRMATION DIALOG
   const handleLogout = async () => {
     setIsOpen(false);
@@ -181,13 +169,10 @@ export default function Navbar({ theme, toggleTheme, onMenuClick, userData }) {
       console.error("Logout error:", e);
       toast.error(t("admin.navbar.logoutFailed"));
     } finally {
-      // ✅ Step 1: Dono sockets disconnect karo
-      if (navbarSocket) {
-        navbarSocket.disconnect();
-        navbarSocket = null;
-      }
-      disconnectSidebarSocket();
-      
+      clearSensitiveClientStorage("admin"); // POS held carts, quote reservation (shared PC)
+      // ✅ Step 1: Shared admin socket drop (Navbar/Sidebar/layout share one)
+      disposeAdminSocket();
+
       // ✅ Step 2: Live user state clear karo
       setLiveUser(null);
       

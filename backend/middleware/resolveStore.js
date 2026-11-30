@@ -22,14 +22,48 @@
 
 const Store = require("../models/Store");
 const { parseTenantHost } = require("../utils/tenantHost");
-const { runWithStore } = require("../utils/tenantContext");
+const { runWithStore, runUnscoped } = require("../utils/tenantContext");
 
+// ── Host → store cache (§6.1) ──
+// Pehle unbounded Map me POORA Store doc (activity/policies blob samet) hamesha ke liye
+// pada rehta tha. Ab: bounded (STORE_CACHE_MAX, LRU-style eviction) + TTL + sirf SLIM fields.
+// Negative lookups (store=null) bhi cache hote hain (chhoti TTL) taake random hosts DB na maren.
 const CACHE_TTL_MS = 60 * 1000;
-const cache = new Map(); // host → { store, expires }
+const NEGATIVE_TTL_MS = 15 * 1000;
+const CACHE_MAX = () => Math.max(1, Number(process.env.STORE_CACHE_MAX) || 3000);
+const cache = new Map(); // host → { store, expires }  (Map insertion order = LRU order)
+
+// Routing + req.store consumers (storeController / dashboard timezone / maintenance) ko jo chahiye
+const STORE_SLIM_PROJECTION = [
+  "_id", "subdomain", "customDomain", "domainVerified", "store_status",
+  "maintenance_message", "store_name", "timezone", "planId", "currency", "tax_rate",
+  "is_deleted",
+].join(" ");
+
+function cacheGet(host) {
+  const hit = cache.get(host);
+  if (!hit) return null;
+  if (hit.expires <= Date.now()) { cache.delete(host); return null; }
+  // LRU: dobara insert karo taake sabse recent last me jaye
+  cache.delete(host);
+  cache.set(host, hit);
+  return hit;
+}
+
+function cacheSet(host, store) {
+  cache.delete(host);
+  const max = CACHE_MAX();
+  while (cache.size >= max) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+  cache.set(host, { store, expires: Date.now() + (store ? CACHE_TTL_MS : NEGATIVE_TTL_MS) });
+}
 
 const crypto = require("crypto");
 
-const ALWAYS_OPEN = new Set(["/health", "/store/resolve"]);
+const ALWAYS_OPEN = new Set(["/health", "/ready", "/store/resolve"]);
 
 // ── PLATFORM host par sirf yehi APIs khuli hain ──
 // Baaki har store-owned API (products, orders, customers ...) platform par
@@ -37,6 +71,7 @@ const ALWAYS_OPEN = new Set(["/health", "/store/resolve"]);
 // platform par woh 404 STORE_REQUIRED deti hain.
 const PLATFORM_EXACT = new Set([
   "/health",
+  "/ready",
   "/store/resolve",
   "/store/check-subdomain",
   // Seller signup (landing/signup)
@@ -86,14 +121,18 @@ function hostFromRequest(req) {
 }
 
 async function findStoreForTenant(tenant) {
+  const alive = { is_deleted: { $ne: true } };
   if (tenant.type === "subdomain") {
-    return Store.findOne({ subdomain: tenant.subdomain }).lean();
+    return Store.findOne({ subdomain: tenant.subdomain, ...alive }, STORE_SLIM_PROJECTION).lean();
   }
   if (tenant.type === "custom") {
-    const filter = { customDomain: { $in: [tenant.domain, tenant.domain.replace(/^www\./, "")] } };
+    const filter = {
+      ...alive,
+      customDomain: { $in: [tenant.domain, tenant.domain.replace(/^www\./, "")] },
+    };
     // Development me hosts-file wale domains (eastore.test) bina DNS verification ke chalne do
     if (process.env.NODE_ENV === "production") filter.domainVerified = true;
-    return Store.findOne(filter).lean();
+    return Store.findOne(filter, STORE_SLIM_PROJECTION).lean();
   }
   return null;
 }
@@ -103,18 +142,36 @@ async function resolveStoreByHost(rawHost) {
   const tenant = parseTenantHost(rawHost);
   if (tenant.type === "platform" || tenant.type === "unknown") return { tenant, store: null };
 
-  const hit = cache.get(tenant.host);
-  if (hit && hit.expires > Date.now()) return { tenant, store: hit.store };
+  const hit = cacheGet(tenant.host);
+  if (hit) return { tenant, store: hit.store };
 
-  const store = await findStoreForTenant(tenant);
-  cache.set(tenant.host, { store, expires: Date.now() + CACHE_TTL_MS });
+  // host se store dhoondna: abhi store context bana hi nahi → jaan boojh kar unscoped
+  const store = await runUnscoped(() => findStoreForTenant(tenant));
+  cacheSet(tenant.host, store);
   return { tenant, store };
 }
 
-/** Store ka subdomain/domain badle to purana cache hatao */
-function clearStoreHostCache() {
-  cache.clear();
+/**
+ * Cache invalidate: arg na ho → sab; host string → woh host; storeId → us store ke saare hosts.
+ * Super-admin (approve/suspend/delete) aur storeController (domain change) yahi use karte hain.
+ */
+function invalidateStoreCache(hostOrId) {
+  if (hostOrId === undefined || hostOrId === null || hostOrId === "") return cache.clear();
+  const key = String(hostOrId);
+  if (cache.delete(key)) return;
+  const parsed = parseTenantHost(key);
+  if (parsed.host) cache.delete(parsed.host);
+  for (const [host, entry] of [...cache.entries()]) {
+    if (entry.store && String(entry.store._id) === key) cache.delete(host);
+  }
 }
+
+/** Store ka subdomain/domain badle to purana cache hatao (backward-compatible alias) */
+function clearStoreHostCache(hostOrId) {
+  invalidateStoreCache(hostOrId);
+}
+
+const _cacheSize = () => cache.size;
 
 const notFound = (res, tenant) =>
   res.status(404).json({
@@ -137,7 +194,8 @@ async function resolveStore(req, res, next) {
   req.storeMissing = tenant.type !== "platform" && !store;
 
   if (tenant.type === "platform") {
-    if (isPlatformRoute(req.path)) return next();
+    // platform: jaan boojh kar unscoped (tenantScope fail-closed isi se khulta hai)
+    if (isPlatformRoute(req.path)) return runUnscoped(next);
     return res.status(404).json({
       success: false,
       code: "STORE_REQUIRED",
@@ -154,13 +212,49 @@ async function resolveStore(req, res, next) {
     return notFound(res, tenant);
   }
 
-  return runWithStore(store._id, next);
+  // Soft-deleted stores already excluded in findStoreForTenant. Closed /
+  // maintenance: block storefront + customer APIs once here (§3.7) instead of
+  // looping employees. Staff (X-Auth-Aud: admin) and public store info stay open.
+  const status = String(store.store_status || "open");
+  if (status !== "open") {
+    const aud = String(req.headers["x-auth-aud"] || "").trim().toLowerCase();
+    const path = req.path || "";
+    const bypass =
+      ALWAYS_OPEN.has(path) ||
+      path === "/store/public" ||
+      path === "/store" ||
+      path.startsWith("/users/admin") ||
+      path === "/users/login" ||
+      path === "/users/google-login" ||
+      path === "/users/refresh-token" ||
+      path === "/users/logout" ||
+      aud === "admin";
+    if (!bypass) {
+      const code = status === "maintenance" ? "STORE_MAINTENANCE" : "STORE_CLOSED";
+      return res.status(503).json({
+        success: false,
+        code,
+        message:
+          status === "maintenance"
+            ? (store.maintenance_message || "This store is under maintenance.")
+            : "This store is currently closed.",
+        store_status: status,
+      });
+    }
+  }
+
+  return runWithStore(store._id, async () => {
+    // Optional StoreSettings overlay (§3.10) — checkout/admin can read req.storeSettings
+    try {
+      const StoreSettings = require("../models/StoreSettings");
+      req.storeSettings = await StoreSettings.findOne({}).lean();
+    } catch {
+      req.storeSettings = null;
+    }
+    return next();
+  });
 }
 
-/** Route-level guard: sirf store host par chalne wale endpoints ke liye */
-function requireStore(req, res, next) {
-  if (req.store) return next();
-  return notFound(res, req.tenant);
-}
-
-module.exports = { resolveStore, requireStore, resolveStoreByHost, clearStoreHostCache, isPlatformRoute };
+module.exports = {
+  resolveStore, resolveStoreByHost, clearStoreHostCache, invalidateStoreCache, isPlatformRoute, _cacheSize,
+};

@@ -66,7 +66,7 @@ const TONES = {
 export function Card({ className = "", children }) {
   return (
     <section
-      className={`rounded-xl border border-[var(--border)] bg-[var(--card)] ${className}`.trim()}
+      className={`rounded-xl border border-line bg-card ${className}`.trim()}
     >
       {children}
     </section>
@@ -86,12 +86,12 @@ export function PageHeader({
   return (
     <div>
       {breadcrumbs?.length ? (
-        <nav aria-label={breadcrumbs.label} className="mb-3 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--muted-foreground)]">
+        <nav aria-label={breadcrumbs.label} className="mb-3 flex flex-wrap items-center gap-1.5 text-[12px] text-fg-muted">
           {breadcrumbs.items.map((item, index) => (
             <span key={item.label} className="flex items-center gap-1.5">
               {index > 0 ? <span aria-hidden="true">/</span> : null}
               {item.href ? (
-                <Link href={item.href} className="hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">
+                <Link href={item.href} className="hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                   {item.label}
                 </Link>
               ) : (
@@ -104,7 +104,7 @@ export function PageHeader({
       {backHref ? (
         <Link
           href={backHref}
-          className="mb-3 inline-flex items-center gap-2 rounded text-[13px] text-[var(--muted-foreground)] transition hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          className="mb-3 inline-flex items-center gap-2 rounded text-[13px] text-fg-muted transition hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" />
           {backLabel}
@@ -121,9 +121,9 @@ export function PageHeader({
             </span>
           ) : null}
           <div className="min-w-0">
-            <h1 className="text-[24px] font-semibold leading-8 tracking-tight text-[var(--foreground)]">{title}</h1>
+            <h1 className="text-[24px] font-semibold leading-8 tracking-tight text-fg">{title}</h1>
             {description ? (
-              <p className="mt-1 max-w-[60ch] text-[14px] leading-6 text-[var(--muted-foreground)]">{description}</p>
+              <p className="mt-1 max-w-[60ch] text-[14px] leading-6 text-fg-muted">{description}</p>
             ) : null}
           </div>
         </div>
@@ -157,7 +157,7 @@ export function Button({
   ...props
 }) {
   const base =
-    "inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-50";
+    "inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50";
   const variants = {
     primary: { background: "var(--primary)", color: "var(--accent-text)" },
     secondary: { background: "var(--card)", color: "var(--foreground)", border: "1px solid var(--border)" },
@@ -203,10 +203,10 @@ export function SectionCard({ title, subtitle, actions, footer, className = "", 
   return (
     <Card className={`min-w-0 ${className}`.trim()}>
       {title || subtitle || actions ? (
-        <div className="flex flex-col gap-3 border-b border-[var(--border)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="min-w-0">
-            {title ? <h2 className="text-[15px] font-semibold text-[var(--foreground)]">{title}</h2> : null}
-            {subtitle ? <p className="mt-1 text-[13px] leading-5 text-[var(--muted-foreground)]">{subtitle}</p> : null}
+            {title ? <h2 className="text-[15px] font-semibold text-fg">{title}</h2> : null}
+            {subtitle ? <p className="mt-1 text-[13px] leading-5 text-fg-muted">{subtitle}</p> : null}
           </div>
           {actions ? <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">{actions}</div> : null}
         </div>
@@ -226,8 +226,8 @@ export function EmptyState({ icon: Icon, title, description, action }) {
       >
         {Icon ? <Icon size={20} aria-hidden="true" /> : null}
       </span>
-      <p className="text-[15px] font-semibold text-[var(--foreground)]">{title}</p>
-      {description ? <p className="mt-1 max-w-[44ch] text-[13px] leading-5 text-[var(--muted-foreground)]">{description}</p> : null}
+      <p className="text-[15px] font-semibold text-fg">{title}</p>
+      {description ? <p className="mt-1 max-w-[44ch] text-[13px] leading-5 text-fg-muted">{description}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
@@ -247,21 +247,21 @@ export function InlineAlert({ tone = "info", icon: Icon, children, action }) {
 export function SearchInput({ value, onChange, placeholder, label, className = "" }) {
   return (
     <div className={`relative w-full sm:w-[280px] ${className}`.trim()}>
-      <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" aria-hidden="true" />
+      <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
       <input
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-label={label}
-        className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] ps-9 pe-9 text-[13px] text-[var(--foreground)] outline-none transition placeholder:text-[var(--muted-foreground)] focus-visible:ring-2 focus-visible:ring-[var(--ring)] [&::-webkit-search-cancel-button]:appearance-none"
+        className="h-9 w-full rounded-lg border border-line bg-card ps-9 pe-9 text-[13px] text-fg outline-none transition placeholder:text-fg-muted focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-search-cancel-button]:appearance-none"
       />
       {value ? (
         <button
           type="button"
           onClick={() => onChange("")}
           aria-label={label}
-          className="absolute end-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-[var(--muted-foreground)] transition hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          className="absolute end-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-fg-muted transition hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <X size={14} aria-hidden="true" />
         </button>
@@ -326,16 +326,16 @@ export function Select({ value, onChange, options, label, className = "" }) {
             openMenu();
           }
         }}
-        className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 text-[13px] text-[var(--foreground)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+        className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-line bg-card px-3 text-[13px] text-fg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <span className="truncate">{selected?.label}</span>
-        <ChevronDown size={15} className={`shrink-0 text-[var(--muted-foreground)] transition ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+        <ChevronDown size={15} className={`shrink-0 text-fg-muted transition ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
       {open ? (
         <div
           role="listbox"
           aria-label={label}
-          className="absolute z-30 mt-1 w-full overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg"
+          className="absolute z-30 mt-1 w-full overflow-hidden rounded-lg border border-line bg-card p-1 shadow-lg"
         >
           {options.map((option, index) => (
             <button
@@ -346,7 +346,7 @@ export function Select({ value, onChange, options, label, className = "" }) {
               aria-selected={option.value === value}
               onClick={() => choose(option)}
               onKeyDown={(event) => onOptionKeyDown(event, index)}
-              className={`flex h-9 w-full items-center rounded-md px-2 text-start text-[13px] transition hover:bg-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${option.value === value ? "font-semibold text-[var(--primary)]" : "text-[var(--foreground)]"}`}
+              className={`flex h-9 w-full items-center rounded-md px-2 text-start text-[13px] transition hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${option.value === value ? "font-semibold text-accent" : "text-fg"}`}
             >
               {option.label}
             </button>
@@ -361,10 +361,10 @@ export function TableScroll({ children }) {
   return <div className="w-full max-w-full overflow-x-auto">{children}</div>;
 }
 
-const TH_CLASS = "px-4 py-3 text-start text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--muted-foreground)]";
-const TH_END_CLASS = "px-4 py-3 text-end text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--muted-foreground)]";
-const TD_CLASS = "px-4 py-3 text-[13px] text-[var(--foreground)]";
-const TD_END_CLASS = "px-4 py-3 text-end text-[13px] text-[var(--foreground)]";
+const TH_CLASS = "px-4 py-3 text-start text-[12px] font-semibold uppercase tracking-[0.04em] text-fg-muted";
+const TH_END_CLASS = "px-4 py-3 text-end text-[12px] font-semibold uppercase tracking-[0.04em] text-fg-muted";
+const TD_CLASS = "px-4 py-3 text-[13px] text-fg";
+const TD_END_CLASS = "px-4 py-3 text-end text-[13px] text-fg";
 
 export function Th({ children, className = "" }) {
   return <th className={`${TH_CLASS} ${className}`.trim()}>{children}</th>;
@@ -380,7 +380,7 @@ export function TdEnd({ children, className = "" }) {
 }
 export function Tr({ children, className = "" }) {
   return (
-    <tr className={`h-[60px] border-b border-[var(--border)] transition-colors hover:bg-[color-mix(in_srgb,var(--foreground)_4%,transparent)] last:border-b-0 ${className}`.trim()}>
+    <tr className={`h-[60px] border-b border-line transition-colors hover:bg-row-hover last:border-b-0 ${className}`.trim()}>
       {children}
     </tr>
   );
@@ -400,7 +400,7 @@ export function SkeletonRows({ rows = 4, columns = 5 }) {
       {Array.from({ length: rows }, (_, row) => (
         <div key={row} className="flex items-center gap-3">
           {Array.from({ length: columns }, (_, column) => (
-            <span key={column} className="h-9 flex-1 animate-pulse rounded-lg bg-[var(--muted)]" />
+            <span key={column} className="h-9 flex-1 animate-pulse rounded-lg bg-subtle" />
           ))}
         </div>
       ))}
@@ -410,9 +410,9 @@ export function SkeletonRows({ rows = 4, columns = 5 }) {
 
 export function TableFooter({ showingLabel, page, pages, onPage, prevLabel, nextLabel }) {
   const button =
-    "flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
+    "flex h-8 w-8 items-center justify-center rounded-lg border border-line text-fg-muted transition hover:bg-subtle hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] px-4 py-2.5 text-[12.5px] text-[var(--muted-foreground)] sm:px-5">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-fg-muted sm:px-5">
       <span>{showingLabel}</span>
       <div className="flex items-center gap-1.5">
         <button type="button" className={button} onClick={() => onPage(page - 1)} disabled={page <= 1} aria-label={prevLabel}>
@@ -440,10 +440,10 @@ export function EntityCell({ name, email, fallbackName, avatar = true }) {
         </span>
       ) : null}
       <div className="min-w-0">
-        <p className="max-w-[320px] truncate text-[14px] font-medium text-[var(--foreground)]" title={name || fallbackName}>
+        <p className="max-w-[320px] truncate text-[14px] font-medium text-fg" title={name || fallbackName}>
           {name || fallbackName}
         </p>
-        <p className="max-w-[320px] truncate text-[12px] text-[var(--muted-foreground)]" title={email || ""}>
+        <p className="max-w-[320px] truncate text-[12px] text-fg-muted" title={email || ""}>
           {email || "—"}
         </p>
       </div>
@@ -459,11 +459,11 @@ export function Switch({ checked, onChange, label }) {
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+      className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       style={{ background: checked ? "var(--primary)" : "var(--border)" }}
     >
       <span
-        className={`inline-block h-4 w-4 rounded-full bg-[var(--card)] shadow transition-transform ${checked ? "translate-x-[18px] rtl:-translate-x-[18px]" : "translate-x-0.5 rtl:-translate-x-0.5"}`}
+        className={`inline-block h-4 w-4 rounded-full bg-card shadow transition-transform ${checked ? "translate-x-[18px] rtl:-translate-x-[18px]" : "translate-x-0.5 rtl:-translate-x-0.5"}`}
       />
     </button>
   );
@@ -471,7 +471,7 @@ export function Switch({ checked, onChange, label }) {
 
 export function SettingSection({ icon: Icon, title, text, children }) {
   return (
-    <div className="grid gap-4 border-b border-[var(--border)] px-4 py-5 last:border-b-0 sm:px-5 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-6">
+    <div className="grid gap-4 border-b border-line px-4 py-5 last:border-b-0 sm:px-5 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-6">
       <div className="flex items-start gap-3">
         <span
           className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
@@ -480,8 +480,8 @@ export function SettingSection({ icon: Icon, title, text, children }) {
           <Icon size={17} aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold text-[var(--foreground)]">{title}</h3>
-          <p className="mt-1 text-[13px] leading-5 text-[var(--muted-foreground)]">{text}</p>
+          <h3 className="text-[14px] font-semibold text-fg">{title}</h3>
+          <p className="mt-1 text-[13px] leading-5 text-fg-muted">{text}</p>
         </div>
       </div>
       <div className="min-w-0 space-y-3 pb-6 lg:pb-0">{children}</div>
@@ -492,17 +492,17 @@ export function SettingSection({ icon: Icon, title, text, children }) {
 export function RewardField({ icon: Icon, tone = "accent", label, who, help, value, onChange, error, pointsLabel }) {
   const style = TONES[tone] || TONES.accent;
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <div className="flex items-start gap-3">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={style}>
           <Icon size={16} aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-[13.5px] font-semibold text-[var(--foreground)]">{label}</p>
+            <p className="text-[13.5px] font-semibold text-fg">{label}</p>
             <StatusBadge tone={tone} dot={false}>{who}</StatusBadge>
           </div>
-          <p className="mt-1 text-[12px] leading-[18px] text-[var(--muted-foreground)]">{help}</p>
+          <p className="mt-1 text-[12px] leading-[18px] text-fg-muted">{help}</p>
         </div>
       </div>
       <div className="relative mt-3">
@@ -516,13 +516,13 @@ export function RewardField({ icon: Icon, tone = "accent", label, who, help, val
           onChange={onChange}
           aria-label={label}
           aria-invalid={Boolean(error)}
-          className={`h-10 w-full rounded-lg border bg-[var(--card)] px-3 pe-20 text-[14px] font-semibold tabular-nums text-[var(--foreground)] outline-none transition [appearance:textfield] focus-visible:ring-2 focus-visible:ring-[var(--ring)] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${error ? "border-[var(--danger)]" : "border-[var(--border)]"}`}
+          className={`h-10 w-full rounded-lg border bg-card px-3 pe-20 text-[14px] font-semibold tabular-nums text-fg outline-none transition [appearance:textfield] focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${error ? "border-danger-solid" : "border-line"}`}
         />
-        <span className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-[12px] font-medium text-[var(--muted-foreground)]">
+        <span className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-[12px] font-medium text-fg-muted">
           {pointsLabel}
         </span>
       </div>
-      {error ? <p role="alert" className="mt-1.5 text-[12px] font-medium text-[var(--danger-text)]">{error}</p> : null}
+      {error ? <p role="alert" className="mt-1.5 text-[12px] font-medium text-danger">{error}</p> : null}
     </div>
   );
 }
