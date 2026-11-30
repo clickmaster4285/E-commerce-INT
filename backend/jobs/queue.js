@@ -41,22 +41,46 @@ function getConnection() {
   return { url, maxRetriesPerRequest: null };
 }
 
+// BullMQ queue name me ":" allowed nahi (Redis key separator) — namespace `prefix` se do.
+const BULL_PREFIX = "ce";
+
+// Worker alag async chain me chalta hai, request ka ALS context nahi milta aur
+// tenantScope fail-closed hai. Is liye add() ke waqt context job data me save
+// karo aur worker me wapas lagao (in-process path setImmediate se khud inherit karta hai).
+function captureContext() {
+  const { getStoreId, hasContext } = require("../utils/tenantContext");
+  const storeId = getStoreId();
+  if (storeId) return { storeId };
+  if (hasContext()) return { unscoped: true };
+  return null;
+}
+
+function runInContext(ctx, fn) {
+  const { runWithStore, runUnscoped } = require("../utils/tenantContext");
+  if (ctx?.storeId) return runWithStore(ctx.storeId, fn);
+  if (ctx?.unscoped) return runUnscoped(fn);
+  return fn();
+}
+
 function ensureBull(name) {
   if (bullQueues.has(name)) return bullQueues.get(name);
   const { Queue, Worker } = require("bullmq");
   const connection = getConnection();
-  const queue = new Queue(`ce:${name}`, { connection });
+  const queue = new Queue(name, { connection, prefix: BULL_PREFIX });
   bullQueues.set(name, queue);
 
   if (!bullWorkers.has(name)) {
     const worker = new Worker(
-      `ce:${name}`,
+      name,
       async (job) => {
         const handler = handlers.get(name);
         if (!handler) throw new Error(`No handler registered for job "${name}"`);
-        await handler(job.data, { jobId: job.id, name, attemptsMade: job.attemptsMade });
+        const { payload, ctx } = job.data || {};
+        await runInContext(ctx, () =>
+          handler(payload, { jobId: job.id, name, attemptsMade: job.attemptsMade }),
+        );
       },
-      { connection, concurrency: 2 },
+      { connection, concurrency: 2, prefix: BULL_PREFIX },
     );
     worker.on("failed", (job, err) => {
       log.error(`[jobs/bull] ${name} (${job?.id}) failed:`, err?.message || err);
@@ -125,7 +149,7 @@ async function add(name, payload, opts = {}) {
           return { queued: false, deduped: true, jobId };
         }
       }
-      await queue.add(name, payload, {
+      await queue.add(name, { payload, ctx: captureContext() }, {
         jobId,
         attempts,
         backoff: { type: "exponential", delay: Math.max(1, Number(opts.backoffMs) || 1000) },

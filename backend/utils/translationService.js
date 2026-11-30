@@ -710,22 +710,24 @@ const TRANSLATION_JOB = "translation";
 let translationJobRegistered = false;
 function ensureTranslationJob(queue) {
   if (translationJobRegistered) return;
-  queue.register(TRANSLATION_JOB, async ({ Model, docId }) => {
+  // Payload JSON-safe rakho (BullMQ Redis me save karta hai) — Model object nahi, sirf modelName.
+  queue.register(TRANSLATION_JOB, async ({ modelName, docId }) => {
     try {
+      const Model = require("mongoose").model(modelName);
       await syncDocumentTranslations(Model, docId);
     } catch (error) {
       // Translation failure kabhi original save ko fail nahi karta (retry bhi nahi — LibreTranslate band ho to spam).
-      log.error(`[translation] ${Model.modelName} sync failed:`, error?.message || error);
+      log.error(`[translation] ${modelName} sync failed:`, error?.message || error);
     }
   });
   translationJobRegistered = true;
 }
 
-/** jobId = model:id:<hash(fields)> — fields na do to sirf model:id ka hash */
+/** jobId = model-id-<hash(fields)> — ":" nahi (BullMQ custom id me reject hota hai) */
 function translationJobId(Model, docId, fields) {
   const list = Array.isArray(fields) ? [...fields].sort().join(",") : "";
   const hash = crypto.createHash("md5").update(list).digest("hex").slice(0, 8);
-  return `${Model.modelName}:${String(docId)}:${hash}`;
+  return `${Model.modelName}-${String(docId)}-${hash}`;
 }
 
 function queueTranslationSync(Model, docId, fields) {
@@ -734,7 +736,11 @@ function queueTranslationSync(Model, docId, fields) {
   // queue.queue.has check ke baad bhi translationJobRegistered tests me _reset() se gir sakta hai
   if (!queue._hasHandler?.(TRANSLATION_JOB)) translationJobRegistered = false;
   ensureTranslationJob(queue);
-  queue.add(TRANSLATION_JOB, { Model, docId }, { jobId: translationJobId(Model, docId, fields) }).catch(() => {});
+  queue.add(
+    TRANSLATION_JOB,
+    { modelName: Model.modelName, docId: String(docId) },
+    { jobId: translationJobId(Model, docId, fields) },
+  ).catch(() => {});
 }
 
 /**
