@@ -43,7 +43,8 @@ const storeSettingsSchema = new mongoose.Schema(
   { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
 );
 
-storeSettingsSchema.plugin(tenantScope);
+// index:false — neeche wala unique { storeId } index hi kaafi hai (duplicate index warning)
+storeSettingsSchema.plugin(tenantScope, { index: false });
 storeSettingsSchema.index({ storeId: 1 }, { unique: true });
 
 module.exports = mongoose.model("StoreSettings", storeSettingsSchema);

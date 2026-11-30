@@ -188,6 +188,21 @@ function tenantScope(schema, { field = "storeId", stamp = true, index = true } =
     const storeId = resolveScope(this.getOptions(), `${this.model?.modelName || "model"}.${this.op}`);
     if (!storeId) return;
 
+    // Upsert + filter me pehle se { storeId: <same> } → MongoDB insert doc infer
+    // nahi kar pata ("path 'storeId' is matched twice"). Wahi store ho to filter
+    // se hata do (neeche $and dobara lagata hai); dusra store → block.
+    if (this.getOptions()?.upsert && field !== "_id") {
+      const filter = this.getFilter();
+      const own = filter?.[field];
+      if (own != null && (typeof own !== "object" || mongoose.isValidObjectId(own))) {
+        if (String(own) !== String(storeId)) {
+          throw new Error(`Cross-store upsert blocked on ${this.model?.modelName || "model"}.`);
+        }
+        delete filter[field];
+        this.setQuery(filter);
+      }
+    }
+
     // $and se — agar query me pehle se storeId/_id ho to dono shart lagengi
     this.and([{ [field]: toId(storeId) }]);
 

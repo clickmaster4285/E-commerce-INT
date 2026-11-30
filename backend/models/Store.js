@@ -130,6 +130,60 @@ storeSchema.plugin(tenantScope, { field: "_id", stamp: false });
 // Naya store → uske apne default attributes (Attribute ab per-store hai).
 // Sirf create par. Update (status, plan, profile) dubara seed nahi karta.
 // Background me — signup / approval request iska intezar nahi karti.
+//
+// ⚠️ Transaction (withTx) ke andar create ho to seed COMMIT ke baad chalta hai,
+// aur transaction ke session se BAHAR (transactionAsyncLocalStorage.exit). Warna
+// seed queries usi session me chalti thin: ek error poora tx abort karta, driver
+// callback retry karta, aur har retry par seed dobara → "Transaction aborted" loop.
+function seedNewStore(storeId) {
+  try {
+    require("../services/storeStats").bumpPlatform({ stores: 1 });
+  } catch (_) { /* fire-and-forget */ }
+  const { seedAttributesForStore } = require("../services/seedAttributes");
+  seedAttributesForStore(storeId)
+    .then((result) => {
+      console.log(`🌍 Attributes seeded for new store ${storeId} — created ${result?.created ?? 0}, updated ${result?.updated ?? 0}.`);
+    })
+    .catch((error) => {
+      console.error("[store] attribute seed failed:", error.message);
+    });
+  // Default Role docs (Admin/Manager/Cashier/Staff) — §3.10
+  require("../utils/seedRoles").seedRolesForStore(storeId)
+    .then((roles) => {
+      console.log(`🎭 Roles seeded for new store ${storeId} — ${roles?.length || 0} roles.`);
+    })
+    .catch((error) => {
+      console.error("[store] role seed failed:", error.message);
+    });
+  // Default TaxClass (Standard 0%) + empty StoreSettings
+  const { runWithStore } = require("../utils/tenantContext");
+  runWithStore(storeId, async () => {
+    const TaxClass = require("./TaxClass");
+    await TaxClass.findOneAndUpdate(
+      { name: "Standard" },
+      { $setOnInsert: { name: "Standard", rate_bp: 0, inclusive: false } },
+      { upsert: true },
+    ).catch(() => {});
+    const StoreSettings = require("./StoreSettings");
+    await StoreSettings.findOneAndUpdate(
+      {},
+      { $setOnInsert: { tax: { rate: 0, inclusive: false } } },
+      { upsert: true },
+    ).catch(() => {});
+  }).catch((error) => {
+    console.error("[store] tax/settings seed failed:", error.message);
+  });
+}
+
+// Transaction session se bahar chalao (Mongoose ALS session inherit na ho)
+function outsideTx(fn) {
+  const als = mongoose.transactionAsyncLocalStorage;
+  return als ? als.exit(fn) : fn();
+}
+
+// Ek session par kai saves / tx retries → seed sirf ek baar (commit ke baad)
+const pendingSeeds = new WeakMap(); // session → Set<storeId string>
+
 storeSchema.pre("save", function () {
   this.$locals.wasNew = this.isNew;
 });
@@ -137,45 +191,33 @@ storeSchema.post("save", function (doc) {
   const created = Boolean(this.$locals?.wasNew || doc?.$locals?.wasNew);
   const storeId = doc?._id || this._id;
   if (!created || !storeId) return;
-  setImmediate(() => {
-    try {
-      require("../services/storeStats").bumpPlatform({ stores: 1 });
-    } catch (_) { /* fire-and-forget */ }
-    const { seedAttributesForStore } = require("../services/seedAttributes");
-    seedAttributesForStore(storeId)
-      .then((result) => {
-        console.log(`🌍 Attributes seeded for new store ${storeId} — created ${result?.created ?? 0}, updated ${result?.updated ?? 0}.`);
-      })
-      .catch((error) => {
-        console.error("[store] attribute seed failed:", error.message);
+
+  // withTx (ALS) me doc.$session() khali hota hai — session ALS store me hota hai
+  const session = (doc || this).$session?.() || mongoose.transactionAsyncLocalStorage?.getStore()?.session;
+  if (session && session.inTransaction?.()) {
+    let ids = pendingSeeds.get(session);
+    if (!ids) {
+      ids = new Set();
+      pendingSeeds.set(session, ids);
+      // Session tx (retries samet) khatam hone par end hota hai. Commit hua ya
+      // abort — DB se confirm karo ke store waqai bana, phir seed.
+      session.once("ended", () => {
+        const Store = mongoose.model("Store");
+        outsideTx(() => {
+          for (const id of ids) {
+            Store.exists({ _id: id })
+              .setOptions({ skipTenantScope: true })
+              .then((exists) => { if (exists) seedNewStore(id); })
+              .catch((error) => console.error("[store] seed check failed:", error.message));
+          }
+        });
       });
-    // Default Role docs (Admin/Manager/Cashier/Staff) — §3.10
-    require("../utils/seedRoles").seedRolesForStore(storeId)
-      .then((roles) => {
-        console.log(`🎭 Roles seeded for new store ${storeId} — ${roles?.length || 0} roles.`);
-      })
-      .catch((error) => {
-        console.error("[store] role seed failed:", error.message);
-      });
-    // Default TaxClass (Standard 0%) + empty StoreSettings
-    const { runWithStore } = require("../utils/tenantContext");
-    runWithStore(storeId, async () => {
-      const TaxClass = require("./TaxClass");
-      await TaxClass.findOneAndUpdate(
-        { name: "Standard" },
-        { $setOnInsert: { name: "Standard", rate_bp: 0, inclusive: false } },
-        { upsert: true },
-      ).catch(() => {});
-      const StoreSettings = require("./StoreSettings");
-      await StoreSettings.findOneAndUpdate(
-        {},
-        { $setOnInsert: { tax: { rate: 0, inclusive: false } } },
-        { upsert: true },
-      ).catch(() => {});
-    }).catch((error) => {
-      console.error("[store] tax/settings seed failed:", error.message);
-    });
-  });
+    }
+    ids.add(String(storeId));
+    return;
+  }
+
+  outsideTx(() => setImmediate(() => seedNewStore(storeId)));
 });
 
 module.exports = mongoose.model("Store", storeSchema);

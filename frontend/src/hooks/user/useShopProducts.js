@@ -11,6 +11,10 @@ import { productApi } from "@/apis/user/productApi";
 
 export const SHOP_PAGE_SIZE = 24;
 
+// Stable empty array: har render naya [] dene se callers ka render-phase
+// "seen !== products" check kabhi barabar nahi hota → infinite re-render (React #301)
+const EMPTY_PRODUCTS = Object.freeze([]);
+
 export function useShopProducts({
   page = 1,
   limit = SHOP_PAGE_SIZE,
@@ -87,7 +91,7 @@ export function useShopProducts({
 
   return {
     ...query,
-    products: query.data?.products || [],
+    products: query.data?.products || EMPTY_PRODUCTS,
     pagination: query.data?.pagination || null,
     total: query.data?.pagination?.total ?? 0,
   };
@@ -99,3 +103,4 @@ export function scrollToListTop(ref) {
     ref?.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch {}
 }
+	

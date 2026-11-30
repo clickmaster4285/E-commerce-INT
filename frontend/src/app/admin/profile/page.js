@@ -22,7 +22,6 @@ import {
   Store,
   Calendar,
   Clock,
-  Award,
   Info,
   KeyRound,
   UserCheck,
