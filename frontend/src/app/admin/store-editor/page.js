@@ -786,7 +786,7 @@ export default function StoreEditorPage() {
         </aside>
 
         {/* ── Preview ── */}
-        <main className="hidden min-w-0 flex-1 overflow-hidden bg-subtle/40 p-4 md:block">
+        <main className="hidden min-w-0 flex-1 overflow-hidden bg-subtle/40 pl-1 md:block">
           <PreviewFrame
             device={device}
             zoom={zoom}
