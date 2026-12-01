@@ -3970,5 +3970,9 @@
   "admin.documentDetail.activity.type.deleted": "Registro eliminado",
   "admin.documentDetail.activity.type.sent": "Enviado al cliente",
   "admin.documentDetail.activity.type.returnProcessed": "Devolución procesada",
-  "admin.documentDetail.activity.type.generic": "Actividad"
+  "admin.documentDetail.activity.type.generic": "Actividad",
+  "admin.bulkProducts.upload.csv": "CSV",
+  "admin.bulkProducts.upload.xlsx": "XLSX",
+  "admin.bulkProducts.upload.maxSize": "Max {size}",
+  "admin.bulkProducts.upload.maxRows": "{count} rows"
 }

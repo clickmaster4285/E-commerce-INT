@@ -4363,5 +4363,9 @@
   "admin.documentDetail.activity.type.deleted": "ریکارڈ حذف کیا گیا",
   "admin.documentDetail.activity.type.sent": "کسٹمر کو بھیجا گیا",
   "admin.documentDetail.activity.type.returnProcessed": "واپسی پر کارروائی کی گئی",
-  "admin.documentDetail.activity.type.generic": "سرگرمی"
+  "admin.documentDetail.activity.type.generic": "سرگرمی",
+  "admin.bulkProducts.upload.csv": "CSV",
+  "admin.bulkProducts.upload.xlsx": "XLSX",
+  "admin.bulkProducts.upload.maxSize": "Max {size}",
+  "admin.bulkProducts.upload.maxRows": "{count} rows"
 }

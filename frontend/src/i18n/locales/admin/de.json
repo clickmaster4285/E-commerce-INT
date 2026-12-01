@@ -3983,5 +3983,9 @@
   "admin.documentDetail.activity.type.deleted": "Datensatz gelöscht",
   "admin.documentDetail.activity.type.sent": "An Kunden gesendet",
   "admin.documentDetail.activity.type.returnProcessed": "Rückgabe verarbeitet",
-  "admin.documentDetail.activity.type.generic": "Aktivität"
+  "admin.documentDetail.activity.type.generic": "Aktivität",
+  "admin.bulkProducts.upload.csv": "CSV",
+  "admin.bulkProducts.upload.xlsx": "XLSX",
+  "admin.bulkProducts.upload.maxSize": "Max {size}",
+  "admin.bulkProducts.upload.maxRows": "{count} rows"
 }

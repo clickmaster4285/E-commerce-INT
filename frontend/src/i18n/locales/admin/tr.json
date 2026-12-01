@@ -3746,5 +3746,9 @@
   "admin.documentDetail.activity.type.deleted": "Kayıt silindi",
   "admin.documentDetail.activity.type.sent": "Müşteriye gönderildi",
   "admin.documentDetail.activity.type.returnProcessed": "İade işlendi",
-  "admin.documentDetail.activity.type.generic": "Etkinlik"
+  "admin.documentDetail.activity.type.generic": "Etkinlik",
+  "admin.bulkProducts.upload.csv": "CSV",
+  "admin.bulkProducts.upload.xlsx": "XLSX",
+  "admin.bulkProducts.upload.maxSize": "Max {size}",
+  "admin.bulkProducts.upload.maxRows": "{count} rows"
 }

@@ -4312,5 +4312,9 @@
   "admin.documentDetail.activity.type.deleted": "تم حذف السجل",
   "admin.documentDetail.activity.type.sent": "أُرسل إلى العميل",
   "admin.documentDetail.activity.type.returnProcessed": "تمت معالجة الإرجاع",
-  "admin.documentDetail.activity.type.generic": "نشاط"
+  "admin.documentDetail.activity.type.generic": "نشاط",
+  "admin.bulkProducts.upload.csv": "CSV",
+  "admin.bulkProducts.upload.xlsx": "XLSX",
+  "admin.bulkProducts.upload.maxSize": "Max {size}",
+  "admin.bulkProducts.upload.maxRows": "{count} rows"
 }

@@ -4058,5 +4058,9 @@
   "admin.documentDetail.activity.type.deleted": "记录已删除",
   "admin.documentDetail.activity.type.sent": "已发送给客户",
   "admin.documentDetail.activity.type.returnProcessed": "退货已处理",
-  "admin.documentDetail.activity.type.generic": "活动"
+  "admin.documentDetail.activity.type.generic": "活动",
+  "admin.bulkProducts.upload.csv": "CSV",
+  "admin.bulkProducts.upload.xlsx": "XLSX",
+  "admin.bulkProducts.upload.maxSize": "Max {size}",
+  "admin.bulkProducts.upload.maxRows": "{count} rows"
 }

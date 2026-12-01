@@ -4038,5 +4038,9 @@
   "admin.documentDetail.activity.type.deleted": "रिकॉर्ड हटाया गया",
   "admin.documentDetail.activity.type.sent": "ग्राहक को भेजा गया",
   "admin.documentDetail.activity.type.returnProcessed": "वापसी दर्ज हुई",
-  "admin.documentDetail.activity.type.generic": "गतिविधि"
+  "admin.documentDetail.activity.type.generic": "गतिविधि",
+  "admin.bulkProducts.upload.csv": "CSV",
+  "admin.bulkProducts.upload.xlsx": "XLSX",
+  "admin.bulkProducts.upload.maxSize": "Max {size}",
+  "admin.bulkProducts.upload.maxRows": "{count} rows"
 }

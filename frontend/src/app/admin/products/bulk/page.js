@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { toast } from "sonner";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { bulkProductApi } from "@/apis/admin/bulkProductApi";
@@ -10,7 +11,6 @@ import { brandApi } from "@/apis/admin/brandApi";
 import {
   Button,
   Card,
-  PageHeader,
   StatusBadge,
   TableFooter,
   TableHead,
@@ -21,16 +21,20 @@ import {
 } from "@/components/admin/ui";
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   ChevronUp,
   Download,
   FileSpreadsheet,
   FileText,
   History,
+  HardDrive,
   Info,
   Loader2,
   PlusCircle,
   RefreshCw,
+  Rows3,
   Save,
   Search,
   Trash2,
@@ -52,7 +56,7 @@ const TABS = [
 
 const inputClass =
   "h-9 w-full rounded-lg border border-line bg-input px-3 text-[13px] text-fg outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
-const labelClass = "mb-1.5 block text-[12px] font-semibold text-fg-secondary";
+const labelClass = "mb-2 block text-[14px] font-medium text-fg-secondary";
 
 const formatBytes = (bytes = 0) => {
   if (!bytes) return "0 B";
@@ -82,29 +86,40 @@ export default function BulkProductsPage() {
   const [tab, setTab] = useState("import");
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title={t("title")}
-        description={t("description")}
-        backHref="/admin/products"
-        backLabel={__t("admin.productDetail.page.backToProducts")}
-        icon={FileSpreadsheet}
-      />
+    <div className="space-y-4 sm:-mt-2 sm:mb-4">
+      <header className="space-y-3">
+        <Link href="/admin/products" className="inline-flex items-center gap-2 text-[12px] text-fg-muted transition hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <ArrowLeft size={14} className="rtl:rotate-180" aria-hidden="true" />
+          {__t("admin.productDetail.page.backToProducts")}
+        </Link>
+        <div className="flex items-center gap-4">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+            <FileSpreadsheet size={18} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-[22px] font-semibold leading-7 tracking-tight text-fg">{t("title")}</h1>
+            <p className="mt-0.5 text-[13px] leading-5 text-fg-muted">{t("description")}</p>
+          </div>
+        </div>
+      </header>
 
-      <div role="tablist" className="flex flex-wrap gap-2 rounded-xl border border-line bg-card p-2">
+      <div role="tablist" className="flex w-full gap-6 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {TABS.map(({ key, icon: Icon }) => (
           <button
             key={key}
             type="button"
             role="tab"
             aria-selected={tab === key}
+            aria-label={t(`tab.${key}`)}
             onClick={() => setTab(key)}
-            className={`flex h-9 items-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-              tab === key ? "bg-accent text-accent-fg" : "text-fg-secondary hover:bg-row-hover hover:text-fg"
+            className={`relative flex h-11 shrink-0 items-center gap-2 px-1 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent after:absolute after:inset-x-0 after:bottom-[-1px] after:h-0.5 after:rounded-full after:content-[''] ${
+              tab === key
+                ? "font-medium text-accent after:bg-accent"
+                : "text-fg-muted hover:bg-accent-soft/30 hover:text-fg"
             }`}
           >
             <Icon size={16} aria-hidden="true" />
-            {t(`tab.${key}`)}
+            <span className="whitespace-nowrap">{t(`tab.${key}`)}</span>
           </button>
         ))}
       </div>
@@ -119,22 +134,41 @@ export default function BulkProductsPage() {
 function Stepper({ t, step }) {
   const steps = ["upload", "preview", "confirm", "result"];
   return (
-    <ol className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
+    <ol className="flex items-center border-b border-line px-6 py-4">
       {steps.map((key, index) => {
         const number = index + 1;
         const active = step === number;
         const done = step > number;
         return (
-          <li key={key} className="flex items-center gap-2">
+          <li key={key} className="flex min-w-0 flex-1 items-center gap-2">
             <span
-              className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold ${
-                active || done ? "bg-accent text-accent-fg" : "bg-subtle text-fg-muted"
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold ${
+                done
+                  ? "bg-accent text-accent-fg"
+                  : active
+                    ? "bg-accent/10 text-accent border border-accent"
+                    : "bg-subtle text-fg-muted"
               }`}
             >
-              {done ? <CheckCircle2 size={14} aria-hidden="true" /> : number}
+              {done ? (
+                <CheckCircle2 size={18} aria-hidden="true" />
+              ) : (
+                <span className="flex items-center justify-center w-4 h-4">{number}</span>
+              )}
             </span>
-            <span className={`text-[12px] ${active ? "font-semibold text-fg" : "text-fg-muted"}`}>{t(`step.${key}`)}</span>
-            {index < steps.length - 1 ? <span className="ms-2 h-px w-4 bg-line sm:w-8" aria-hidden="true" /> : null}
+            <span className={`${active ? "inline" : "hidden sm:inline"} whitespace-nowrap text-[12px] ${active ? "font-medium text-fg" : "text-fg-muted"} ${done ? "opacity-100" : active ? "" : "opacity-75"}`}>
+              {t(`step.${key}`)}
+            </span>
+            {index < steps.length - 1 ? (
+              <span
+                className={`mx-3 h-[2px] min-w-2 flex-1 rounded-full ${
+                  done
+                    ? "bg-accent"
+                    : "bg-line"
+                }`}
+                aria-hidden="true"
+              />
+            ) : null}
           </li>
         );
       })}
@@ -512,12 +546,12 @@ function ImportPanel({ t }) {
   };
 
   return (
-    <Card>
+    <Card className="overflow-hidden rounded-xl shadow-sm">
       <Stepper t={t} step={step} />
       {localError ? <p className="px-5 pt-4 text-[12px] text-danger-text">{localError}</p> : null}
 
       {step === 1 ? (
-        <div className="space-y-5 p-5">
+        <div className="space-y-6 p-6">
           <div
             onDragOver={(event) => { event.preventDefault(); setDragActive(true); }}
             onDragLeave={() => setDragActive(false)}
@@ -526,47 +560,46 @@ function ImportPanel({ t }) {
               setDragActive(false);
               pickFile(event.dataTransfer.files?.[0]);
             }}
-            className={`flex min-h-[200px] flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center transition ${
-              dragActive ? "border-accent bg-accent-soft" : "border-line bg-input"
+            role="group"
+            aria-label={file ? file.name : t("upload.title")}
+            className={`flex h-auto min-h-[312px] flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed px-6 py-[clamp(24px,4.5vh,40px)] text-center outline-none transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-card md:h-[286px] md:min-h-0 ${
+              file
+                ? dragActive
+                  ? "border-success bg-success-soft"
+                  : "border-success/50 bg-success-soft/70 hover:border-success hover:bg-success-soft"
+                : dragActive
+                  ? "border-accent bg-accent/10"
+                  : "border-accent/40 bg-accent/5 hover:border-accent/70 hover:bg-accent/10"
             }`}
           >
-            <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-card text-fg-muted">
-              <Upload size={20} aria-hidden="true" />
-            </span>
-            <p className="text-[13px] font-semibold text-fg">{t("upload.title")}</p>
-            <p className="max-w-[52ch] text-[12px] text-fg-muted">{t("upload.hint")}</p>
-            <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-accent px-4 text-[13px] font-semibold text-accent-fg focus-within:ring-2 focus-within:ring-accent">
-              <input
-                type="file"
-                accept=".csv,.xlsx"
-                className="hidden"
-                onChange={(event) => pickFile(event.target.files?.[0])}
-              />
-              {t("upload.browse")}
-            </label>
-          </div>
-
-          {file ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-card p-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <FileSpreadsheet size={18} className="shrink-0 text-fg-muted" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-semibold text-fg">{file.name}</p>
-                  <p className="text-[12px] text-fg-muted">{formatBytes(file.size)} · {file.type || file.name.split(".").pop()}</p>
+            {file ? (
+              <>
+                <span className="flex h-[52px] w-[52px] items-center justify-center rounded-full border border-success/40 bg-card text-success">
+                  <CheckCircle2 size={22} aria-hidden="true" />
+                </span>
+                <p className="w-full max-w-full truncate text-[16px] font-medium text-fg" title={file.name}>{file.name}</p>
+                <p className="text-[14px] text-fg-muted">
+                  {file.name.split(".").pop()?.toUpperCase()} · {formatBytes(file.size)} · Ready to validate
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <Button
+                    variant="secondary"
+                    icon={RefreshCw}
+                    className="h-9"
+                    onClick={() => document.getElementById("bulk-replace-input")?.click()}
+                  >
+                    Replace file
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setFile(null)}
+                    className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 text-[13px] font-semibold text-danger transition hover:border-danger/30 hover:bg-danger-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    aria-label="Remove file"
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                    Remove
+                  </button>
                 </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" onClick={() => document.getElementById("bulk-replace-input")?.click()}>
-                  {t("upload.change")}
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setFile(null)}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-fg-muted transition hover:bg-danger-soft hover:text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  aria-label={t("upload.remove")}
-                >
-                  <Trash2 size={16} aria-hidden="true" />
-                </button>
                 <input
                   id="bulk-replace-input"
                   type="file"
@@ -574,54 +607,130 @@ function ImportPanel({ t }) {
                   className="hidden"
                   onChange={(event) => pickFile(event.target.files?.[0])}
                 />
-              </div>
-            </div>
-          ) : null}
-
-          <div className="flex flex-wrap gap-3 border-t border-line pt-4">
-            <Button variant="secondary" icon={FileText} onClick={() => bulkProductApi.downloadTemplate("csv").catch((error) => toast.error(errMessage(error, t("error.failed"))))}>
-              {t("upload.templateCsv")}
-            </Button>
-            <Button variant="secondary" icon={FileSpreadsheet} onClick={() => bulkProductApi.downloadTemplate("xlsx").catch((error) => toast.error(errMessage(error, t("error.failed"))))}>
-              {t("upload.templateExcel")}
-            </Button>
+                {dragActive ? <p className="text-[13px] font-medium text-success">Drop to replace file</p> : null}
+              </>
+            ) : (
+              <>
+                <span className="flex h-[52px] w-[52px] items-center justify-center rounded-xl border border-line bg-card text-accent shadow-sm">
+                  <Upload size={22} aria-hidden="true" />
+                </span>
+                <p className="text-[16px] font-medium text-fg">{t("upload.title")}</p>
+                <p className="-mt-0.5 text-[14px] text-fg-muted">{t("upload.hint")}</p>
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                  <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-card px-2.5 text-[12px] font-medium text-fg-muted">
+                    <FileText size={14} aria-hidden="true" />
+                    {t("upload.csv")}
+                  </span>
+                  <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-card px-2.5 text-[12px] font-medium text-fg-muted">
+                    <FileSpreadsheet size={14} aria-hidden="true" />
+                    {t("upload.xlsx")}
+                  </span>
+                  <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-card px-2.5 text-[12px] font-medium text-fg-muted">
+                    <HardDrive size={14} aria-hidden="true" />
+                    {t("upload.maxSize", { size: "10 MB" })}
+                  </span>
+                  <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-card px-2.5 text-[12px] font-medium text-fg-muted">
+                    <Rows3 size={14} aria-hidden="true" />
+                    {t("upload.maxRows", { count: "5,000" })}
+                  </span>
+                </div>
+                <label className="mt-2 inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-accent px-5 text-[13px] font-semibold text-accent-fg focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-card">
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx"
+                    className="hidden"
+                    onChange={(event) => pickFile(event.target.files?.[0])}
+                  />
+                  {t("upload.browse")}
+                </label>
+              </>
+            )}
           </div>
 
-          <div className="space-y-3 border-t border-line pt-4">
-            <div>
-              <label className={labelClass}>{t("settings.mode")}</label>
-              <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-4 border-t border-line pt-4">
+            <div className="space-y-3">
+              <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                <label className="mb-0 block text-[14px] font-medium text-fg-secondary">{t("settings.mode")}</label>
+                <div className="flex min-w-0 items-center gap-2 text-fg-muted md:max-w-[65%]">
+                  <Info size={14} className="shrink-0" aria-hidden="true" />
+                  <span className="text-[13px] md:truncate" title={t("settings.matchHint")}>{t("settings.matchHint")}</span>
+                </div>
+              </div>
+              <div className="grid items-stretch gap-3 sm:grid-cols-3">
                 {["create_only", "update_only", "create_update"].map((mode) => (
-                  <button
+                  <div
                     key={mode}
-                    type="button"
-                    onClick={() => setImportMode(mode)}
-                    className={`rounded-lg border p-3 text-start text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                      importMode === mode ? "border-accent bg-accent-soft text-accent" : "border-line bg-card text-fg-secondary hover:bg-row-hover"
+                    aria-label={t(`settings.${mode === "create_only" ? "createOnly" : mode === "update_only" ? "updateOnly" : "createUpdate"}`)}
+                    className={`h-full rounded-[10px] border px-4 py-3.5 text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                      importMode === mode
+                        ? "border-[1.5px] border-accent bg-accent/5"
+                        : "border-line hover:border-accent/60"
                     }`}
+                    onClick={() => setImportMode(mode)}
                   >
-                    {t(`settings.${mode === "create_only" ? "createOnly" : mode === "update_only" ? "updateOnly" : "createUpdate"}`)}
-                  </button>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name="import-mode"
+                        value={mode}
+                        checked={importMode === mode}
+                        className="hidden"
+                        onChange={() => setImportMode(mode)}
+                      />
+                      <span
+                        className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-2 ${
+                          importMode === mode ? "border-accent bg-accent text-accent-fg" : "border-line text-transparent"
+                        } transition-colors`}
+                      >
+                        {importMode === mode && <CheckCircle2 size={12} />}
+                      </span>
+                      <span className="text-[14px] font-medium text-fg">
+                        {t(
+                          `settings.${mode === "create_only"
+                            ? "createOnly"
+                            : mode === "update_only"
+                            ? "updateOnly"
+                            : "createUpdate"}`
+                        )}
+                      </span>
+                    </div>
+                    <p
+                      className="mt-1.5 truncate whitespace-nowrap text-[13px] leading-[1.5] text-fg-muted"
+                      title={mode === "create_only" ? "New products will be created. SKU must be unique." : mode === "update_only" ? "Existing products will be updated by SKU. SKU must exist." : "New products created or existing updated by SKU."}
+                    >
+                      {mode === "create_only"
+                        ? "New products will be created. SKU must be unique."
+                        : mode === "update_only"
+                        ? "Existing products will be updated by SKU. SKU must exist."
+                        : "New products created or existing updated by SKU."}
+                    </p>
+                  </div>
                 ))}
               </div>
             </div>
-            <p className="text-[12px] text-fg-muted">{t("settings.matchHint")}</p>
           </div>
-
-          <div className="flex justify-end border-t border-line pt-4">
+          <div className="flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-end">
+            {(!file || previewMutation.isPending) && (
+              <span className="flex w-full items-center gap-1.5 text-[13px] text-fg-muted sm:w-auto">
+                <Info size={14} aria-hidden="true" />
+                Upload a file to continue
+              </span>
+            )}
             <Button
+              className="h-10 min-w-[112px] disabled:cursor-not-allowed disabled:opacity-70"
               disabled={!file || previewMutation.isPending}
               onClick={() => file && previewMutation.mutate({ selected: file, settings: { importMode, matchField: "sku" } })}
             >
               {previewMutation.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
               {t("action.next")}
+              <ArrowRight size={16} aria-hidden="true" />
             </Button>
           </div>
         </div>
       ) : null}
 
       {step === 2 && preview ? (
-        <div className="space-y-5 p-5">
+        <div className="space-y-6 p-6">
           <datalist id="bulk-category-options">
             {categoryOptions.map((item) => {
               const id = item._id || item.value;
@@ -643,15 +752,15 @@ function ImportPanel({ t }) {
               ["dashboard.totalErrors", liveSummary.totalErrors],
               ["dashboard.corrected", liveSummary.correctedRows],
             ].map(([label, value]) => (
-              <div key={label} className="rounded-xl border border-line bg-input p-3">
-                <p className="text-[11px] uppercase tracking-wide text-fg-muted">{t(label)}</p>
-                <p className="mt-1 text-[22px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
+              <div key={label} className="py-1">
+                <p className="text-[12px] font-medium text-fg-muted">{t(label)}</p>
+                <p className="mt-1 text-[20px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
               </div>
             ))}
           </div>
 
           {needsFix > 0 ? (
-            <p className="text-[12px] text-fg-secondary">{t("dashboard.attention", { rows: needsFix, errors: totalErrors })}</p>
+            <p className="text-[13px] text-fg-secondary">{t("dashboard.attention", { rows: needsFix, errors: totalErrors })}</p>
           ) : (
             <p className="flex items-center gap-1.5 text-[12px] text-success">
               <CheckCircle2 size={14} aria-hidden="true" />
@@ -660,7 +769,7 @@ function ImportPanel({ t }) {
           )}
 
           {missingColumns.length ? (
-            <div className="flex gap-2 rounded-xl border border-warning-soft bg-warning-soft p-3 text-[12px] text-warning">
+            <div className="flex gap-3 border-y border-warning-soft py-4 text-[13px] text-warning">
               <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="text-[13px] font-semibold">{t("validation.missingColumnsTitle")}</p>
@@ -679,7 +788,7 @@ function ImportPanel({ t }) {
           ) : null}
 
           {unmatchedColumns.length ? (
-            <div className="flex gap-2 rounded-xl border border-line bg-input p-3 text-[12px] text-fg-secondary">
+            <div className="flex gap-3 border-b border-line py-4 text-[13px] text-fg-secondary">
               <Info size={15} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="font-semibold text-fg">{t("validation.unmatchedTitle")}</p>
@@ -690,7 +799,7 @@ function ImportPanel({ t }) {
           ) : null}
 
           {duplicateColumns.length ? (
-            <div className="flex gap-2 rounded-xl border border-line bg-input p-3 text-[12px] text-fg-secondary">
+            <div className="flex gap-3 border-b border-line py-4 text-[13px] text-fg-secondary">
               <Info size={15} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="font-semibold text-fg">{t("validation.duplicateTitle")}</p>
@@ -705,7 +814,7 @@ function ImportPanel({ t }) {
           ) : null}
 
           {newCategoryCount || newBrandCount ? (
-            <div className="flex gap-2 rounded-xl border border-line bg-input p-3 text-[12px] text-fg-secondary">
+            <div className="flex gap-3 border-b border-line py-4 text-[13px] text-fg-secondary">
               <PlusCircle size={15} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="font-semibold text-fg">{t("validation.autoCreateTitle")}</p>
@@ -720,14 +829,14 @@ function ImportPanel({ t }) {
             </div>
           ) : null}
 
-          <div className="flex flex-col gap-3 border-t border-line pt-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 border-t border-line pt-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap gap-2" role="group" aria-label={t("corrections.filterLabel")}>
               {["errors", "valid", "corrected", "all"].map((key) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => { setRowsFilter(key); setRowsPage(1); }}
-                  className={`h-8 rounded-lg px-3 text-[12px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  className={`h-9 rounded-lg px-3 text-[12px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     rowsFilter === key ? "bg-accent text-accent-fg" : "bg-input text-fg-secondary hover:bg-row-hover"
                   }`}
                 >
@@ -773,7 +882,7 @@ function ImportPanel({ t }) {
           </div>
 
           {selected.size > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-input p-3">
+            <div className="flex flex-wrap items-center gap-2 border-y border-line py-3">
               <span className="text-[12px] font-semibold text-fg-secondary">{t("corrections.bulkTitle")}:</span>
               <input
                 list="bulk-category-options"
@@ -799,13 +908,13 @@ function ImportPanel({ t }) {
           ) : null}
 
           {rowsQuery.isLoading ? (
-            <p className="flex items-center gap-2 rounded-lg border border-line bg-input p-4 text-[13px] text-fg-muted">
+            <p className="flex items-center gap-2 py-3 text-[13px] text-fg-muted">
               <Loader2 size={16} className="animate-spin" aria-hidden="true" />
               {t("corrections.loading")}
             </p>
           ) : rowItems.length ? (
             <TableScroll>
-              <table className="w-full min-w-[900px] border-collapse">
+              <table className="w-full min-w-[900px] border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
                 <TableHead>
                   <Th>
                     <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} aria-label={t("corrections.selectAll")} />
@@ -959,7 +1068,7 @@ function ImportPanel({ t }) {
               </table>
             </TableScroll>
           ) : (
-            <div className="rounded-xl border border-line bg-input p-5 text-center">
+          <div className="border-y border-line py-8 text-center">
               <p className="text-[13px] font-semibold text-fg">{rowsFilter === "errors" ? t("corrections.emptyErrors") : t("corrections.empty")}</p>
               <p className="mt-1 text-[12px] text-fg-muted">{t("corrections.emptyHint")}</p>
             </div>
@@ -979,7 +1088,7 @@ function ImportPanel({ t }) {
             </div>
           ) : null}
 
-          <div className="rounded-xl border border-line bg-input p-4">
+          <div className="border-b border-line pb-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-[13px] font-semibold text-fg">{t("confirm.title")}</p>
@@ -987,7 +1096,7 @@ function ImportPanel({ t }) {
               </div>
               <span className="rounded-md bg-card px-2 py-1 text-[11px] font-semibold text-fg-secondary">{modeLabel}</span>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
               {[
                 ["confirm.totalRows", liveSummary.totalRows],
                 ["confirm.newProducts", liveSummary.newProducts],
@@ -995,9 +1104,9 @@ function ImportPanel({ t }) {
                 ["confirm.validProducts", liveSummary.validRows],
                 ["confirm.invalidRows", liveSummary.invalidRows],
               ].map(([label, value]) => (
-                <div key={label} className="rounded-lg border border-line bg-card p-2.5">
-                  <p className="text-[11px] text-fg-muted">{t(label)}</p>
-                  <p className="mt-0.5 text-[16px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
+                <div key={label} className="py-1">
+                  <p className="text-[12px] text-fg-muted">{t(label)}</p>
+                  <p className="mt-1 text-[18px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
                 </div>
               ))}
             </div>
@@ -1045,21 +1154,31 @@ function ImportPanel({ t }) {
       ) : null}
 
       {step === 3 && (
-        <div className="space-y-5 p-5">
+        <div className="space-y-6 p-6">
           <p className="text-[13px] text-fg-secondary">{t("confirm.summary")}</p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-lg border border-line p-3"><p className="text-[12px] text-fg-muted">{t("result.total")}</p><p className="text-[18px] font-semibold">{summary.totalRows ?? 0}</p></div>
-            <div className="rounded-lg border border-line p-3"><p className="text-[12px] text-fg-muted">{t("preview.new")}</p><p className="text-[18px] font-semibold">{summary.newProducts ?? 0}</p></div>
-            <div className="rounded-lg border border-line p-3"><p className="text-[12px] text-fg-muted">{t("preview.update")}</p><p className="text-[18px] font-semibold">{summary.productsToUpdate ?? 0}</p></div>
-            <div className="rounded-lg border border-line p-3"><p className="text-[12px] text-fg-muted">{t("preview.invalid")}</p><p className="text-[18px] font-semibold">{summary.invalidRows ?? 0}</p></div>
+            {[
+              ["confirm.totalRows", liveSummary.totalRows],
+              ["confirm.newProducts", liveSummary.newProducts],
+              ["confirm.toUpdate", liveSummary.productsToUpdate],
+              ["confirm.validProducts", liveSummary.validRows],
+              ["confirm.invalidRows", liveSummary.invalidRows],
+            ].map(([label, value]) => (
+              <div key={label} className="py-1">
+                <p className="text-[12px] text-fg-muted">{t(label)}</p>
+                <p className="mt-1 text-[20px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
+              </div>
+            ))}
           </div>
-          <div className="rounded-lg bg-input p-3 text-[12px] text-fg-secondary">{t("settings.mode")}: {t(`settings.${importMode === "create_only" ? "createOnly" : importMode === "update_only" ? "updateOnly" : "createUpdate"}`)}</div>
+          <div className="border-b border-line pb-4 text-[13px] text-fg-muted">
+            <span>{t("settings.mode")}: {t(`settings.${importMode === "create_only" ? "createOnly" : importMode === "update_only" ? "updateOnly" : "createUpdate"}`)}</span>
+          </div>
           <div className="space-y-2">
             <div className="flex items-center justify-between text-[12px] text-fg-muted">
               <span>{t("confirm.progress")}</span>
               <span className="tabular-nums">{currentJob?.progress ?? 0}%</span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-subtle">
+            <div className="h-2 rounded-full overflow-hidden bg-subtle my-2">
               <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${currentJob?.progress ?? 0}%` }} />
             </div>
           </div>
@@ -1071,20 +1190,20 @@ function ImportPanel({ t }) {
       )}
 
       {step === 4 && currentJob ? (
-        <div className="space-y-5 p-5">
+        <div className="space-y-6 p-6">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
               ["total", currentJob.totalRows], ["created", currentJob.successCount],
               ["updated", currentJob.updatedCount], ["failed", currentJob.failedCount],
               ["skipped", currentJob.skippedCount],
             ].map(([label, value]) => (
-              <div key={label} className="rounded-lg border border-line p-3">
+              <div key={label} className="py-1">
                 <p className="text-[12px] text-fg-muted">{t(`result.${label}`)}</p>
                 <p className="mt-1 text-[20px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
               </div>
             ))}
           </div>
-          <div className="flex flex-wrap gap-3 border-t border-line pt-4">
+          <div className="flex flex-wrap gap-3 border-t border-line pt-6">
             <Button variant="secondary" icon={Download} onClick={() => bulkProductApi.downloadErrorReport(currentJob.id).catch(() => toast.error(t("error.failed")))}>
               {t("result.failedRows")}
             </Button>
@@ -1135,8 +1254,8 @@ function ExportPanel({ t }) {
   const setFilter = (key, value) => setFilters((previous) => ({ ...previous, [key]: value }));
 
   return (
-    <Card>
-      <div className="space-y-5 p-5">
+    <Card className="overflow-hidden rounded-xl shadow-sm">
+      <div className="space-y-6 p-6">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label className={labelClass}>{t("export.category")}</label>
@@ -1189,16 +1308,16 @@ function ExportPanel({ t }) {
           </div>
         </div>
 
-        <div>
+        <div className="flex flex-col gap-3 border-t border-line pt-5">
           <p className={labelClass}>{t("export.columns")}</p>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-2">
             {EXPORT_COLUMNS.map((column) => (
-              <label key={column} className="flex items-center gap-2 text-[12px] text-fg-secondary">
+              <label key={column} className="flex items-center gap-2 rounded-md px-3 py-1.5 text-[12px] text-fg-secondary transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                 <input
                   type="checkbox"
                   checked={columns.includes(column)}
                   onChange={(event) => setColumns((previous) => event.target.checked ? [...previous, column] : previous.filter((item) => item !== column))}
-                  className="h-4 w-4"
+                  className="h-3.5 w-3.5 rounded accordion"
                   style={{ accentColor: "var(--accent)" }}
                 />
                 {column}
@@ -1215,7 +1334,7 @@ function ExportPanel({ t }) {
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        <div className="flex flex-wrap items-center gap-3 border-t border-line pt-6">
           <Button
             icon={FileSpreadsheet}
             disabled={exportMutation.isPending || !columns.length}
@@ -1262,8 +1381,8 @@ function HistoryPanel({ t }) {
   const pagination = query.data?.pagination || { page: 1, pages: 1, total: 0 };
 
   return (
-    <Card>
-      <div className="flex flex-wrap gap-3 p-5">
+    <Card className="overflow-hidden rounded-xl shadow-sm">
+      <div className="flex flex-wrap gap-3 border-b border-line p-6">
         <div className="relative min-w-[220px] flex-1">
           <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
           <input className={`${inputClass} ps-9`} placeholder={t("export.search")} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
@@ -1282,12 +1401,12 @@ function HistoryPanel({ t }) {
         <Button variant="secondary" icon={RefreshCw} onClick={() => query.refetch()}>{t("action.refresh")}</Button>
       </div>
 
-      {query.isLoading ? <div className="px-5 pb-5 text-[13px] text-fg-muted"><Loader2 size={16} className="inline animate-spin" aria-hidden="true" /> …</div> : null}
-      {!query.isLoading && !items.length ? <p className="px-5 pb-5 text-[13px] text-fg-muted">{t("history.empty")}</p> : null}
+      {query.isLoading ? <div className="px-6 py-5 text-[13px] text-fg-muted"><Loader2 size={16} className="inline animate-spin" aria-hidden="true" /> …</div> : null}
+      {!query.isLoading && !items.length ? <p className="px-6 py-8 text-center text-[13px] text-fg-muted">{t("history.empty")}</p> : null}
 
       {items.length ? (
         <TableScroll>
-          <table className="w-full min-w-[980px] border-collapse">
+          <table className="w-full min-w-[980px] border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
             <TableHead>
               <Th>{t("history.file")}</Th>
               <Th>{t("history.type")}</Th>

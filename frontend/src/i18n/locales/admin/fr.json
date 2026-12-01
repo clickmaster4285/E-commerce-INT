@@ -4032,5 +4032,9 @@
   "admin.documentDetail.activity.type.deleted": "Enregistrement supprimé",
   "admin.documentDetail.activity.type.sent": "Envoyé au client",
   "admin.documentDetail.activity.type.returnProcessed": "Retour traité",
-  "admin.documentDetail.activity.type.generic": "Activité"
+  "admin.documentDetail.activity.type.generic": "Activité",
+  "admin.bulkProducts.upload.csv": "CSV",
+  "admin.bulkProducts.upload.xlsx": "XLSX",
+  "admin.bulkProducts.upload.maxSize": "Max {size}",
+  "admin.bulkProducts.upload.maxRows": "{count} rows"
 }
