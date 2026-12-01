@@ -7,6 +7,7 @@ const Category = require("../models/Category");
 const Brand = require("../models/Brand");
 const Tag = require("../models/Tag");
 const BulkImportJob = require("../models/BulkImportJob");
+const BulkImportError = require("../models/BulkImportError");
 const { getNextSku } = require("../utils/skuHelper");
 const { uploadDirFor } = require("../utils/uploadPaths");
 const { queueTranslationSync } = require("../utils/translationService");
@@ -16,6 +17,10 @@ const log = require("../utils/logger");
 const { getStoreId } = require("../utils/tenantContext");
 
 const normalizeSku = (value) => String(value || "").replace(/\s+/g, " ").trim();
+const normalizeImportStatus = (value, fallback = "active") => {
+  const status = String(value || "").trim().toLowerCase();
+  return ["active", "inactive"].includes(status) ? status : fallback;
+};
 
 const resolveMissingSkus = async (prepared = []) => {
   const storeId = getStoreId();
@@ -406,6 +411,72 @@ const ROW_ERROR_SUGGESTIONS = {
   image_url: "Use a full image link starting with http:// or https://.",
 };
 
+const errorTypeFor = ({ field, kind, code } = {}) => {
+  const key = String(field || "").toLowerCase();
+  const type = String(kind || "").toLowerCase();
+  if (key === "sku" && ["duplicate", "11000", "duplicate_key"].includes(type)) return "duplicate_sku";
+  if (key === "sku" && ["empty", "missing_column", "required"].includes(type)) return "missing_sku";
+  if (key === "name" && ["empty", "missing_column", "required"].includes(type)) return "missing_product_name";
+  if (type === "database_validation" || /validation|mongo|11000/i.test(String(code || ""))) return "database_validation";
+  if (["selling_price", "cost_price", "compare_at_price"].includes(key)) return "invalid_price";
+  if (key === "category") return "invalid_category";
+  if (key === "brand") return "invalid_brand";
+  if (["quantity", "stock"].includes(key)) return "invalid_stock";
+  if (FIELD_DEFINITIONS.some((fieldDefinition) => fieldDefinition.key === key && fieldDefinition.group === "variant")) return "variant_errors";
+  return "other_errors";
+};
+
+const rowSaveErrors = (error, item) => {
+  const validationErrors = error?.name === "ValidationError" ? Object.values(error.errors || {}) : [];
+  if (validationErrors.length) {
+    return validationErrors.map((validationError) => {
+      const field = validationError.path || "import";
+      const label = fieldLabelFor(field);
+      const kind = validationError.kind || "database_validation";
+      const message = kind === "required"
+        ? `${label} is required.`
+        : field === "status" && kind === "enum"
+          ? "Choose Active or Inactive."
+          : `${label} is not valid.`;
+      return {
+        row: item.row,
+        field,
+        fieldLabel: label,
+        kind: "database_validation",
+        code: String(kind),
+        errorType: errorTypeFor({ field, kind: "database_validation", code: kind }),
+        message,
+        suggested: field === "status" ? "Use Active or Inactive." : ROW_ERROR_SUGGESTIONS[field] || `Review the ${label.toLowerCase()} value.`,
+        name: item.record?.name || "",
+        sku: item.record?.sku || "",
+        status: "failed",
+      };
+    });
+  }
+
+  const duplicate = Number(error?.code) === 11000;
+  const field = duplicate && error?.keyPattern?.sku ? "sku" : Object.keys(error?.keyPattern || {})[0] || error?.path || "import";
+  const label = fieldLabelFor(field);
+  const message = duplicate && field === "sku"
+    ? "This SKU already exists in this store."
+    : error?.name === "CastError"
+      ? `Enter a valid ${label.toLowerCase()}.`
+      : "The row could not be saved because of a database validation issue.";
+  return [{
+    row: item.row,
+    field,
+    fieldLabel: label,
+    kind: duplicate ? "duplicate" : "database_validation",
+    code: duplicate ? "11000" : String(error?.code || error?.name || "DATABASE_VALIDATION"),
+    errorType: errorTypeFor({ field, kind: duplicate ? "duplicate" : "database_validation", code: error?.code || error?.name }),
+    message,
+    suggested: duplicate && field === "sku" ? ROW_ERROR_SUGGESTIONS.sku : ROW_ERROR_SUGGESTIONS[field] || "Review this row and try again.",
+    name: item.record?.name || "",
+    sku: item.record?.sku || "",
+    status: "failed",
+  }];
+};
+
 const validateRows = async ({ rows = [], mapping = {}, importMode = "create_update", corrections = {} }) => {
   const lookups = await buildLookups();
   const mappedTargets = new Set(Object.values(mapping || {}).filter(Boolean));
@@ -452,12 +523,17 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
   // ==========================================================
   const storeId = getStoreId();
   const existingDbSkus = new Set();
+  const existingMap = new Map();
   if (storeId) {
     const dbSkus = await Variant.find({
-      sku: { $in: [...skuCountMap.keys()] },
+      sku: { $in: [...new Set(allSkus)] },
       is_deleted: { $ne: true },
     }).lean();
-    dbSkus.forEach((v) => existingDbSkus.add(String(v.sku).toLowerCase()));
+    dbSkus.forEach((variant) => {
+      const key = String(variant.sku).toLowerCase();
+      existingDbSkus.add(key);
+      existingMap.set(key, variant);
+    });
   }
 
   // ==========================================================
@@ -608,31 +684,11 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
     const skuCount = fileSkuCounts.get(originalLower) || 0;
     const isFileDuplicate = skuCount > 1;
 
-    // Check if this SKU exists in database for current store
-    const skuExistsInDb = storeId && existingDbSkus.has(originalLower);
-
-    // Decision: generate new SKU if:
-    // - SKU is a file duplicate (not the first occurrence)
-    // - SKU exists in database
-    // - SKU is empty/missing (handled elsewhere)
-    if (isFileDuplicate && !fileSkuFirstOccurrence.has(originalLower)) {
-      // This is NOT the first occurrence of a duplicate SKU in the file
-      // Generate a unique SKU
-      const generated = await generateUniqueSkuForOriginal(originalLower);
-      record.sku = generated;
-      sku = generated;
-    } else if (skuExistsInDb) {
-      // This SKU exists in database - generate new SKU
-      const generated = await generateUniqueSkuForOriginal(originalLower);
-      record.sku = generated;
-      sku = generated;
-    } else if (!originalSku) {
-      // Empty SKU - generate new SKU (this is handled by the earlier missing SKU logic)
-      // Don't add error here, let processBatch handle it
+    // Keep the first occurrence and flag later rows with the same SKU.
+    const firstOccurrence = fileSkuFirstOccurrence.get(originalLower);
+    if (isFileDuplicate && firstOccurrence !== rowNumber - 2) {
+      addError("sku", "duplicate", `Duplicate SKU in file: ${originalSku}.`);
     }
-
-    // The existing seenSkus check below will now see the (possibly new) SKU
-    // and won't flag it as duplicate since it's unique
 
     const sellingPriceEmpty = isEmptyValue(record.selling_price);
     const sellingPrice = toNumberValue(record.selling_price);
@@ -706,7 +762,10 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
       existingProductId: existing ? String(existing.product_id) : null,
       action,
       rowErrors,
-    const valid = results.filter((item) => item.rowErrors.length === 0);
+    });
+  }
+
+  const valid = results.filter((item) => item.rowErrors.length === 0);
   const duplicateRows = results.filter((item) => item.rowErrors.some((error) => error.kind === "duplicate")).length;
   const totalErrors = results.reduce((sum, item) => sum + item.rowErrors.length, 0);
   const correctedRows = results.filter((item) => item.corrected && item.rowErrors.length === 0).length;
@@ -834,6 +893,7 @@ const variantDescriptionFor = (record = {}) => {
 const processBatch = async (items, stats, importSkus = new Set(), jobId) => {
   for (const item of items) {
     const record = item.record;
+    let createdProductId = null;
     try {
       if (item.action === "update" && item.existingProductId) {
         const product = await Product.findById(item.existingProductId);
@@ -845,7 +905,8 @@ const processBatch = async (items, stats, importSkus = new Set(), jobId) => {
         if (record.description !== undefined) product.description = record.description || "";
         if (record.category_id) product.category_id = record.category_id;
         if (record.brand_id) product.brand_id = record.brand_id;
-        if (record.status && ["active", "inactive"].includes(String(record.status).toLowerCase())) product.status = record.status;
+        const normalizedStatus = normalizeImportStatus(record.status, "");
+        if (normalizedStatus) product.status = normalizedStatus;
         if (record.tax !== undefined) product.tax = record.tax;
         if (Array.isArray(record.tag_names)) product.tag_ids = await resolveTags(record.tag_names);
         product.updatedby = stats.actorId || null;
@@ -880,11 +941,12 @@ const processBatch = async (items, stats, importSkus = new Set(), jobId) => {
           description: record.description || "",
           category_id: record.category_id,
           brand_id: record.brand_id,
-          status: record.status || "active",
+          status: normalizeImportStatus(record.status),
           tax: record.tax || 0,
           tag_ids: await resolveTags(record.tag_names),
           createdby: stats.actorId || null,
         });
+        createdProductId = product._id;
         await Variant.create({
           product_id: product._id,
           sku: sku,
@@ -901,17 +963,15 @@ const processBatch = async (items, stats, importSkus = new Set(), jobId) => {
         stats.created += 1;
       }
     } catch (error) {
+      if (createdProductId) {
+        try {
+          await Product.deleteOne({ _id: createdProductId });
+        } catch (cleanupError) {
+          log.error({ err: cleanupError, row: item.row, productId: createdProductId }, "[bulkImport] failed to roll back incomplete product");
+        }
+      }
       stats.failed += 1;
-      stats.rowErrors.push({
-        row: item.row,
-        field: "import",
-        fieldLabel: "Import",
-        kind: "import",
-        message: "This row could not be saved.",
-        suggested: "Check the row values and try again.",
-        name: record?.name || "",
-        sku: record?.sku || "",
-      });
+      stats.rowErrors.push(...rowSaveErrors(error, item));
       log.warn({ err: error, row: item.row }, "[bulkImport] row failed");
     }
   }
@@ -928,6 +988,7 @@ const processImportJob = async (jobId) => {
 
   const stats = { created: 0, updated: 0, failed: 0, skipped: 0, actorId: job.createdby, rowErrors: [] };
   try {
+    await BulkImportError.deleteMany({ jobId: job._id });
     const parsed = parseJobFile(job);
     const validation = await validateRows({
       rows: parsed.rows,
@@ -976,7 +1037,6 @@ const processImportJob = async (jobId) => {
     job.validRows = importableRows.length;
     job.invalidRows = finalRows.length - importableRows.length;
     job.duplicateRows = allErrors.filter((error) => error.kind === "duplicate").length;
-    job.totalErrors = allErrors.length;
     job.correctedRows = importableRows.filter((item) => item.corrected).length;
     job.newProducts = importableRows.filter((item) => item.action === "create").length;
     job.existingProducts = importableRows.filter((item) => item.action === "update").length;
@@ -997,8 +1057,31 @@ const processImportJob = async (jobId) => {
     job.failedCount = stats.failed;
     job.successCount = stats.created;
     job.updatedCount = stats.updated;
-    job.rowErrors = [...allErrors, ...stats.rowErrors].slice(0, MAX_ERRORS);
-    await writeErrorReport(job, { rows: finalRows, rowErrors: job.rowErrors });
+    const storedErrors = [
+      ...allErrors.map((error) => ({ ...error, status: "skipped" })),
+      ...stats.rowErrors,
+    ].map((error) => ({
+      jobId: job._id,
+      row: Number(error.row) || 0,
+      name: error.name || "",
+      sku: error.sku || "",
+      field: error.field || "import",
+      fieldLabel: error.fieldLabel || fieldLabelFor(error.field),
+      errorType: error.errorType || errorTypeFor(error),
+      kind: error.kind || "import",
+      code: String(error.code || ""),
+      message: error.message || "The row could not be imported.",
+      suggested: error.suggested || ROW_ERROR_SUGGESTIONS[error.field] || "Review this row and try again.",
+      status: error.status === "failed" ? "failed" : "skipped",
+    }));
+    if (storedErrors.length) await BulkImportError.insertMany(storedErrors, { ordered: false });
+    const countsByType = new Map();
+    storedErrors.forEach((error) => countsByType.set(error.errorType, (countsByType.get(error.errorType) || 0) + 1));
+    job.rowErrors = storedErrors.slice(0, MAX_ERRORS);
+    job.rowErrorCount = storedErrors.length;
+    job.totalErrors = storedErrors.length;
+    job.errorSummary = [...countsByType].map(([type, count]) => ({ type, count }));
+    await writeErrorReport(job, { rows: finalRows, rowErrors: storedErrors });
     job.status = job.rowErrors.length ? "completed_with_errors" : "completed";
     job.progress = 100;
     job.completedAt = new Date();

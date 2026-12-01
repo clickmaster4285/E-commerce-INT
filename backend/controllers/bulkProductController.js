@@ -3,6 +3,8 @@ const path = require("path");
 const asyncHandler = require("../utils/asyncHandler");
 const AppError = require("../utils/AppError");
 const BulkImportJob = require("../models/BulkImportJob");
+const BulkImportError = require("../models/BulkImportError");
+const Product = require("../models/Product");
 const { add } = require("../jobs/queue");
 const {
   FIELD_DEFINITIONS,
@@ -17,6 +19,7 @@ const {
   mergeCorrections,
   storeUploadedFile,
   buildErrorReportRows,
+  fieldLabelFor,
   csvCell,
   buildTemplate,
 } = require("../services/bulkImportService");
@@ -129,7 +132,7 @@ const parseJobSource = (job) => {
   }
 };
 
-const jobDto = (job) => ({
+const jobDto = (job, { includeRowErrors = false } = {}) => ({
   id: String(job._id),
   operationType: job.operationType,
   status: job.status,
@@ -152,8 +155,10 @@ const jobDto = (job) => ({
   updatedCount: job.updatedCount,
   failedCount: job.failedCount,
   skippedCount: job.skippedCount,
+  rowErrorCount: job.rowErrorCount || (job.rowErrors || []).length,
+  errorSummary: job.errorSummary || [],
   message: job.message,
-  rowErrors: job.rowErrors || [],
+  rowErrors: includeRowErrors ? job.rowErrors || [] : [],
   previewRows: job.previewRows || [],
   createdBy: job.createdby || null,
   created_at: job.created_at,
@@ -365,6 +370,132 @@ const getJobRows = asyncHandler(async (req, res) => {
   });
 });
 
+const BULK_ERROR_TYPES = new Set([
+  "missing_sku", "duplicate_sku", "invalid_price", "missing_product_name",
+  "invalid_category", "invalid_brand", "invalid_stock", "variant_errors",
+  "database_validation", "other_errors",
+]);
+
+const legacyErrorType = (error) => {
+  const field = String(error.field || "").toLowerCase();
+  const kind = String(error.kind || "").toLowerCase();
+  if (field === "sku" && kind === "duplicate") return "duplicate_sku";
+  if (field === "sku" && ["empty", "missing_column"].includes(kind)) return "missing_sku";
+  if (field === "name" && ["empty", "missing_column"].includes(kind)) return "missing_product_name";
+  if (["selling_price", "cost_price", "compare_at_price"].includes(field)) return "invalid_price";
+  if (field === "category") return "invalid_category";
+  if (field === "brand") return "invalid_brand";
+  if (["quantity", "stock"].includes(field)) return "invalid_stock";
+  return "other_errors";
+};
+
+const buildLegacyJobErrors = (job) => {
+  let legacy = (job.rowErrors || []).map((error, index) => ({
+    ...error,
+    _id: `legacy-${error.row || 0}-${index}`,
+    fieldLabel: error.fieldLabel || fieldLabelFor(error.field),
+    errorType: legacyErrorType(error),
+    status: error.status || (error.kind === "import" ? "failed" : "skipped"),
+  }));
+  const isGenericFullFailure = job.failedCount === job.totalRows
+    && job.skippedCount === 0
+    && legacy.length > 0
+    && legacy.every((error) => error.kind === "import" && error.message === "This row could not be saved.");
+  if (!isGenericFullFailure) return legacy;
+
+  try {
+    const parsed = parseJobFile(job);
+    const sourceHeaderFor = (field) => Object.keys(job.mapping || {}).find((header) => job.mapping[header] === field);
+    const statusHeader = sourceHeaderFor("status");
+    const nameHeader = sourceHeaderFor("name");
+    const skuHeader = sourceHeaderFor("sku");
+    const enumValues = Product.schema.path("status")?.enumValues || ["active", "inactive"];
+    if (!statusHeader) return legacy;
+
+    const allowed = enumValues.map((value) => value.charAt(0).toUpperCase() + value.slice(1)).join(" or ");
+    const legacyByRow = new Map(legacy.map((error) => [error.row, error]));
+    legacy = parsed.rows.map((sourceRow, index) => {
+      const rawStatus = String(sourceRow[statusHeader] ?? "");
+      const value = rawStatus.trim() || "(blank)";
+      const row = index + 2;
+      if (!rawStatus || enumValues.includes(rawStatus)) return legacyByRow.get(row) || null;
+      return {
+        _id: `legacy-status-${row}`,
+        row,
+        name: sourceRow[nameHeader] || "",
+        sku: sourceRow[skuHeader] || "",
+        field: "status",
+        fieldLabel: "Status",
+        errorType: "database_validation",
+        kind: "enum",
+        code: "enum",
+        message: `Status “${value}” is not supported. Choose ${allowed}.`,
+        suggested: `Use ${allowed}.`,
+        status: "failed",
+      };
+    }).filter(Boolean);
+  } catch {
+    // Fall back to the error details this older job already saved.
+  }
+  return legacy;
+};
+
+const getJobErrors = asyncHandler(async (req, res) => {
+  const job = await findImportJob(req.params.id);
+  const page = Math.max(1, Math.floor(safeNumber(req.query.page, 1)));
+  const allowedLimits = [20, 50, 100];
+  const requestedLimit = safeNumber(req.query.limit, 20);
+  const limit = allowedLimits.includes(requestedLimit) ? requestedLimit : 20;
+  const search = String(req.query.search || "").trim();
+  const type = BULK_ERROR_TYPES.has(String(req.query.type || "")) ? String(req.query.type) : "";
+  const filterStages = [];
+  if (type) filterStages.push({ $match: { errorType: type } });
+  if (search) {
+    const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(escaped, "i");
+    filterStages.push({ $match: { $or: [{ name: regex }, { sku: regex }] } });
+  }
+
+  const [result = {}] = await BulkImportError.aggregate([
+    { $match: { jobId: job._id } },
+    {
+      $facet: {
+        items: [
+          ...filterStages,
+          { $sort: { row: 1, _id: 1 } },
+          { $skip: (page - 1) * limit },
+          { $limit: limit },
+          { $project: { _id: 1, row: 1, name: 1, sku: 1, field: 1, fieldLabel: 1, errorType: 1, kind: 1, code: 1, message: 1, suggested: 1, status: 1 } },
+        ],
+        pagination: [...filterStages, { $count: "total" }],
+        summary: [
+          { $group: { _id: "$errorType", count: { $sum: 1 } } },
+          { $sort: { count: -1, _id: 1 } },
+        ],
+      },
+    },
+  ]);
+  let items = result.items || [];
+  let errorSummary = (result.summary || []).map((item) => ({ type: item._id, count: item.count }));
+  let total = result.pagination?.[0]?.total || 0;
+  if (!result.summary?.length && job.rowErrors?.length) {
+    const legacy = buildLegacyJobErrors(job);
+    const searchPattern = search ? new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
+    const filtered = legacy.filter((error) => (!type || error.errorType === type)
+      && (!searchPattern || searchPattern.test(String(error.name || "")) || searchPattern.test(String(error.sku || ""))));
+    const summary = new Map();
+    legacy.forEach((error) => summary.set(error.errorType, (summary.get(error.errorType) || 0) + 1));
+    errorSummary = [...summary].map(([summaryType, count]) => ({ type: summaryType, count }));
+    total = filtered.length;
+    items = filtered.slice((page - 1) * limit, (page - 1) * limit + limit);
+  }
+  return res.status(200).json({
+    items,
+    errorSummary,
+    pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+  });
+});
+
 const startImport = asyncHandler(async (req, res) => {
   const preview = await createImportJobHandler(req, res, true);
   return preview;
@@ -464,7 +595,7 @@ const history = asyncHandler(async (req, res) => {
 const historyDetail = asyncHandler(async (req, res) => {
   const job = await BulkImportJob.findById(req.params.id);
   if (!job) throw new AppError("Job not found.", { status: 404, code: "NOT_FOUND" });
-  return res.status(200).json({ job: jobDto(job) });
+  return res.status(200).json({ job: jobDto(job, { includeRowErrors: true }) });
 });
 
 const downloadErrorReport = asyncHandler(async (req, res) => {
@@ -474,15 +605,21 @@ const downloadErrorReport = asyncHandler(async (req, res) => {
   // row, product name, SKU, field, error aur suggested correction sab aayein.
   let matrix;
   try {
-    const parsed = parseJobFile(job);
-    const validation = await validateRows({
-      rows: parsed.rows,
-      mapping: job.mapping,
-      importMode: "create_update",
-      corrections: job.corrections,
-    });
-    const rowErrors = job.rowErrors?.length ? job.rowErrors : validation.rowErrors;
-    matrix = buildErrorReportRows({ rows: validation.rows, rowErrors });
+    const persistedErrors = await BulkImportError.find({ jobId: job._id }).sort({ row: 1, _id: 1 }).lean();
+    if (persistedErrors.length) {
+      matrix = buildErrorReportRows({ rowErrors: persistedErrors });
+    } else if (job.rowErrors?.length) {
+      matrix = buildErrorReportRows({ rowErrors: buildLegacyJobErrors(job) });
+    } else {
+      const parsed = parseJobFile(job);
+      const validation = await validateRows({
+        rows: parsed.rows,
+        mapping: job.mapping,
+        importMode: "create_update",
+        corrections: job.corrections,
+      });
+      matrix = buildErrorReportRows({ rows: validation.rows, rowErrors: validation.rowErrors });
+    }
   } catch {
     matrix = buildErrorReportRows({ rowErrors: job.rowErrors || [] });
   }
@@ -517,6 +654,7 @@ module.exports = {
   startImport,
   saveCorrections,
   getJobRows,
+  getJobErrors,
   exportProducts,
   getJob,
   history,

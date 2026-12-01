@@ -26,6 +26,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  CircleMinus,
   Download,
   FileSpreadsheet,
   FileText,
@@ -202,6 +203,11 @@ function ImportPanel({ t }) {
   const [rowsSort, setRowsSort] = useState("row");
   const [rowsOrder, setRowsOrder] = useState("asc");
   const [rowsLimit, setRowsLimit] = useState(20);
+  const [resultErrorSearch, setResultErrorSearch] = useState("");
+  const [resultErrorType, setResultErrorType] = useState("all");
+  const [resultErrorPage, setResultErrorPage] = useState(1);
+  const [resultErrorLimit, setResultErrorLimit] = useState(20);
+  const [expandedResultError, setExpandedResultError] = useState(null);
   const [draft, setDraft] = useState({});
   const [expanded, setExpanded] = useState(() => new Set());
   const [selected, setSelected] = useState(() => new Set());
@@ -238,6 +244,16 @@ function ImportPanel({ t }) {
       order: rowsOrder,
     }),
     enabled: step === 2 && Boolean(previewJobId),
+  });
+  const resultErrorsQuery = useQuery({
+    queryKey: ["bulk-job-errors", currentJob?.id, resultErrorSearch, resultErrorType, resultErrorPage, resultErrorLimit],
+    queryFn: () => bulkProductApi.getJobErrors(currentJob.id, {
+      search: resultErrorSearch,
+      type: resultErrorType === "all" ? "" : resultErrorType,
+      page: resultErrorPage,
+      limit: resultErrorLimit,
+    }),
+    enabled: step === 4 && Boolean(currentJob?.id),
   });
   const categories = useQuery({ queryKey: ["category-options"], queryFn: () => categoryApi.getOptions(), retry: false, enabled: step === 2 });
   const brands = useQuery({ queryKey: ["brand-options"], queryFn: () => brandApi.getOptions({ limit: 200 }), retry: false, enabled: step === 2 });
@@ -337,6 +353,11 @@ function ImportPanel({ t }) {
     setRowsSort("row");
     setRowsOrder("asc");
     setRowsLimit(20);
+    setResultErrorSearch("");
+    setResultErrorType("all");
+    setResultErrorPage(1);
+    setResultErrorLimit(20);
+    setExpandedResultError(null);
     setBulkCategory("");
     setBulkBrand("");
     invalidatedRef.current = false;
@@ -845,7 +866,7 @@ function ImportPanel({ t }) {
           ) : rowItems.length ? (
             <div className="w-full min-w-0 rounded-lg border border-line">
             <TableScroll>
-              <table className="w-full min-w-[900px] border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:normal-case [&_th]:tracking-normal">
+              <table className="w-full min-w-[900px] table-fixed border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:normal-case [&_th]:tracking-normal">
                 <TableHead>
                   <Th className="w-10 normal-case tracking-normal">
                     <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} aria-label={t("corrections.selectAll")} />
@@ -1189,25 +1210,166 @@ function ImportPanel({ t }) {
 
       {step === 4 && currentJob ? (
         <div className="space-y-6 p-6">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="bulk-import-result-hero flex flex-col items-center gap-3 text-center" role="status" aria-live="polite">
+            <span className={`flex h-14 w-14 items-center justify-center rounded-full border ${currentJob.status === "completed" ? "border-success bg-success-soft text-success" : currentJob.status === "completed_with_errors" ? "border-warning bg-warning-soft text-warning" : "border-danger bg-danger-soft text-danger"}`}>
+              {currentJob.status === "completed" ? <CheckCircle2 size={30} aria-hidden="true" /> : <AlertTriangle size={28} aria-hidden="true" />}
+            </span>
+            <div className="max-w-2xl">
+              <h2 className="text-[20px] font-medium text-fg">{`Import ${currentJob.status.replace(/_/g, " ")}`}</h2>
+              <p className="mt-1 text-[14px] text-fg-muted">{t("result.summary", { created: currentJob.successCount ?? 0, updated: currentJob.updatedCount ?? 0 })}</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
             {[
-              ["total", currentJob.totalRows], ["created", currentJob.successCount],
-              ["updated", currentJob.updatedCount], ["failed", currentJob.failedCount],
-              ["skipped", currentJob.skippedCount],
-            ].map(([label, value]) => (
-              <div key={label} className="py-1">
-                <p className="text-[12px] text-fg-muted">{t(`result.${label}`)}</p>
-                <p className="mt-1 text-[20px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
+              ["total", currentJob.totalRows, Rows3, "bg-subtle text-fg-muted"],
+              ["created", currentJob.successCount, CheckCircle2, "bg-success-soft text-success"],
+              ["updated", currentJob.updatedCount, RefreshCw, "bg-accent-soft text-accent"],
+              ["failed", currentJob.failedCount, AlertTriangle, "bg-subtle text-fg-muted"],
+              ["skipped", currentJob.skippedCount, CircleMinus, "bg-subtle text-fg-muted"],
+            ].map(([label, value, Icon, iconTone]) => (
+              <div key={label} className="min-w-0 rounded-[10px] border border-line bg-card px-4 py-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[13px] text-fg-muted">{t(`result.${label}`)}</p>
+                  <span className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${iconTone}`}>
+                    <Icon size={15} aria-hidden="true" />
+                  </span>
+                </div>
+                <p className="mt-2 text-[24px] font-medium tabular-nums text-fg">{value ?? 0}</p>
               </div>
             ))}
           </div>
-          <div className="flex flex-wrap gap-3 border-t border-line pt-6">
-            <Button variant="secondary" icon={Download} onClick={() => bulkProductApi.downloadErrorReport(currentJob.id).catch(() => toast.error(t("error.failed")))}>
-              {t("result.failedRows")}
-            </Button>
-            <Button variant="secondary" icon={FileText} onClick={() => setStep(2)}>{t("result.details")}</Button>
-            <Button icon={RefreshCw} onClick={reset}>{t("result.another")}</Button>
+
+          <section className="space-y-4 border-t border-line pt-5" aria-labelledby="bulk-result-errors-title">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h3 id="bulk-result-errors-title" className="text-[16px] font-semibold text-fg">{t("result.failedProducts")}</h3>
+                <p className="mt-1 text-[13px] text-fg-muted">{t("result.issueCount", { count: resultErrorsQuery.data?.pagination?.total ?? currentJob.rowErrorCount ?? 0 })}</p>
+              </div>
+            </div>
+
+            {(resultErrorsQuery.data?.errorSummary || currentJob.errorSummary || []).length ? (
+              <div className="flex flex-wrap gap-2" aria-label={t("result.errorSummary")}>
+                {(resultErrorsQuery.data?.errorSummary || currentJob.errorSummary || []).map(({ type, count }) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => { setResultErrorType(type); setResultErrorPage(1); }}
+                    className={`inline-flex min-h-8 items-center gap-2 rounded-full border px-3 text-[12px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${resultErrorType === type ? "border-accent bg-accent-soft text-accent" : "border-line bg-card text-fg-secondary hover:bg-subtle"}`}
+                    aria-pressed={resultErrorType === type}
+                  >
+                    <span>{t(`result.errorType.${type}`)}</span>
+                    <span className="tabular-nums text-fg-muted">{count}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative min-w-0 flex-1">
+                <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
+                <input
+                  className={`${inputClass} ps-9`}
+                  value={resultErrorSearch}
+                  onChange={(event) => { setResultErrorSearch(event.target.value); setResultErrorPage(1); }}
+                  placeholder={t("result.search")}
+                  aria-label={t("result.search")}
+                />
+              </div>
+              <select
+                className={`${inputClass} sm:w-52`}
+                value={resultErrorType}
+                onChange={(event) => { setResultErrorType(event.target.value); setResultErrorPage(1); }}
+                aria-label={t("result.filterType")}
+              >
+                <option value="all">{t("result.allTypes")}</option>
+                {(resultErrorsQuery.data?.errorSummary || currentJob.errorSummary || []).map(({ type }) => (
+                  <option key={type} value={type}>{t(`result.errorType.${type}`)}</option>
+                ))}
+              </select>
+              <select
+                className="h-9 rounded-lg border border-line bg-input px-3 text-[13px] text-fg sm:w-28"
+                value={resultErrorLimit}
+                onChange={(event) => { setResultErrorLimit(Number(event.target.value)); setResultErrorPage(1); }}
+                aria-label={t("result.pageSize")}
+              >
+                {[20, 50, 100].map((limit) => <option key={limit} value={limit}>{limit}</option>)}
+              </select>
+            </div>
+
+            <div className="overflow-x-auto rounded-lg border border-line">
+              <table className="w-full min-w-[920px] border-collapse text-start text-[13px]">
+                <thead className="bg-subtle/60 text-[12px] text-fg-muted">
+                  <tr>
+                    {["row", "product", "sku", "field", "reason", "suggestedFix", "status"].map((column) => (
+                      <th key={column} className="whitespace-nowrap px-3 py-2.5 font-medium">{t(`result.column.${column}`)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {resultErrorsQuery.isLoading ? (
+                    <tr><td colSpan={7} className="px-4 py-8 text-center text-fg-muted">{t("result.loadingErrors")}</td></tr>
+                  ) : resultErrorsQuery.isError ? (
+                    <tr><td colSpan={7} className="px-4 py-8 text-center text-danger">{t("result.errorsUnavailable")}</td></tr>
+                  ) : resultErrorsQuery.data?.items?.length ? resultErrorsQuery.data.items.map((item) => (
+                    <Fragment key={item._id}>
+                      <tr className="border-t border-line align-top hover:bg-row-hover">
+                        <td className="whitespace-nowrap px-3 py-3 tabular-nums text-fg-muted">
+                          <button type="button" onClick={() => setExpandedResultError(expandedResultError === item._id ? null : item._id)} className="inline-flex items-center gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" aria-expanded={expandedResultError === item._id} aria-label={t("result.toggleDetails", { row: item.row })}>
+                            <span>#{item.row || "—"}</span>
+                            {expandedResultError === item._id ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+                          </button>
+                        </td>
+                        <td className="max-w-56 px-3 py-3 font-medium text-fg"><span className="block truncate" title={item.name || "—"}>{item.name || "—"}</span></td>
+                        <td className="whitespace-nowrap px-3 py-3 font-mono text-[12px] text-fg-secondary">{item.sku || "—"}</td>
+                        <td className="whitespace-nowrap px-3 py-3 text-fg-secondary">{item.fieldLabel || item.field || "—"}</td>
+                        <td className="min-w-56 px-3 py-3 text-fg">{item.message}</td>
+                        <td className="min-w-52 px-3 py-3 text-fg-muted">{item.suggested || "—"}</td>
+                        <td className="whitespace-nowrap px-3 py-3">
+                          <span className={`inline-flex h-6 items-center rounded-full px-2 text-[11px] font-medium ${item.status === "failed" ? "bg-danger-soft text-danger" : "bg-warning-soft text-warning"}`}>
+                            {item.status === "failed" ? t("result.failed") : t("result.skipped")}
+                          </span>
+                        </td>
+                      </tr>
+                      {expandedResultError === item._id ? (
+                        <tr className="border-t border-line bg-subtle/30">
+                          <td colSpan={7} className="px-4 py-3 text-[12px] text-fg-secondary">
+                            <div className="flex flex-wrap gap-x-5 gap-y-2">
+                              <span><span className="font-medium text-fg">{t("result.detailField")}:</span> {item.fieldLabel || item.field || "—"}</span>
+                              {item.errorType ? <span><span className="font-medium text-fg">{t("result.detailType")}:</span> {t(`result.errorType.${item.errorType}`)}</span> : null}
+                              {item.code ? <span><span className="font-medium text-fg">{t("result.errorCode")}:</span> <code className="rounded bg-subtle px-1.5 py-0.5">{item.code}</code></span> : null}
+                              {item.kind ? <span><span className="font-medium text-fg">{t("result.detailKind")}:</span> {item.kind}</span> : null}
+                            </div>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  )) : (
+                    <tr><td colSpan={7} className="px-4 py-8 text-center text-fg-muted">{t("result.noErrors")}</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-col gap-2 text-[12px] text-fg-muted sm:flex-row sm:items-center sm:justify-between">
+              <span>{t("result.page", { page: resultErrorsQuery.data?.pagination?.page ?? resultErrorPage, pages: resultErrorsQuery.data?.pagination?.pages ?? 1 })} · {resultErrorsQuery.data?.pagination?.total ?? 0}</span>
+              <div className="flex gap-2">
+                <Button variant="secondary" className="h-8 px-3 text-[12px]" disabled={resultErrorPage <= 1} onClick={() => setResultErrorPage((page) => Math.max(1, page - 1))}>{t("result.previous")}</Button>
+                <Button variant="secondary" className="h-8 px-3 text-[12px]" disabled={resultErrorPage >= (resultErrorsQuery.data?.pagination?.pages || 1)} onClick={() => setResultErrorPage((page) => page + 1)}>{t("result.next")}</Button>
+              </div>
+            </div>
+          </section>
+
+          <div className="flex flex-col-reverse gap-3 border-t border-line pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button variant="secondary" icon={Download} className="h-10 w-full sm:w-auto" onClick={() => bulkProductApi.downloadErrorReport(currentJob.id).catch(() => toast.error(t("error.failed")))}>
+                {t("result.failedRows")}
+              </Button>
+              <Button variant="secondary" icon={FileText} className="h-10 w-full sm:w-auto" onClick={() => setStep(2)}>{t("result.details")}</Button>
+            </div>
+            <Button icon={RefreshCw} className="h-10 w-full sm:w-auto" onClick={reset}>{t("result.another")}</Button>
           </div>
+          <style>{`@keyframes bulkImportResultEnter { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } } .bulk-import-result-hero { animation: bulkImportResultEnter 300ms ease-out both; } @media (prefers-reduced-motion: reduce) { .bulk-import-result-hero { animation: none !important; } }`}</style>
         </div>
       ) : null}
     </Card>

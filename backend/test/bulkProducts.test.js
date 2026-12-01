@@ -11,6 +11,8 @@ const Brand = require("../models/Brand");
 const Product = require("../models/Product");
 const Variant = require("../models/Variant");
 const BulkImportJob = require("../models/BulkImportJob");
+const BulkImportError = require("../models/BulkImportError");
+const queue = require("../jobs/queue");
 
 process.env.LIBRETRANSLATE_URL = process.env.LIBRETRANSLATE_URL || "http://127.0.0.1:5001";
 process.env.LIBRETRANSLATE_API_KEY = process.env.LIBRETRANSLATE_API_KEY || "";
@@ -21,7 +23,13 @@ process.env.TRANSLATE_RETRY_BASE_DELAY_MS = process.env.TRANSLATE_RETRY_BASE_DEL
 process.env.TRANSLATE_SOURCE_LANG = process.env.TRANSLATE_SOURCE_LANG || "en";
 process.env.TRANSLATE_TARGET_LOCALES = process.env.TRANSLATE_TARGET_LOCALES || "ur,ar";
 
+const libreTranslate = require("../utils/libreTranslate");
 const service = require("../services/bulkImportService");
+const bulkProductController = require("../controllers/bulkProductController");
+
+const callController = (handler, req) => new Promise((resolve, reject) => {
+  handler(req, { status: () => ({ json: resolve }) }, reject);
+});
 
 let mongod = null;
 let connected = false;
@@ -522,8 +530,138 @@ test("processImportJob skips invalid rows and imports the rest (partial import)"
   assert.equal(result.skippedCount, 1);
   assert.ok(result.totalErrors >= 1);
   assert.ok(await runWithStore(storeId, async () => Product.findOne({ name: "Good Product" }).lean()));
+  const savedErrors = await runWithStore(storeId, async () => BulkImportError.find({ jobId: job._id }).lean());
+  assert.equal(savedErrors.length, 1);
+  assert.equal(savedErrors[0].row, 3);
+  assert.equal(savedErrors[0].field, "selling_price");
+  assert.equal(savedErrors[0].errorType, "invalid_price");
+  assert.equal(savedErrors[0].status, "skipped");
+  assert.match(savedErrors[0].message, /non-negative number/);
 
   fs.rmSync(path.dirname(job.originalPath), { recursive: true, force: true });
+});
+
+test("processImportJob imports 10, 100, 500 and 1000 rows with normalized statuses", async (t) => {
+  if (!connected) return t.skip("MongoMemoryServer unavailable");
+  const savedTargets = [...libreTranslate.TARGET_LOCALES];
+  libreTranslate.TARGET_LOCALES.splice(0, libreTranslate.TARGET_LOCALES.length);
+  try {
+    for (const count of [10, 100, 500, 1000]) {
+      const storeId = new mongoose.Types.ObjectId();
+      await runWithStore(storeId, async () => {
+        await Category.create({ name: "Cat", category_code: "CAT" });
+        await Brand.create({ name: "Brand", brand_code: "BR" });
+      });
+
+      const rows = [["Product Name", "SKU", "Price", "Stock", "Category", "Brand", "Status"]];
+      for (let index = 0; index < count; index += 1) {
+        const status = index % 3 === 0 ? "Active" : index % 3 === 1 ? "Inactive" : "Draft";
+        rows.push([`Bulk Product ${count}-${index}`, `SKU-${count}-${index}`, "25", "4", "Cat", "Brand", status]);
+      }
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Products");
+      const buffer = XLSX.write(workbook, { type: "buffer", bookType: "csv" });
+      const mapping = service.autoDetectMapping(rows[0]);
+      const job = await runWithStore(storeId, async () => BulkImportJob.create({
+        operationType: "import",
+        status: "pending",
+        importMode: "create_update",
+        fileName: `bulk-${count}.csv`,
+        format: "csv",
+        mapping,
+      }));
+      service.storeUploadedFile(job, buffer);
+      await job.save();
+
+      const result = await runWithStore(storeId, () => service.processImportJob(job._id));
+      assert.equal(result.status, "completed", `${count} row import status`);
+      assert.equal(result.successCount, count, `${count} created count`);
+      assert.equal(result.updatedCount, 0, `${count} updated count`);
+      assert.equal(result.failedCount, 0, `${count} failed count`);
+      assert.equal(result.skippedCount, 0, `${count} skipped count`);
+      assert.equal(await runWithStore(storeId, async () => Product.countDocuments({})), count);
+      assert.equal(await runWithStore(storeId, async () => Variant.countDocuments({})), count);
+      const products = await runWithStore(storeId, async () => Product.find({}).select("status").lean());
+      assert.equal(products.filter((product) => product.status === "inactive").length, Math.floor((count + 1) / 3));
+      assert.ok(products.every((product) => ["active", "inactive"].includes(product.status)));
+      assert.equal(await runWithStore(storeId, async () => BulkImportError.countDocuments({ jobId: job._id })), 0);
+
+      fs.rmSync(path.dirname(job.originalPath), { recursive: true, force: true });
+    }
+  } finally {
+    await queue.whenIdle();
+    libreTranslate.TARGET_LOCALES.push(...savedTargets);
+  }
+});
+
+test("getJobErrors paginates, searches and keeps errors in the job store", async (t) => {
+  if (!connected) return t.skip("MongoMemoryServer unavailable");
+  const storeA = new mongoose.Types.ObjectId();
+  const storeB = new mongoose.Types.ObjectId();
+  const job = await runWithStore(storeA, async () => BulkImportJob.create({ operationType: "import", status: "completed_with_errors" }));
+  await runWithStore(storeA, async () => BulkImportError.insertMany(Array.from({ length: 25 }, (_, index) => ({
+    jobId: job._id,
+    row: index + 2,
+    name: `Wireless Mouse ${index}`,
+    sku: `MOUSE-${index}`,
+    field: "selling_price",
+    fieldLabel: "Price",
+    errorType: "invalid_price",
+    kind: "invalid",
+    message: "Price must be a non-negative number.",
+    suggested: "Enter a price, for example 1299.",
+    status: "skipped",
+  }))));
+  await runWithStore(storeB, async () => BulkImportError.create({
+    jobId: job._id,
+    row: 99,
+    name: "Foreign Store Product",
+    sku: "FOREIGN-1",
+    field: "import",
+    fieldLabel: "Import",
+    errorType: "database_validation",
+    message: "The row could not be saved.",
+    status: "failed",
+  }));
+
+  const response = await runWithStore(storeA, () => callController(bulkProductController.getJobErrors, {
+    params: { id: String(job._id) },
+    query: { page: "2", limit: "20", type: "invalid_price", search: "Mouse" },
+  }));
+  assert.equal(response.pagination.page, 2);
+  assert.equal(response.pagination.limit, 20);
+  assert.equal(response.pagination.total, 25);
+  assert.equal(response.items.length, 5);
+  assert.ok(response.items.every((item) => item.name.includes("Wireless Mouse")));
+  assert.deepEqual(response.errorSummary, [{ type: "invalid_price", count: 25 }]);
+
+  const legacyRows = [
+    ["Product Name", "SKU", "Price", "Stock", "Category", "Brand", "Status"],
+    ["Legacy Product", "LEGACY-1", "10", "1", "Cat", "Brand", "Active"],
+  ];
+  const legacyWorkbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(legacyWorkbook, XLSX.utils.aoa_to_sheet(legacyRows), "Products");
+  const legacyJob = await runWithStore(storeA, async () => BulkImportJob.create({
+    operationType: "import",
+    status: "completed_with_errors",
+    fileName: "legacy.csv",
+    format: "csv",
+    mapping: service.autoDetectMapping(legacyRows[0]),
+    totalRows: 1,
+    failedCount: 1,
+    rowErrors: [{ row: 2, field: "import", fieldLabel: "Import", kind: "import", message: "This row could not be saved.", name: "Legacy Product", sku: "LEGACY-1" }],
+  }));
+  service.storeUploadedFile(legacyJob, XLSX.write(legacyWorkbook, { type: "buffer", bookType: "csv" }));
+  await legacyJob.save();
+  const legacyResponse = await runWithStore(storeA, () => callController(bulkProductController.getJobErrors, {
+    params: { id: String(legacyJob._id) },
+    query: {},
+  }));
+  assert.equal(legacyResponse.pagination.total, 1);
+  assert.equal(legacyResponse.items[0].field, "status");
+  assert.equal(legacyResponse.items[0].errorType, "database_validation");
+  assert.match(legacyResponse.items[0].message, /Active.*not supported/);
+  fs.rmSync(path.dirname(legacyJob.originalPath), { recursive: true, force: true });
 });
 
 test("validateRows handles a 1000-row file without dropping rows", async (t) => {

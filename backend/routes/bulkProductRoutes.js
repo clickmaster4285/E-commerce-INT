@@ -13,6 +13,7 @@ router.post("/preview", bulkFileUpload, controller.preview);
 router.post("/import", bulkFileUpload, controller.startImport);
 router.post("/confirm", controller.confirmImport);
 router.post("/jobs/:id/correct", controller.saveCorrections);
+router.get("/jobs/:id/errors", controller.getJobErrors);
 router.get("/jobs/:id/rows", controller.getJobRows);
 router.get("/export", controller.exportProducts);
 router.post("/export", controller.exportProducts);

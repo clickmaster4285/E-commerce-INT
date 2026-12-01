@@ -44,6 +44,9 @@ export const bulkProductApi = {
   getJobRows: (id, params = {}) =>
     adminHttp.get(`/products/bulk/jobs/${id}/rows`, { params }).then((response) => response.data),
 
+  getJobErrors: (id, params = {}) =>
+    adminHttp.get(`/products/bulk/jobs/${id}/errors`, { params }).then((response) => response.data),
+
   getJob: (id) => adminHttp.get(`/products/bulk/jobs/${id}`).then((response) => response.data),
 
   exportProducts: (params) =>

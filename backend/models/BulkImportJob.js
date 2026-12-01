@@ -42,6 +42,8 @@ const bulkImportJobSchema = new mongoose.Schema(
     updatedCount: { type: Number, default: 0 },
     failedCount: { type: Number, default: 0 },
     skippedCount: { type: Number, default: 0 },
+    rowErrorCount: { type: Number, default: 0 },
+    errorSummary: { type: mongoose.Schema.Types.Mixed, default: [] },
     rowErrors: { type: mongoose.Schema.Types.Mixed, default: [] },
     previewRows: { type: mongoose.Schema.Types.Mixed, default: [] },
     message: { type: String, default: "" },
