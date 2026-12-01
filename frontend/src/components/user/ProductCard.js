@@ -328,6 +328,7 @@ function ProductCardInner({
       className={`product-card group relative flex min-w-0 flex-col overflow-hidden bg-user-card transition-colors duration-200 ${dealCarousel ? "h-auto rounded-xl border border-user-line shadow-sm" : "h-full rounded-none border-0 shadow-none"}`}
     >
       <div
+        data-sf-part="cardImage"
         className={`product-card-media relative w-full shrink-0 overflow-hidden bg-user-card ${dealCarousel ? "aspect-[4/3] rounded-t-xl" : "h-48 @min-[220px]:h-56 @min-[260px]:h-64"}`}
       >
         <FallbackImage
@@ -342,7 +343,7 @@ function ProductCardInner({
           className="object-cover object-center p-0 transition-transform duration-200 ease-out group-hover:scale-[1.02]"
         />
 
-        <div className={`product-card-badges absolute top-2 left-2 z-20 flex flex-col items-start gap-1.5 ${dealCarousel ? "right-14 max-w-[calc(100%_-_56px)]" : showDealPricing ? "right-11" : ""}`}>
+        <div data-sf-part="cardBadge" className={`product-card-badges absolute top-2 left-2 z-20 flex flex-col items-start gap-1.5 ${dealCarousel ? "right-14 max-w-[calc(100%_-_56px)]" : showDealPricing ? "right-11" : ""}`}>
           {displayBadgeText && !hideDiscountBadge && (
             <span
               className={`product-card-deal-badge flex max-w-full min-w-0 items-center gap-1 truncate ${dealCarousel ? "whitespace-nowrap rounded-full border border-white/10 bg-gray-900/75 px-2 py-[3px] text-[0.6875rem] font-medium leading-4 text-white shadow-sm backdrop-blur-sm" : showDealPricing ? "whitespace-nowrap rounded-full bg-orange-600 px-2.5 py-1 text-[0.6875rem] font-semibold leading-none text-white" : "rounded-full bg-user-accent-soft px-2 py-1 text-[0.6rem] text-user-accent font-normal"}`}
@@ -394,6 +395,7 @@ function ProductCardInner({
             toggleWishlist(productId);
           }}
           aria-label={t("header.wishlist")}
+          data-sf-part="cardWishlist"
           className={`product-card-wishlist absolute right-2 top-2 z-20 flex items-center justify-center rounded-full border border-user-line bg-user-card text-user-icon shadow-sm transition-colors hover:bg-user-hover ${dealCarousel ? "h-8 w-8" : "h-7 w-7"}`}
         >
           <Heart
@@ -413,6 +415,7 @@ function ProductCardInner({
               <button
                 type="button"
                 onClick={handleOpenOptions}
+                data-sf-part="cardButton"
                 aria-label={displayName ? `${t("admin.attributes.action.viewOptions")}: ${displayName}` : undefined}
                 className="flex min-h-8 min-w-0 w-full items-center justify-center gap-1 rounded-md bg-user-accent px-2 py-0.5 text-center text-[11.5px] font-semibold leading-5 tracking-[0.1px] text-user-accent-fg transition duration-150 hover:brightness-[0.92] active:scale-[0.98] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent"
               >
@@ -424,6 +427,7 @@ function ProductCardInner({
                 <button
                   type="button"
                   onClick={handleQuickAdd}
+                  data-sf-part="cardButton"
                   disabled={adding}
                   aria-label={displayName ? `${t("product.addToCart")}: ${displayName}` : undefined}
                     className={`flex min-h-8 min-w-0 w-full items-center justify-center gap-1 rounded-md px-2 py-0.5 text-center text-[11px] font-semibold leading-5 tracking-[0.1px] transition duration-150 active:scale-[0.98] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent ${
@@ -457,20 +461,22 @@ function ProductCardInner({
 
       <div className={`product-card-body flex min-w-0 ${dealCarousel ? "flex-col px-2.5 py-2" : "flex-1 flex-col p-1"}`}>
         <p
+          data-sf-part="cardBrand"
           title={dealCarousel ? brandName || undefined : undefined}
-          className={`product-card-brand truncate text-user-fg-subtle ${dealCarousel ? "mb-1 text-[0.6875rem] font-medium uppercase leading-4 tracking-[0.1em]" : "h-3 text-[0.6rem] font-normal uppercase leading-3 tracking-[0.1em]"}`}
+          className={`product-card-brand truncate text-user-fg-subtle ${dealCarousel ? "mb-1 text-[0.6875rem] font-medium uppercase leading-4 tracking-[0.1em]" : "min-h-3 text-[0.6rem] font-normal uppercase leading-3 tracking-[0.1em]"}`}
         >
           {brandName || ""}
         </p>
         <h3
+          data-sf-part="cardName"
           title={dealCarousel ? displayName || undefined : undefined}
-          className={`text-user-fg ${dealCarousel ? "line-clamp-2 text-sm font-medium leading-5" : "line-clamp-2 h-7 text-[0.75rem] font-normal leading-[0.875rem] sm:text-[0.8125rem]"}`}
+          className={`text-user-fg ${dealCarousel ? "line-clamp-2 text-sm font-medium leading-5" : "line-clamp-2 min-h-7 text-[0.75rem] font-normal leading-[0.875rem] sm:text-[0.8125rem]"}`}
         >
           {displayName}
         </h3>
 
         {ratingCount > 0 ? (
-          <div className="product-card-rating mb-0.5 flex h-3 items-center gap-1 text-[0.625rem] text-user-fg-muted">
+          <div data-sf-part="cardRating" className="product-card-rating mb-0.5 flex min-h-3 items-center gap-1 text-[0.625rem] text-user-fg-muted">
             <span className="flex items-center gap-px" aria-label={`${rating.toFixed(1)} out of 5 stars`}>
               {[1, 2, 3, 4, 5].map((star) => (
                 <Star
@@ -491,7 +497,7 @@ function ProductCardInner({
 
         {dealCarousel ? (
           <div className="mt-1 min-w-0">
-            <h4 className="truncate text-[0.9rem] font-medium leading-4 text-user-accent sm:text-[0.9375rem]">
+            <h4 data-sf-part="cardPrice" className="truncate text-[0.9rem] font-medium leading-4 text-user-accent sm:text-[0.9375rem]">
               {price > 0 ? formatPrice(price) : `${t("common.price")} ${t("admin.shared.label.notAvailable")}`}
             </h4>
             {oldPrice > price && price > 0 ? (
@@ -507,8 +513,8 @@ function ProductCardInner({
               </div>
             ) : null}
             {oldPrice > price && price > 0 ? (
-              <div className="product-card-deal-mention mt-1 flex h-3 min-w-0 items-center">
-                <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-user-accent-soft px-1.5 py-0.5 text-[0.575rem] font-normal text-user-accent">
+              <div className="product-card-deal-mention mt-1 flex min-h-3 min-w-0 items-center">
+                <span data-sf-part="cardDeal" className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-user-accent-soft px-1.5 py-0.5 text-[0.575rem] font-normal text-user-accent">
                   <Sparkles size={9} className="shrink-0" />
                   <span className="truncate">{t("admin.deals.page.deal")}</span>
                 </span>
@@ -517,7 +523,7 @@ function ProductCardInner({
           </div>
         ) : (
           <>
-            <h4 className="truncate text-[0.9rem] font-medium leading-4 text-user-accent sm:text-[0.9375rem]">
+            <h4 data-sf-part="cardPrice" className="truncate text-[0.9rem] font-medium leading-4 text-user-accent sm:text-[0.9375rem]">
               {price > 0 ? formatPrice(price) : `${t("common.price")} ${t("admin.shared.label.notAvailable")}`}
             </h4>
             <div className="flex h-3 items-center gap-1.5 overflow-hidden text-[0.625rem]">
@@ -535,8 +541,8 @@ function ProductCardInner({
               ) : null}
             </div>
             {mentionDeal && !showDealPricing ? (
-              <div className="product-card-deal-mention flex h-3 min-w-0 items-center">
-                <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-user-accent-soft px-1.5 py-0.5 text-[0.575rem] font-normal text-user-accent">
+              <div className="product-card-deal-mention flex min-h-3 min-w-0 items-center">
+                <span data-sf-part="cardDeal" className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-user-accent-soft px-1.5 py-0.5 text-[0.575rem] font-normal text-user-accent">
                   <Sparkles size={9} className="shrink-0" />
                   <span className="truncate">{t("admin.deals.page.deal")}</span>
                 </span>
@@ -550,6 +556,7 @@ function ProductCardInner({
               <button
                 type="button"
                 onClick={handleOpenOptions}
+                data-sf-part="cardButton"
                 aria-label={displayName ? `${t("admin.attributes.action.viewOptions")}: ${displayName}` : undefined}
                 className="flex h-auto min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-user-accent px-2 py-1 text-center text-[13px] font-semibold leading-5 text-user-accent-fg transition duration-150 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent"
               >
@@ -560,6 +567,7 @@ function ProductCardInner({
               <button
                 type="button"
                 onClick={handleQuickAdd}
+                data-sf-part="cardButton"
                 disabled={adding}
                 aria-label={displayName ? `${t("product.addToCart")}: ${displayName}` : undefined}
                 className={`flex h-auto min-h-10 w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-center text-xs font-semibold leading-5 transition duration-150 active:scale-[0.98] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent ${

@@ -42,8 +42,9 @@ export const ELEMENT_RANGES = {
   borderWidth: [0, 20],
   gapX: [0, 120], // items ke beech horizontal gap px
   gapY: [0, 120], // vertical gap px
-  x: [-1000, 1000], // position offset (translate) px
+  x: [-1000, 1000], // position offset (translate) px — purana
   y: [-1000, 1000],
+  mx: [-100, 100], // left / right move: surface ki width ka % (cqw — card / section / filters container)
 };
 export const FONT_WEIGHTS = [300, 400, 500, 600, 700, 800, 900];
 export const TEXT_ALIGNS = ["start", "center", "end", "justify"];
@@ -97,6 +98,8 @@ export function elementSelector(parsed) {
     : `[data-sf-anchor="${parsed.anchor.slice(2)}"]`;
   // "cardGrid" = cards ka parent (grid / row) — gap wahin lagta hai
   if (parsed.part === "cardGrid") return `${base} :has(> [data-sf-part="card"])`;
+  // "tabActive" = abhi khula tab (Featured products) — "tab" se zyada specific, isliye uska color jeetta hai
+  if (parsed.part === "tabActive") return `${base} [data-sf-part="tab"][aria-pressed="true"]`;
   // Anchor khud bhi part ho sakta hai (filters sidebar ka <aside>)
   if (parsed.part) return `${base}[data-sf-part="${parsed.part}"], ${base} [data-sf-part="${parsed.part}"]`;
   return parsed.segments.reduce((sel, { tag, n }) => (n === "*" ? `${sel} > ${tag}` : `${sel} > ${tag}:nth-child(${n})`), base);
@@ -349,7 +352,12 @@ function styleDeclarations(style, { preview }) {
   if (Number.isFinite(style.opacity)) add("opacity", String(style.opacity / 100));
   if (Number.isFinite(style.scale) && style.scale !== 100) add("scale", String(style.scale / 100));
   // Position: layout nahi badalta, sirf element khiskta hai (scale ke saath bhi chalta hai)
-  if (Number.isFinite(style.x) || Number.isFinite(style.y)) add("translate", `${px(style.x || 0)} ${px(style.y || 0)}`);
+  // mx = surface (product card / section / filters sidebar = CSS container) ki width ka % → har screen par
+  // usi nisbat se; container na ho (header, footer …) to cqw = screen width
+  if (Number.isFinite(style.x) || Number.isFinite(style.y) || Number.isFinite(style.mx)) {
+    const tx = [Number.isFinite(style.x) ? px(style.x) : null, Number.isFinite(style.mx) ? `${style.mx}cqw` : null].filter(Boolean);
+    add("translate", `${tx.length > 1 ? `calc(${tx.join(" + ")})` : tx[0] || "0px"} ${px(style.y || 0)}`);
+  }
   // Size (resize handles / px inputs): flex / grid card par bhi chale; parent se bada na ho
   if (Number.isFinite(style.width)) {
     add("width", px(style.width));

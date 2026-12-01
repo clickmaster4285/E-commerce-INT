@@ -228,6 +228,13 @@
   container-type: inline-size;
 }
 
+/* Store editor "Move left / right" (%) — section aur filters sidebar bhi surface (cqw inhi ki width) */
+/* product page blocks nahi — wahan wrapper flex row me ho sakta hai (content-width → 0 ho jata) */
+[data-sf-section]:not([data-sf-section^="product:"]),
+[data-sf-anchor="filters"] {
+  container-type: inline-size;
+}
+
 @property --fade-left {
   syntax: "<length>";
   inherits: false;

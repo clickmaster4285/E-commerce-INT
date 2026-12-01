@@ -130,6 +130,52 @@ function anchorBar(anchor) {
   return null;
 }
 
+/* ── Move limits ("Move left / right" % · "Move up / down" px) ──
+   Surface = jiske andar element rehna chahiye: product card › section › area ka bar.
+   Room = element ki asli jagah (translate hata kar) se surface ke kinaron tak. */
+function surfaceOf(el) {
+  const card = el.parentElement?.closest("[data-sf-part=\"card\"]");
+  if (card) return card;
+  const anchor = el.closest("[data-sf-section],[data-sf-anchor]");
+  if (!anchor || anchor === el) return null;
+  if (anchor.hasAttribute("data-sf-section")) return anchor;
+  const bar = anchorBar(anchor);
+  return bar && bar !== el && bar.contains(el) ? bar : null;
+}
+
+// cqw ki base: sabse qareeb CSS container ki content width (na ho to screen width)
+function cqWidth(el) {
+  for (let a = el.parentElement; a; a = a.parentElement) {
+    const cs = window.getComputedStyle(a);
+    if (cs.containerType && cs.containerType !== "normal") {
+      return a.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    }
+  }
+  return window.innerWidth;
+}
+
+function moveRoom(el) {
+  const surface = el && surfaceOf(el);
+  if (!surface) return null;
+  const r = el.getBoundingClientRect();
+  const s = surface.getBoundingClientRect();
+  const cw = cqWidth(el);
+  if (!r.width || !s.width || !cw) return null;
+  // Abhi laga translate hata kar asli jagah
+  const [tx = 0, ty = 0] = String(window.getComputedStyle(el).translate || "")
+    .split(" ")
+    .map((v) => parseFloat(v) || 0);
+  const left = r.left - tx - s.left;
+  const right = s.right - (r.right - tx);
+  const top = r.top - ty - s.top;
+  const bottom = s.bottom - (r.bottom - ty);
+  const pct = (v) => (Math.max(0, v) / cw) * 100;
+  return {
+    x: [-Math.floor(pct(left) * 10) / 10, Math.floor(pct(right) * 10) / 10],
+    y: [-Math.floor(Math.max(0, top)), Math.floor(Math.max(0, bottom))],
+  };
+}
+
 /** Har section me kaun se parts hain (editor list ke liye) */
 function computePartsIndex() {
   const out = {};
@@ -142,7 +188,7 @@ function computePartsIndex() {
       const name = p.dataset.sfPart;
       if (/^[a-z][a-zA-Z0-9]{0,30}$/.test(name) && !ids.includes(name)) ids.push(name);
     }
-    out[id] = ids.slice(0, 12);
+    out[id] = ids.slice(0, 24);
   }
   return out;
 }
@@ -391,7 +437,9 @@ export default function VisualEditor() {
       const kind = elementKind(el);
       const label = elementLabel(el, kind);
       setSel({ el, key, kind, label, rect: rectOf(el), others: [], field, fontSize: info.fontSize, computed: info, canGroup, groupCount });
-      sendToEditor("element:select", { key, kind, label, sectionKey: sectionKeyOf(key), fieldId: field?.id || null, computed: info, groupCount });
+      // Click se chuna (editor ne key nahi maangi) → section block (apna tab …) ki id bhi, editor wahi tab khole
+      const blockId = forcedKey ? null : el.closest("[data-sf-block]")?.dataset.sfBlock || null;
+      sendToEditor("element:select", { key, kind, label, sectionKey: sectionKeyOf(key), fieldId: field?.id || null, computed: info, groupCount, blockId });
     },
     [pathname],
   );
@@ -441,6 +489,20 @@ export default function VisualEditor() {
     select(el, el === document.querySelector(elementSelector(parsed)) ? selectedElementKey : null);
     el.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [active, selectedElementKey, select]);
+
+  // Selected element ke move limits → editor (slider ki hadd = surface ke kinare). Rect / theme badle to dobara.
+  const roomSent = useRef("");
+  useEffect(() => {
+    if (!active || !sel?.el) {
+      roomSent.current = "";
+      return;
+    }
+    const room = moveRoom(sel.el);
+    const payload = JSON.stringify({ key: sel.key, room });
+    if (payload === roomSent.current) return;
+    roomSent.current = payload;
+    sendToEditor("element:room", { key: sel.key, room });
+  }, [active, sel, theme]);
 
   // Editor list ke liye: har section ke parts (theme badle / data aaye to dobara)
   useEffect(() => {

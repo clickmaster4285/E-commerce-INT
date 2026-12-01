@@ -51,8 +51,9 @@ const RANGES = {
   borderWidth: [0, 20],
   gapX: [0, 120], // items ke beech gap px
   gapY: [0, 120],
-  x: [-1000, 1000], // position offset px
+  x: [-1000, 1000], // position offset px (purana)
   y: [-1000, 1000],
+  mx: [-100, 100], // left / right move — surface (card / section / bar) ki width ka % (0.1 tak)
 };
 
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -63,6 +64,12 @@ function num(raw, [min, max]) {
   if (!Number.isFinite(n)) return undefined;
   return Math.min(max, Math.max(min, Math.round(n)));
 }
+// Percent values (mx) — 0.1 tak
+const tenth = (raw, [min, max]) => {
+  if (raw === null || raw === undefined || raw === "") return undefined;
+  const v = num(Number(raw) * 10, [min * 10, max * 10]);
+  return v === undefined ? undefined : v / 10;
+};
 
 function sides(raw, range) {
   if (!isPlainObject(raw)) return undefined;
@@ -85,6 +92,8 @@ function sanitizeElementStyle(raw) {
     const v = num(raw[key], RANGES[key]);
     if (v !== undefined) out[key] = v;
   }
+  const mx = tenth(raw.mx, RANGES.mx);
+  if (mx !== undefined) out.mx = mx;
   const weight = Number(raw.fontWeight);
   if (WEIGHTS.includes(weight)) out.fontWeight = weight;
   if (ALIGN.includes(raw.textAlign)) out.textAlign = raw.textAlign;

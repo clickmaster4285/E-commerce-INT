@@ -54,10 +54,10 @@ import { useAdminSocket } from "@/hooks/admin/useAdminSocket";
 import { useThemeEditorStore } from "./useThemeEditorStore";
 import { draftIssues } from "./draftIssues";
 import { SectionSettings, ThemeSettings, MenuEditor, VersionsPanel } from "./components/panels";
-import PartPanel, { BlockPanel } from "./components/PartPanel";
+import PartPanel, { BlockPanel, OldStylesNotice } from "./components/PartPanel";
 import StructurePanel from "./components/StructurePanel";
 import { blockTitle, sectionLabel } from "./components/sectionCatalog";
-import { AREAS, SECTION_PARTS } from "./structure";
+import { AREAS, CARD_PARTS, SECTION_PARTS } from "./structure";
 import PreviewFrame from "./components/PreviewFrame";
 import AddSectionDialog from "./components/AddSectionDialog";
 import { ScheduleDialog, ShareDialog, ScheduleBanner } from "./components/PublishTools";
@@ -562,7 +562,15 @@ export default function StoreEditorPage() {
     const area = AREAS[selected.area];
     const item = area.children.find((c) => c.id === selected.item);
     if (item) {
-      inspector = <PartPanel key={`${selected.area}:${item.id}`} schema={schema} selection={selected} controls={item.controls} />;
+      inspector = (
+        <PartPanel
+          key={`${selected.area}:${item.id}`}
+          schema={schema}
+          selection={selected}
+          controls={item.controls}
+          note={selected.area === "filters" ? "Changes apply to every filter, on every page with this sidebar." : null}
+        />
+      );
       inspectorTitle = `${area.label} › ${item.label}`;
     }
   } else if (selected?.kind === "sectionPart" && draft.sections[selected.id] && SECTION_PARTS[selected.part]) {
@@ -573,7 +581,13 @@ export default function StoreEditorPage() {
         schema={schema}
         selection={selected}
         controls={part.controls}
-        note={selected.part === "card" || selected.part === "button" ? "Changes apply to every one in this section." : null}
+        note={
+          CARD_PARTS.includes(selected.part) || selected.part === "card"
+            ? "Changes apply to every product card in this section."
+            : selected.part === "button"
+              ? "Changes apply to every one in this section."
+              : null
+        }
       />
     );
     inspectorTitle = `${sectionLabel(schema, draft.sections[selected.id])} › ${part.label}`;
@@ -596,7 +610,12 @@ export default function StoreEditorPage() {
     inspector = <ProductBlockSettings key={`${selected.zone}:${selected.id}`} schema={schema} zone={selected.zone} id={selected.id} onBack={closeInspector} />;
     inspectorTitle = "Block settings";
   } else if (selected?.kind === "section" && draft.sections[selected.id]) {
-    inspector = <SectionSettings key={selected.id} schema={schema} id={selected.id} onBack={closeInspector} />;
+    inspector = (
+      <div key={selected.id} className="space-y-4">
+        <OldStylesNotice selection={selected} />
+        <SectionSettings schema={schema} id={selected.id} onBack={closeInspector} />
+      </div>
+    );
     inspectorTitle = sectionLabel(schema, draft.sections[selected.id]);
   }
 

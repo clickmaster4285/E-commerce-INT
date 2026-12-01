@@ -25,6 +25,17 @@ const GAP_4 = (part) => [
   { part, prop: "padding", sides: ["l"], label: "Gap left" },
   { part, prop: "padding", sides: ["r"], label: "Gap right" },
 ];
+// Text ka basic set: size · thickness · color · letter case
+const TEXT = (part, size, range = [8, 40]) => [
+  S(part, "fontSize", "Text size", { fallback: size, range }),
+  S(part, "fontWeight", "Thickness"),
+  S(part, "color", "Color"),
+  S(part, "textTransform", "Letter case"),
+];
+// Jagah thodi khiskao (asli layout wahi rehta hai) + dikhao / chhupao
+// mx = surface (card / section / bar) ki width ka % · y = px — dono ki hadd preview naap kar deta hai (surface se bahar nahi)
+const MOVE = (part) => [S(part, "mx", "Move left / right", { fallback: 0 }), S(part, "y", "Move up / down", { fallback: 0 })];
+const HIDE = (part) => S(part, "hidden", "Show");
 const ICON = (part) => [{ headerItem: true }, S(part, "scale", "Size"), S(part, "color", "Color")];
 
 // ── Fixed areas (har page par) ──
@@ -116,15 +127,24 @@ export const AREAS = {
     root: "bar",
     controls: [
       { setting: ["filters", "show"], label: "Show on the homepage" },
+      { setting: ["filters", "side"], label: "Sidebar side" },
       S("bar", "width", "Width", { fallback: 260, range: [180, 420] }),
       S("bar", "background", "Background color"),
       S("bar", "radius", "Rounded corners", { fallback: 16, range: [0, 32] }),
-      S("title", "fontSize", "Filter title size", { fallback: 12, range: [10, 22] }),
-      S("title", "color", "Filter title color"),
-      S("option", "fontSize", "Option text size", { fallback: 12, range: [10, 20] }),
-      S("option", "color", "Option text color"),
+      S("bar", "borderColor", "Border color"),
+      S("bar", "shadow", "Shadow"),
     ],
-    children: [],
+    children: [
+      { id: "heading", label: "Heading “Filter”", parts: ["heading"], controls: [...TEXT("heading", 16, [10, 32]), ...MOVE("heading"), HIDE("heading")] },
+      { id: "titles", label: "Filter titles", parts: ["title"], controls: [...TEXT("title", 12, [10, 24]), ...MOVE("title")] },
+      { id: "options", label: "Options", parts: ["option"], controls: [...TEXT("option", 13, [10, 22]), ...MOVE("option")] },
+      {
+        id: "checkbox",
+        label: "Checkboxes",
+        parts: ["checkbox"],
+        controls: [S("checkbox", "scale", "Size"), S("checkbox", "radius", "Rounded corners", { fallback: 4, range: [0, 10] }), S("checkbox", "borderColor", "Border color"), HIDE("checkbox")],
+      },
+    ],
   },
   footer: {
     label: "Footer",
@@ -183,18 +203,26 @@ export const AREAS = {
 
 export const TOP_AREAS = ["announcement", "header", "nav"];
 
+// Tabs ka style — har tab button "tab" part hai → ek control sab tabs par ek saath lagta hai
+// (tabActive = abhi khula tab, tabLine = uske neeche ki line, tabs = poori row)
+export const TAB_STYLE = [
+  S("tab", "fontSize", "Text size", { fallback: 11, range: [9, 24] }),
+  S("tab", "fontWeight", "Thickness"),
+  S("tab", "textTransform", "Letter case"),
+  S("tab", "color", "Text color"),
+  S("tabActive", "color", "Selected tab text color"),
+  S("tabLine", "background", "Selected tab line color"),
+  S("tabs", "gapX", "Gap between tabs", { fallback: 12, range: [0, 48] }),
+];
+const TAB_PARTS = ["tab", "tabActive", "tabLine"];
+
 // ── Section parts (sections ke andar jo [data-sf-part] milein) ──
 export const SECTION_PARTS = {
   heading: { label: "Heading", controls: [{ sectionSetting: "heading" }, S("heading", "fontSize", "Text size", { fallback: 24, range: [12, 64] }), S("heading", "color", "Color"), S("heading", "textAlign", "Alignment")] },
   text: { label: "Text", controls: [{ sectionSetting: "subheading" }, S("text", "fontSize", "Text size", { fallback: 14, range: [10, 32] }), S("text", "color", "Color"), S("text", "textAlign", "Alignment")] },
   tabs: {
     label: "Tabs",
-    controls: [
-      { sectionSetting: "tabs" },
-      S("tabs", "fontSize", "Text size", { fallback: 13, range: [10, 24] }),
-      S("tabs", "color", "Color"),
-      S("tabs", "gapX", "Gap between tabs", { fallback: 12, range: [0, 48] }),
-    ],
+    controls: [{ sectionSetting: "tabs" }, ...TAB_STYLE],
   },
   button: {
     label: "Buttons",
@@ -211,12 +239,46 @@ export const SECTION_PARTS = {
       S("card", "shadow", "Shadow"),
     ],
   },
+  // Product card ke andar ke hisse — ek badlo to section ke SAARE cards badalte hain
+  cardImage: { label: "Product image", controls: [S("cardImage", "height", "Image height", { fallback: 224, range: [100, 500] }), S("cardImage", "radius", "Rounded corners", { fallback: 0, range: [0, 40] }), S("cardImage", "background", "Background color")] },
+  cardBrand: { label: "Brand name", controls: [...TEXT("cardBrand", 10, [8, 24]), ...MOVE("cardBrand"), HIDE("cardBrand")] },
+  cardName: { label: "Product name", controls: [...TEXT("cardName", 13, [9, 28]), S("cardName", "textAlign", "Alignment"), ...MOVE("cardName"), HIDE("cardName")] },
+  cardRating: { label: "Rating stars", controls: [S("cardRating", "scale", "Size"), S("cardRating", "color", "Text color"), ...MOVE("cardRating"), HIDE("cardRating")] },
+  cardPrice: { label: "Price", controls: [...TEXT("cardPrice", 15, [10, 32]), ...MOVE("cardPrice"), HIDE("cardPrice")] },
+  cardButton: {
+    label: "Add to cart button",
+    controls: [
+      S("cardButton", "background", "Button color"),
+      S("cardButton", "color", "Text color"),
+      S("cardButton", "fontSize", "Text size", { fallback: 13, range: [9, 22] }),
+      S("cardButton", "radius", "Rounded corners", { fallback: 8, range: [0, 30] }),
+      HIDE("cardButton"),
+    ],
+  },
+  cardDeal: {
+    label: "Deal label",
+    controls: [
+      S("cardDeal", "scale", "Size"),
+      S("cardDeal", "fontSize", "Text size", { fallback: 9, range: [7, 20] }),
+      S("cardDeal", "color", "Text color"),
+      S("cardDeal", "background", "Background color"),
+      S("cardDeal", "radius", "Rounded corners", { fallback: 10, range: [0, 20] }),
+      ...MOVE("cardDeal"),
+      HIDE("cardDeal"),
+    ],
+  },
+  cardBadge: { label: "Badges (discount, stock)", controls: [S("cardBadge", "scale", "Size"), ...MOVE("cardBadge"), HIDE("cardBadge")] },
+  cardWishlist: { label: "Wishlist heart", controls: [S("cardWishlist", "scale", "Size"), S("cardWishlist", "color", "Color"), S("cardWishlist", "background", "Background color"), HIDE("cardWishlist")] },
   image: { label: "Image", controls: [S("image", "radius", "Rounded corners", { fallback: 12, range: [0, 60] }), S("image", "height", "Height", { fallback: 360, range: [120, 900] })] },
 };
 export const SECTION_PART_ORDER = ["heading", "text", "tabs", "button", "card", "image"];
+// "Cards ▸" ke andar (sirf jo is section me mile)
+export const CARD_PARTS = ["cardImage", "cardBadge", "cardWishlist", "cardBrand", "cardName", "cardRating", "cardPrice", "cardDeal", "cardButton"];
 
-// Footer ke DOM parts → list ka item
-const FOOTER_PART_ITEM = Object.fromEntries(AREAS.footer.children.flatMap((c) => c.parts.map((p) => [p, c.id])));
+// Area ke DOM parts → list ka item (footer, filters: { title: "titles" } …)
+const PART_ITEM = Object.fromEntries(
+  ["footer", "filters"].map((area) => [area, Object.fromEntries(AREAS[area].children.flatMap((c) => c.parts.map((p) => [p, c.id])))]),
+);
 
 /* ── Selection ──
    { kind: "area", area }            (Header, Footer, Announcement bar, Navigation bar)
@@ -235,6 +297,8 @@ export function selectionKey(sel, pageScope = "home") {
     return partKey("*", AREAS[sel.area].anchor, item?.parts?.[0] || sel.item);
   }
   if (sel.kind === "sectionPart") return partKey(pageScope, `s:${sel.id}`, sel.part);
+  // Apna tab (block) → preview me tabs highlight (jin sections me tabs nahi, wahan kuch nahi milta)
+  if (sel.kind === "block") return partKey(pageScope, `s:${sel.id}`, "tab");
   return null;
 }
 
@@ -246,13 +310,14 @@ export function selectionFromKey(key) {
   if (area) {
     if (!part || part === AREAS[area].root) return { kind: "area", area };
     if (area === "header" && AREAS.header.children.some((c) => c.id === part)) return { kind: "areaItem", area, item: part };
-    if (area === "footer" && FOOTER_PART_ITEM[part]) return { kind: "areaItem", area, item: FOOTER_PART_ITEM[part] };
+    if (PART_ITEM[area]?.[part]) return { kind: "areaItem", area, item: PART_ITEM[area][part] };
     return { kind: "area", area };
   }
   if (anchor?.startsWith("s:")) {
     const id = anchor.slice(2);
     const m = /^product:(info|below):([a-z0-9_-]+)$/.exec(id);
     if (m) return { kind: "productBlock", zone: m[1], id: m[2] };
+    if (TAB_PARTS.includes(part)) return { kind: "sectionPart", id, part: "tabs" };
     return part && SECTION_PARTS[part] ? { kind: "sectionPart", id, part } : { kind: "section", id };
   }
   return null;

@@ -67,7 +67,8 @@ function buildTabs(customTabs) {
   if (!Array.isArray(customTabs) || !customTabs.length) {
     return TABS.map((tab) => ({ ...tab, params: TAB_PARAMS[tab.id], source: tab.id }));
   }
-  return customTabs.map((block) => {
+  // Max 4 tabs (backend schema featured_products.blocks.max)
+  return customTabs.slice(0, 4).map((block) => {
     const s = block.settings || {};
     return {
       id: block.id,
@@ -306,11 +307,15 @@ export default function FeaturedProducts({ titleOverride = null, customTabs = nu
               type="button"
               onClick={() => selectTab(id)}
               aria-pressed={safeTab === id}
+              // Store editor: har tab "tab" part (sab ek saath style) + apne tab (block) ki id → click par wahi tab
+              data-sf-part="tab"
+              data-sf-block={isCustom ? id : undefined}
               className={`${tabClass(safeTab === id)} flex items-center gap-1.5`}
             >
               {Icon ? <Icon size={13} strokeWidth={2.2} /> : null}
               {labelKey ? t(labelKey) : label}
               <span
+                data-sf-part="tabLine"
                 className={`absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-user-accent transition-opacity ${
                   safeTab === id ? "opacity-100" : "opacity-0"
                 }`}

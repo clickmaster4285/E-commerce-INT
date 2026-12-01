@@ -94,6 +94,13 @@ test("position offsets are clamped", () => {
   assert.deepEqual(sanitizeElementStyle({ x: 25, y: -5000 }), { x: 25, y: -1000 });
 });
 
+test("percent move (mx) keeps one decimal and is clamped to ±100", () => {
+  assert.deepEqual(sanitizeElementStyle({ mx: 12.345 }), { mx: 12.3 });
+  assert.deepEqual(sanitizeElementStyle({ mx: -250 }), { mx: -100 });
+  assert.equal(sanitizeElementStyle({ mx: "abc" }), null);
+  assert.deepEqual(sanitizeElementStyle({ color: "#000000" }), { color: "#000000" });
+});
+
 test("cart and quick-buy drawer anchors are accepted", () => {
   const r = validateElements({ "*~a:cart~div.2/div.1/h2.1": { color: "#222222" }, "*~a:quickbuy~div.2": { radius: 16 } });
   assert.deepEqual(r.errors, []);

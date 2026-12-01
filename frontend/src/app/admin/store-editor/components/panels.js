@@ -422,7 +422,7 @@ export function SectionSettings({ schema, id, onBack }) {
               onToggle={() => toggle("blocks")}
               badge={<span className="rounded bg-subtle px-1.5 text-[10px] tabular-nums text-fg-muted">{(section.blocks || []).length}</span>}
             >
-              <BlocksEditor id={id} section={section} def={def.blocks} maxBlocks={schema.limits.maxBlocks} />
+              <BlocksEditor id={id} section={section} def={def.blocks} maxBlocks={def.blocks.max ?? schema.limits.maxBlocks} />
             </Collapsible>
           ) : null}
 

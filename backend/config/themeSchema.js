@@ -135,6 +135,7 @@ const SECTION_TYPES = {
     ],
     blocks: {
       label: "Tab",
+      max: 4, // zyada se zyada 4 tabs (ek row me saaf dikhte hain)
       showIf: { key: "tabs", equals: "custom" },
       // "My own tabs" chunne par khali list nahi — standard tabs se shuru (editor seed karta hai)
       defaults: [
@@ -555,7 +556,10 @@ const GLOBAL_SETTINGS = {
     { key: "showWishlist", type: "checkbox", label: "Show wishlist icon", default: true, showIf: { key: "layout", equals: null } },
   ],
   // ── Filters sidebar (homepage ke left me) ──
-  filters: [{ key: "show", type: "checkbox", label: "Show filters sidebar on the homepage", default: true }],
+  filters: [
+    { key: "show", type: "checkbox", label: "Show filters sidebar on the homepage", default: true },
+    { key: "side", type: "select", label: "Sidebar side", options: ["start", "end"], optionLabels: { start: "Left", end: "Right" }, default: "start" },
+  ],
   // ── Navigation bar (header ke neeche wali row) ──
   navigation: [
     { key: "show", type: "checkbox", label: "Show navigation bar", default: true },

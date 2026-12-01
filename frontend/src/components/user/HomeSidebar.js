@@ -116,6 +116,7 @@ function CheckRow({ checked, label, title, count = null, icon = null, disabled =
       }`}
     >
       <span
+        data-sf-part="checkbox"
         className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border transition-colors ${
           checked
             ? "border-user-accent bg-user-accent text-user-accent-fg"
@@ -558,7 +559,7 @@ export default function HomeSidebar({
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-500/10">
             <SlidersHorizontal size={15} className="text-orange-500" />
           </span>
-          <h2 className="flex-1 text-base font-semibold tracking-tight text-user-fg">
+          <h2 data-sf-part="heading" className="flex-1 text-base font-semibold tracking-tight text-user-fg">
             {t("admin.shared.action.filter")}
           </h2>
         </div>
@@ -590,7 +591,7 @@ export default function HomeSidebar({
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-500/10">
           <SlidersHorizontal size={14} className="text-orange-500" />
         </span>
-        <h2 className="flex-1 text-base font-semibold tracking-tight text-user-fg">
+        <h2 data-sf-part="heading" className="flex-1 text-base font-semibold tracking-tight text-user-fg">
           {t("admin.shared.action.filter")}
         </h2>
         <button

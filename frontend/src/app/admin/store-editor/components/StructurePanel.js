@@ -12,7 +12,7 @@ import { useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
 import { ArrowDown, ArrowUp, ChevronRight, Eye, EyeOff, GripVertical, Plus } from "lucide-react";
 import { useThemeEditorStore, defaultsOf, randomId } from "../useThemeEditorStore";
-import { AREAS, SECTION_PARTS, SECTION_PART_ORDER, TOP_AREAS } from "../structure";
+import { AREAS, CARD_PARTS, SECTION_PARTS, SECTION_PART_ORDER, TOP_AREAS } from "../structure";
 import { blockTitle, catalogOf, sectionLabel } from "./sectionCatalog";
 import { isVisible, useHeaderLayout } from "./PartPanel";
 import { zoneOf } from "@/storefront/headerLayout";
@@ -144,6 +144,7 @@ function BlockRows({ id, section, blockDef, selected, max }) {
           className="inline-flex h-7 items-center gap-1 ps-1 text-xs font-semibold text-accent hover:underline disabled:opacity-40"
         >
           <Plus size={12} /> Add {blockDef.label.toLowerCase()}
+          {Number.isFinite(max) ? <span className="font-normal text-fg-muted">({blocks.length}/{max})</span> : null}
         </button>
       </li>
     </>
@@ -157,13 +158,14 @@ function SectionNode({ id, section, label, schema, selected, open, onToggle, isF
   const moveSection = useThemeEditorStore((s) => s.moveSection);
   const found = useThemeEditorStore((s) => s.partsIndex?.[id]);
   const parts = SECTION_PART_ORDER.filter((p) => found?.includes(p));
+  const cardParts = CARD_PARTS.filter((p) => found?.includes(p));
   const def = schema.sectionTypes?.[section.type];
   const blockDef = def?.blocks || null;
   const blocksOn = Boolean(blockDef && isVisible(blockDef, section.settings, def.settings));
   // Featured products: tabs ke andar apne tabs; baaki sections me blocks seedhe section ke neeche
   const tabsHost = parts.includes("tabs") && blockDef;
   const hasChildren = parts.length > 0 || blocksOn;
-  const max = schema.limits?.maxBlocks ?? Infinity;
+  const max = blockDef?.max ?? schema.limits?.maxBlocks ?? Infinity;
   const active = selected?.kind === "section" && selected.id === id;
   const Icon = catalogOf(section.type).icon;
   return (
@@ -206,6 +208,40 @@ function SectionNode({ id, section, label, schema, selected, open, onToggle, isF
         <Children>
           {parts.map((part) => {
             const partActive = selected?.kind === "sectionPart" && selected.id === id && selected.part === part;
+            // Cards ▸ product card ke hisse (image, brand, name, price …)
+            if (part === "card" && cardParts.length) {
+              const cardsKey = `c:${id}`;
+              const cardsOpen = isOpen(cardsKey) || (selected?.kind === "sectionPart" && selected.id === id && cardParts.includes(selected.part));
+              return (
+                <li key={part}>
+                  <div className={rowCls(partActive)}>
+                    <Caret open={cardsOpen} onClick={() => toggleOpen(cardsKey)} label="Cards" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        select({ kind: "sectionPart", id, part });
+                        if (!cardsOpen) toggleOpen(cardsKey);
+                      }}
+                      className="flex min-w-0 flex-1 items-center py-1 text-start"
+                    >
+                      <span className={`truncate text-[13px] ${partActive ? "font-semibold text-accent" : "text-fg-secondary"}`}>{SECTION_PARTS.card.label}</span>
+                    </button>
+                  </div>
+                  {cardsOpen ? (
+                    <Children>
+                      {cardParts.map((cp) => (
+                        <ChildRow
+                          key={cp}
+                          label={SECTION_PARTS[cp].label}
+                          active={selected?.kind === "sectionPart" && selected.id === id && selected.part === cp}
+                          onClick={() => select({ kind: "sectionPart", id, part: cp })}
+                        />
+                      ))}
+                    </Children>
+                  ) : null}
+                </li>
+              );
+            }
             if (part !== "tabs" || !tabsHost) {
               return <ChildRow key={part} label={SECTION_PARTS[part].label} active={partActive} onClick={() => select({ kind: "sectionPart", id, part })} />;
             }
@@ -331,7 +367,7 @@ export default function StructurePanel({ schema, pageLabel, middle = null, onAdd
       {middle || (
         <>
           <ul className="mb-0.5 space-y-0.5">
-            <AreaNode area="filters" selected={selected} open={false} onToggle={() => {}} />
+            <AreaNode area="filters" selected={selected} open={isOpen("filters")} onToggle={() => toggle("filters")} />
           </ul>
           <SectionTree schema={schema} selected={selected} isOpen={isOpen} toggle={toggle} onAddSection={onAddSection} />
         </>

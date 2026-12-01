@@ -12,7 +12,7 @@ import { useThemeEditorStore, defaultsOf, randomId } from "../useThemeEditorStor
 import { SettingField, inputCls } from "./fields";
 import { ELEMENT_RANGES, SHADOWS } from "@/storefront/elementStyles";
 import { DEFAULT_ZONE, HEADER_ITEMS, HEADER_ZONES, resolveHeaderLayout, zoneOf } from "@/storefront/headerLayout";
-import { controlKey } from "../structure";
+import { AREAS, TAB_STYLE, controlKey } from "../structure";
 
 const ColorPicker = dynamic(() => import("./ColorPicker"), { ssr: false });
 
@@ -25,10 +25,14 @@ export function isVisible(field, values, fields = []) {
 }
 
 const DEFAULT_FALLBACK = { gapX: 12, gapY: 12, scale: 100, radius: 0, borderWidth: 0, padding: 0, fontSize: 14, width: 200, height: 40 };
-const DEFAULT_RANGE = { scale: [50, 200], padding: [0, 120] };
-const UNIT = { scale: "%" };
+const DEFAULT_RANGE = { scale: [50, 200], padding: [0, 120], x: [-200, 200], y: [-200, 200] };
+const UNIT = { scale: "%", mx: "%" };
+// Preview ka naap na mile to (dusra element selected) ye hadd
+const MOVE_FALLBACK = { mx: [-50, 50], y: [-100, 100] };
 const SHADOW_LABELS = { none: "No shadow", sm: "Small", md: "Medium", lg: "Large", xl: "Extra large" };
 const ALIGN_LABELS = [["start", "Left"], ["center", "Center"], ["end", "Right"]];
+const WEIGHT_LABELS = [["400", "Normal"], ["500", "Medium"], ["600", "Semi-bold"], ["700", "Bold"], ["800", "Extra bold"]];
+const CASE_LABELS = [["none", "As typed"], ["uppercase", "UPPERCASE"], ["capitalize", "Capitalize"], ["lowercase", "lowercase"]];
 const ZONE_LABELS = { left: "Left", center: "Middle", right: "Right" };
 
 function Row({ label, onReset, children }) {
@@ -48,7 +52,7 @@ function Row({ label, onReset, children }) {
 }
 
 /** Slider — khali = original (halka dikhta hai) */
-function Slider({ label, value, fallback, range, unit = "px", onChange }) {
+function Slider({ label, value, fallback, range, unit = "px", step = 1, onChange }) {
   const set = value !== undefined && value !== null;
   const shown = set ? value : Math.min(range[1], Math.max(range[0], fallback));
   return (
@@ -58,6 +62,7 @@ function Slider({ label, value, fallback, range, unit = "px", onChange }) {
           type="range"
           min={range[0]}
           max={range[1]}
+          step={step}
           value={shown}
           onChange={(e) => onChange(Number(e.target.value))}
           // Poora drag = ek undo step
@@ -96,7 +101,25 @@ function StyleControl({ control, selection, pageScope }) {
   const style = useThemeEditorStore((s) => s.draft?.elements?.[key]) || {};
   const setElementStyle = useThemeEditorStore((s) => s.setElementStyle);
   const patch = (p) => setElementStyle(key, p);
+  const room = useThemeEditorStore((s) => (s.moveRoom?.key === key ? s.moveRoom : null));
   const { prop, label } = control;
+  if (prop === "mx" || prop === "y") {
+    // Hadd = surface ke kinare (preview ne isi screen par naapa); mx % hai to har screen par same nisbat
+    const range = room ? (prop === "mx" ? room.x : room.y) : MOVE_FALLBACK[prop];
+    const value = style[prop];
+    return (
+      <Slider
+        label={label}
+        value={value}
+        fallback={0}
+        range={range}
+        unit={prop === "mx" ? "%" : "px"}
+        step={prop === "mx" ? 0.1 : 1}
+        // Purana px move (x) naye % ke saath jama na ho
+        onChange={(v) => patch(prop === "mx" ? { mx: v === null ? null : Math.min(range[1], Math.max(range[0], v)), x: null } : { y: v })}
+      />
+    );
+  }
 
   if (prop === "color" || prop === "background" || prop === "borderColor") {
     return (
@@ -110,6 +133,31 @@ function StyleControl({ control, selection, pageScope }) {
   }
   if (prop === "textAlign") {
     return <Select label={label} value={style.textAlign} options={ALIGN_LABELS} onChange={(v) => patch({ textAlign: v })} />;
+  }
+  if (prop === "fontWeight") {
+    return <Select label={label} value={style.fontWeight ? String(style.fontWeight) : null} options={WEIGHT_LABELS} onChange={(v) => patch({ fontWeight: v ? Number(v) : null })} />;
+  }
+  if (prop === "textTransform") {
+    return <Select label={label} value={style.textTransform} options={CASE_LABELS} onChange={(v) => patch({ textTransform: v })} />;
+  }
+  if (prop === "hidden") {
+    // Dikhao / chhupao (preview me chhupa hissa dhundla dikhta hai taake mil sake)
+    return (
+      <Row label={label}>
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-subtle p-0.5">
+          {[[false, "Shown"], [true, "Hidden"]].map(([h, text]) => (
+            <button
+              key={text}
+              type="button"
+              onClick={() => patch({ hidden: h || null })}
+              className={`h-7 rounded-md text-xs font-semibold transition ${Boolean(style.hidden) === h ? "bg-card text-fg shadow-sm" : "text-fg-muted hover:text-fg"}`}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      </Row>
+    );
   }
   if (prop === "padding") {
     // Sirf di gayi sides (left & right / top & bottom / ek side)
@@ -253,9 +301,50 @@ function HeaderItemControl({ item }) {
 }
 
 /** controls (structure.js) → UI */
-export default function PartPanel({ schema, selection, controls, pageScope = "home", note = null }) {
+/* Purane (floating toolbar wale) path styles — "div.1/…/button.2" jaisi keys. Naya editor inhe
+   dikhata nahi, phir bhi lagte hain (masalan "2nd tab hidden") → yahan gin kar ek click me hatao */
+const anchorOfSelection = (sel) =>
+  sel?.kind === "area" || sel?.kind === "areaItem" ? AREAS[sel.area]?.anchor : sel?.id ? `s:${sel.id}` : null;
+const isOldKey = (key, anchor) => {
+  const [, a, path = ""] = key.split("~");
+  if (path.startsWith("@")) return false;
+  // Filters sidebar ka apna anchor baad me bana — pehle ke styles "a:main" ke andar <aside> par save hue
+  if (anchor === "a:filters" && a === "a:main") return /(^|\/)aside\./.test(path);
+  return a === anchor;
+};
+
+export function OldStylesNotice({ selection }) {
+  const anchor = anchorOfSelection(selection);
+  const elements = useThemeEditorStore((s) => s.draft?.elements);
+  const update = useThemeEditorStore((s) => s.update);
+  const keys = anchor ? Object.keys(elements || {}).filter((k) => isOldKey(k, anchor)) : [];
+  if (!keys.length) return null;
+  const hides = keys.filter((k) => elements[k]?.hidden).length;
+  return (
+    <div className="space-y-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2.5">
+      <p className="text-[11px] leading-snug text-fg-secondary">
+        {keys.length} older style change{keys.length > 1 ? "s" : ""} from the previous editor {keys.length > 1 ? "are" : "is"} still applied here
+        {hides ? ` (${hides} hide${hides > 1 ? "" : "s"} something)` : ""}. They can’t be edited anymore.
+      </p>
+      <button
+        type="button"
+        onClick={() =>
+          update((d) => {
+            for (const k of keys) delete d.elements[k];
+          })
+        }
+        className="inline-flex h-7 items-center gap-1.5 rounded-md bg-card px-2.5 text-xs font-semibold text-fg shadow-sm hover:bg-subtle"
+      >
+        <RotateCcw size={12} /> Clear old styles
+      </button>
+    </div>
+  );
+}
+
+export default function PartPanel({ schema, selection, controls, pageScope = "home", note = null, oldNotice = true }) {
   return (
     <div className="space-y-4">
+      {oldNotice ? <OldStylesNotice selection={selection} /> : null}
       {controls.map((control, i) => {
         if (control.headerItem) return <HeaderItemControl key="headerItem" item={selection.item} />;
         if (control.setting) return <SettingControl key={control.setting.join(".")} control={control} schema={schema} />;
@@ -277,6 +366,8 @@ export function BlockPanel({ schema, sectionId, blockId, onRemoved }) {
   const section = useThemeEditorStore((s) => s.draft?.sections?.[sectionId]);
   const setBlocks = useThemeEditorStore((s) => s.setBlocks);
   const select = useThemeEditorStore((s) => s.select);
+  // Ye block preview me tab hai (Featured products) → neeche sab tabs ka style
+  const isTab = useThemeEditorStore((s) => Boolean(s.partsIndex?.[sectionId]?.includes("tab")));
   const def = schema.sectionTypes?.[section?.type]?.blocks;
   const blocks = section?.blocks || [];
   const i = blocks.findIndex((b) => b.id === blockId);
@@ -293,9 +384,10 @@ export function BlockPanel({ schema, sectionId, blockId, onRemoved }) {
     setBlocks(sectionId, [...blocks.slice(0, i + 1), copy, ...blocks.slice(i + 1)]);
     select({ kind: "block", id: sectionId, blockId: copy.id });
   };
-  const max = schema.limits?.maxBlocks ?? Infinity;
+  const max = def?.max ?? schema.limits?.maxBlocks ?? Infinity;
   return (
     <div className="space-y-4">
+      <OldStylesNotice selection={{ kind: "section", id: sectionId }} />
       {def.settings
         .filter((field) => isVisible(field, block.settings, def.settings))
         .map((field) => (
@@ -323,6 +415,15 @@ export function BlockPanel({ schema, sectionId, blockId, onRemoved }) {
           <Trash2 size={13} />
         </button>
       </div>
+      {isTab ? (
+        <div className="space-y-4 border-t border-line pt-3">
+          <div>
+            <p className="text-xs font-bold text-fg">Tab style</p>
+            <p className="text-[11px] text-fg-muted">Applies to every tab in this section.</p>
+          </div>
+          <PartPanel schema={schema} selection={{ kind: "sectionPart", id: sectionId, part: "tabs" }} controls={TAB_STYLE} oldNotice={false} />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -38,6 +38,9 @@ export const useThemeEditorStore = create((set, get) => ({
   // Preview se: har section me kaun se parts hain { [sectionId]: ["heading", "card", …] } (draft / undo ka hissa nahi)
   partsIndex: {},
   setPartsIndex: (partsIndex) => set({ partsIndex }),
+  // Preview ne naapa: selected element kitna khisak sakta hai (surface ke andar) — { key, x: [min%, max%], y: [minPx, maxPx] }
+  moveRoom: null,
+  setMoveRoom: (moveRoom) => set({ moveRoom }),
 
   // Har edit yahan se — updater(draftCopy) mutate kar sakta hai
   update: (updater) => {

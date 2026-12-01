@@ -26,7 +26,7 @@ import { PREVIEW_FRAME_NAME } from "@/storefront/ThemeProvider";
 import { selectionFromKey as partSelectionFromKey, selectionKey as partSelectionKey } from "../structure";
 
 // Editor list ke woh items jo preview me ek element (part) hain
-const PART_KINDS = ["area", "areaItem", "sectionPart"];
+const PART_KINDS = ["area", "areaItem", "sectionPart", "block"];
 const sameSelection = (a, b) => Boolean(a && b) && JSON.stringify(a) === JSON.stringify(b);
 
 const MSG = {
@@ -39,6 +39,7 @@ const MSG = {
   fieldEdit: "field:edit",
   pageChange: "page:change",
   partsIndex: "parts:index",
+  elementRoom: "element:room",
 };
 const ACTIONS = new Set(["moveUp", "moveDown", "hide", "duplicate", "remove", "addBelow"]);
 
@@ -160,9 +161,23 @@ export default function PreviewFrame({ device = "desktop", zoom = "fit", reloadK
         if (msg.key === null) {
           if (PART_KINDS.includes(st.selected?.kind)) select(null);
         } else if (parseElementKey(msg.key)) {
-          const next = partSelectionFromKey(msg.key);
+          let next = partSelectionFromKey(msg.key);
+          const section = next?.id ? st.draft?.sections?.[next.id] : null;
+          const blockId = typeof msg.blockId === "string" ? msg.blockId : null;
+          if (blockId && section?.blocks?.some((b) => b.id === blockId)) {
+            // Preview me apne tab par click → list me wahi tab (style controls sab tabs par)
+            next = { kind: "block", id: next.id, blockId };
+          } else if (next?.kind === "sectionPart" && next.part === "tabs" && st.selected?.kind === "block" && st.selected.id === next.id) {
+            // Editor ne tab chuna tha, preview ne sirf tabs highlight kiye → selection wahi rahe
+            next = null;
+          }
           if (next && !sameSelection(next, st.selected)) select(next);
         }
+      } else if (msg.type === MSG.elementRoom) {
+        // Move sliders ki hadd (selected element ka surface)
+        const range = (r) => Array.isArray(r) && r.length === 2 && r.every(Number.isFinite) && r[0] <= r[1];
+        const ok = typeof msg.key === "string" && parseElementKey(msg.key) && msg.room && range(msg.room.x) && range(msg.room.y);
+        st.setMoveRoom(ok ? { key: msg.key, x: msg.room.x, y: msg.room.y } : null);
       } else if (msg.type === MSG.elementStyle && parseElementKey(msg.key)) {
         if (msg.reset) st.setElementStyle(msg.key, null);
         else if (msg.patch && typeof msg.patch === "object") st.setElementStyle(msg.key, msg.patch);

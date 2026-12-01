@@ -440,7 +440,9 @@ function validateThemeData(data, { storeId } = {}) {
     if (def.blocks) {
       const blocksIn = Array.isArray(sec.blocks) ? sec.blocks : [];
       if (blocksIn.length > LIMITS.maxBlocks) ctx.errors.push(`sections.${id}.blocks: max ${LIMITS.maxBlocks}`);
-      blocks = blocksIn.slice(0, LIMITS.maxBlocks).map((b, i) => ({
+      // Section ki apni limit (featured tabs = 4) → purane zyada blocks chupchap kaat do (save na ruke)
+      const maxB = Math.min(def.blocks.max || LIMITS.maxBlocks, LIMITS.maxBlocks);
+      blocks = blocksIn.slice(0, maxB).map((b, i) => ({
         id: isPlainObject(b) && SECTION_ID.test(String(b.id || "")) ? b.id : `b${i + 1}`,
         settings: validateFields(def.blocks.settings, isPlainObject(b) ? b.settings : {}, `sections.${id}.blocks[${i}]`, ctx),
       }));
