@@ -928,7 +928,7 @@ function ImportPanel({ t }) {
                                               <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
                                               {err.message}
                                             </span>
-                                          ))
+                                          ))}
                                         </p>
                                       ) : null}
                                       {hasError && fieldErrors.find((e) => e.suggested) ? (
@@ -948,22 +948,7 @@ function ImportPanel({ t }) {
                                 </Button>
                                 <Button variant="secondary" onClick={() => toggleExpanded(row.row)}>{t("editor.done")}</Button>
                               </div>
-                            </Td>
-                          </Tr>
-                        ) : null}
-                                        {hasError && fieldErrors.find((e) => e.suggested) ? (
-                                          <p className="mt-0.5 text-[11px] text-fg-muted">
-                                            {t("editor.suggestion", { text: fieldErrors.find((e) => e.suggested)?.suggested })}
-                                          </p>
-                                        ) : null}
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-
-                                {/* Save hint at bottom */}
-                                <p className="text-[11px] text-fg-muted">{t("editor.saveHint")}</p>
-                              </div>
+                              <p className="mt-2 text-[11px] text-fg-muted">{t("editor.saveHint")}</p>
                             </Td>
                           </Tr>
                         ) : null}
