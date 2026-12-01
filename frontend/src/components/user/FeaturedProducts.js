@@ -178,6 +178,7 @@ function TabGrid({ params = TAB_PARAMS.featured }) {
             onClick={() => setPage((current) => Math.min(current + 1, totalPages))}
             disabled={isFetching}
             aria-busy={isFetching}
+            data-sf-part="button"
             className="group inline-flex min-w-52 items-center justify-center gap-2 rounded-xl border border-user-accent bg-user-card px-6 py-3 text-xs font-bold tracking-wide text-user-accent shadow-sm transition duration-200 hover:bg-user-accent hover:text-user-accent-fg hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent disabled:cursor-wait disabled:opacity-70"
           >
             {isFetching ? <LoaderCircle size={15} className="animate-spin" /> : <ChevronDown size={15} className="transition-transform group-hover:translate-y-0.5" />}
@@ -298,7 +299,7 @@ export default function FeaturedProducts({ titleOverride = null, customTabs = nu
   return (
     <section id="featured-products" ref={sectionRef} className="user-featured-products scroll-mt-[7.5rem] lg:scroll-mt-[8.5rem]">
       <SectionHeading title={title} subtitle={subtitle}>
-        <div className="flex items-center gap-3 overflow-x-auto scrollbar-hide">
+        <div data-sf-part="tabs" className="flex items-center gap-3 overflow-x-auto scrollbar-hide">
           {tabs.map(({ id, label, labelKey, icon: Icon }) => (
             <button
               key={id}

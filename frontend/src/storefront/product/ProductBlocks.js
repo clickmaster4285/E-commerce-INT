@@ -76,7 +76,7 @@ export function TrustBadges({ settings = {}, compact = false }) {
       {items.map((text, i) => {
         const Icon = BADGE_ICONS[i % BADGE_ICONS.length];
         return (
-          <li key={`${text}-${i}`} className="flex items-center gap-2 rounded-lg border border-user-line bg-user-card px-2.5 py-2 text-xs text-user-fg-secondary">
+          <li key={`${text}-${i}`} data-sf-part="card" className="flex items-center gap-2 rounded-lg border border-user-line bg-user-card px-2.5 py-2 text-xs text-user-fg-secondary">
             <Icon size={15} className="shrink-0 text-user-accent" aria-hidden="true" />
             <span className="min-w-0">{text}</span>
           </li>
@@ -124,6 +124,7 @@ export function WhatsAppButton({ settings = {}, productName = "", isPreview = fa
       href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`}
       target="_blank"
       rel="noopener noreferrer"
+      data-sf-part="button"
       className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#25d366] text-sm font-semibold text-white transition hover:brightness-95"
     >
       <MessageCircle size={17} aria-hidden="true" />
@@ -138,12 +139,13 @@ export function TextBlock({ settings = {}, boxed = false }) {
   return (
     <div className={boxed ? "bg-user-card" : ""}>
       {settings.heading ? (
-        <h2 className={boxed ? "border-b border-user-line px-3 py-3 text-sm font-bold text-user-fg sm:px-4" : "mb-1.5 text-sm font-bold text-user-fg"}>
+        <h2 data-sf-part="heading" className={boxed ? "border-b border-user-line px-3 py-3 text-sm font-bold text-user-fg sm:px-4" : "mb-1.5 text-sm font-bold text-user-fg"}>
           {settings.heading}
         </h2>
       ) : null}
       {clean ? (
         <div
+          data-sf-part="text"
           className={`user-rich-text text-sm leading-relaxed text-user-fg-secondary ${boxed ? "px-3 py-4 sm:px-4" : ""}`}
           dangerouslySetInnerHTML={{ __html: clean }}
         />

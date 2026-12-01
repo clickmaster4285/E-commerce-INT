@@ -11,16 +11,21 @@
    ========================================================== */
 
 const SCOPE_RE = /^(?:\*|[a-z0-9_-]{1,40}(?:\/[a-z0-9_-]{1,40}){0,4})$/;
-const ANCHOR_RE = /^(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|main|footer|mobilenav|whatsapp|cart|quickbuy))$/;
+const ANCHOR_RE = /^(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|nav|filters|main|footer|mobilenav|whatsapp|cart|quickbuy))$/;
 // "div.3" = 3rd child; "div.*" = har div child (list ka har item — product cards, category tiles …)
 const SEGMENT_RE = /^([a-z][a-z0-9]{0,9})\.([1-9]\d{0,2}|\*)$/;
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+// Named part ("@heading", "@logo") — backend mirror same
+export const PART_RE = /^@[a-z][a-zA-Z0-9]{0,30}$/;
+
+/** Part key: "<scope>~<anchor>~@<part>" */
+export const partKey = (scope, anchor, part) => `${scope}~${anchor}~@${part}`;
 // Anchor se kitne levels neeche tak (product page jaise gehre DOM) — backend mirror same
 const MAX_DEPTH = 40;
 const MAX_KEY = 600;
 
 // Har page par (scope "*"): header / footer / announcement / mobile bottom nav / WhatsApp button
-export const GLOBAL_ANCHORS = ["announcement", "header", "footer", "mobilenav", "whatsapp", "cart", "quickbuy"];
+export const GLOBAL_ANCHORS = ["announcement", "header", "nav", "filters", "footer", "mobilenav", "whatsapp", "cart", "quickbuy"];
 
 // Editor sliders + backend clamp ranges
 export const ELEMENT_RANGES = {
@@ -35,6 +40,8 @@ export const ELEMENT_RANGES = {
   lineHeight: [80, 300], // % of font size (150 → line-height 1.5)
   letterSpacing: [-10, 50], // 1/100 em (5 → 0.05em)
   borderWidth: [0, 20],
+  gapX: [0, 120], // items ke beech horizontal gap px
+  gapY: [0, 120], // vertical gap px
   x: [-1000, 1000], // position offset (translate) px
   y: [-1000, 1000],
 };
@@ -71,6 +78,8 @@ export function parseElementKey(key) {
   if (typeof key !== "string" || key.length > MAX_KEY) return null;
   const [scope, anchor, path, extra] = key.split("~");
   if (extra !== undefined || !SCOPE_RE.test(scope || "") || !ANCHOR_RE.test(anchor || "")) return null;
+  // "@logo" → anchor ke andar [data-sf-part="logo"] (naam se, DOM order se nahi — editor ke simple parts)
+  if (path?.startsWith("@")) return PART_RE.test(path) ? { scope, anchor, segments: [], part: path.slice(1) } : null;
   const segments = path ? path.split("/") : [];
   if (segments.length > MAX_DEPTH) return null;
   const parsed = [];
@@ -86,6 +95,10 @@ export function elementSelector(parsed) {
   const base = parsed.anchor.startsWith("s:")
     ? `[data-sf-section="${parsed.anchor.slice(2)}"]`
     : `[data-sf-anchor="${parsed.anchor.slice(2)}"]`;
+  // "cardGrid" = cards ka parent (grid / row) — gap wahin lagta hai
+  if (parsed.part === "cardGrid") return `${base} :has(> [data-sf-part="card"])`;
+  // Anchor khud bhi part ho sakta hai (filters sidebar ka <aside>)
+  if (parsed.part) return `${base}[data-sf-part="${parsed.part}"], ${base} [data-sf-part="${parsed.part}"]`;
   return parsed.segments.reduce((sel, { tag, n }) => (n === "*" ? `${sel} > ${tag}` : `${sel} > ${tag}:nth-child(${n})`), base);
 }
 
@@ -106,6 +119,8 @@ function similar(a, b) {
 }
 /** el list ka ek item hai? (siblings me ≥3 milte-julte) */
 export function isRepeatItem(el) {
+  // Header items (logo, search, cart …) alag cheezein hain, list nahi
+  if (el?.hasAttribute?.("data-sf-header-item")) return false;
   const parent = el?.parentElement;
   if (!parent || parent.children.length < MIN_REPEAT) return false;
   let count = 0;
@@ -289,6 +304,9 @@ export function elementKeyFor(el, pathname, { group = false } = {}) {
   if (!anchorEl) return null;
   const anchor = anchorEl.dataset.sfSection !== undefined ? `s:${anchorEl.dataset.sfSection}` : `a:${anchorEl.dataset.sfAnchor}`;
   if (!ANCHOR_RE.test(anchor)) return null;
+  // Naam wala part (logo, heading, card …) → "@part" key (store editor ki simple controls isi par)
+  const part = el.getAttribute("data-sf-part");
+  if (part && PART_RE.test(`@${part}`)) return `${scopeFor(anchor, pageScope(pathname))}~${anchor}~@${part}`;
   const segments = [];
   let node = el;
   while (node && node !== anchorEl) {
@@ -326,6 +344,8 @@ function styleDeclarations(style, { preview }) {
   if (FONT_WEIGHTS.includes(style.fontWeight)) add("font-weight", String(style.fontWeight));
   if (ALIGN_CSS[style.textAlign]) add("text-align", ALIGN_CSS[style.textAlign]);
   if (Number.isFinite(style.radius)) add("border-radius", px(style.radius));
+  if (Number.isFinite(style.gapX)) add("column-gap", px(style.gapX));
+  if (Number.isFinite(style.gapY)) add("row-gap", px(style.gapY));
   if (Number.isFinite(style.opacity)) add("opacity", String(style.opacity / 100));
   if (Number.isFinite(style.scale) && style.scale !== 100) add("scale", String(style.scale / 100));
   // Position: layout nahi badalta, sirf element khiskta hai (scale ke saath bhi chalta hai)

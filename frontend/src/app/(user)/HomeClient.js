@@ -98,7 +98,7 @@ function useHomeStyle() {
   return hasCustomAccent(theme) ? undefined : HOME_THEME;
 }
 
-/* Store editor preview wrapper (outline + hover toolbar) → storefront/EditableSection.js */
+/* Store editor preview wrapper (sirf data-section-id, koi toolbar nahi) → storefront/EditableSection.js */
 
 const FILTER_KEYS = [
   "category",
@@ -188,6 +188,8 @@ function HomeContent({ initialBanners = null }) {
   const { dir } = useTranslation();
   const homeStyle = useHomeStyle();
   const { theme, isPreview, selectedSectionId } = useStoreTheme();
+  // Store editor → Filters sidebar → "Show on the homepage"
+  const showFilters = theme?.settings?.filters?.show !== false;
   const template = useStoreTemplate();
   const {
     categories,
@@ -333,7 +335,7 @@ function HomeContent({ initialBanners = null }) {
           ) : null;
         }
         return (
-          <div className="overflow-hidden rounded-2xl border border-user-line">
+          <div data-sf-part="image" className="overflow-hidden rounded-2xl border border-user-line">
             <BannerSlider
               initialBanners={initialBanners}
               customSlides={custom}
@@ -446,17 +448,19 @@ function HomeContent({ initialBanners = null }) {
       <div className={`w-full min-w-0 max-w-full pl-3 pr-3 pt-4 sm:pl-4 sm:pr-4 lg:pt-2 ${dir === "rtl" ? "lg:pr-2 lg:pl-8 xl:pl-10 2xl:pl-12" : "lg:pl-2 lg:pr-8 xl:pr-10 2xl:pr-12"}`}>
         <div dir={dir} className="flex w-full min-w-0 max-w-full items-start gap-4">
           {/* LEFT SIDEBAR — same component, click → /filtering-product */}
-          <HomeSidebar
-            {...sidebarProps}
-            scrollable
-            dir={dir}
-            className={`sticky top-[6.75rem] hidden ${SIDEBAR_WIDTH_CLASS} shrink-0 lg:block ${dir === "rtl" ? "rounded-r-none border-r-0" : "rounded-l-none border-l-0"}`}
-          />
+          {showFilters ? (
+            <HomeSidebar
+              {...sidebarProps}
+              scrollable
+              dir={dir}
+              className={`sticky top-[6.75rem] hidden ${SIDEBAR_WIDTH_CLASS} shrink-0 lg:block ${dir === "rtl" ? "rounded-r-none border-r-0" : "rounded-l-none border-l-0"}`}
+            />
+          ) : null}
 
           {/* MAIN COLUMN — sirf showcase (koi filter grid nahi → fast) */}
           <div dir={dir} className="w-full min-w-0 max-w-full flex-1 space-y-8 lg:space-y-12">
             {/* MOBILE FILTER TRIGGER → filtering page */}
-            <div className="flex items-center justify-between gap-3 lg:hidden">
+            <div className={`flex items-center justify-between gap-3 lg:hidden ${showFilters ? "" : "!hidden"}`}>
               <button
                 type="button"
                 onClick={() => setFiltersOpen(true)}

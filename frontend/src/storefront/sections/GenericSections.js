@@ -23,10 +23,10 @@ import { useTranslation } from "@/i18n/LanguageProvider";
 const API_ORIGIN = (process.env.NEXT_PUBLIC_SERVERURL || "").replace(/\/api\/?$/, "");
 const imageSrc = (url) => (!url ? "" : /^https?:/i.test(url) ? url : `${API_ORIGIN}${url}`);
 
-function SafeHtml({ html, className = "" }) {
+function SafeHtml({ html, className = "", part }) {
   const clean = useMemo(() => sanitizeHtml(html), [html]);
   if (!clean) return null;
-  return <div className={`user-rich-text ${className}`} dangerouslySetInnerHTML={{ __html: clean }} />;
+  return <div data-sf-part={part} className={`user-rich-text ${className}`} dangerouslySetInnerHTML={{ __html: clean }} />;
 }
 
 export function RichTextSection({ settings = {} }) {
@@ -35,9 +35,9 @@ export function RichTextSection({ settings = {} }) {
   return (
     <section className={`rounded-2xl border border-user-line bg-user-card p-5 sm:p-8 ${center ? "text-center" : ""}`}>
       {settings.heading ? (
-        <h2 className="mb-3 text-xl font-black text-user-fg sm:text-2xl">{settings.heading}</h2>
+        <h2 data-sf-part="heading" className="mb-3 text-xl font-black text-user-fg sm:text-2xl">{settings.heading}</h2>
       ) : null}
-      <SafeHtml html={settings.body} className="text-[0.9375rem] leading-relaxed text-user-fg-secondary" />
+      <SafeHtml part="text" html={settings.body} className="text-[0.9375rem] leading-relaxed text-user-fg-secondary" />
     </section>
   );
 }
@@ -51,6 +51,7 @@ export function ImageWithTextSection({ settings = {} }) {
       {settings.image ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          data-sf-part="image"
           src={imageSrc(settings.image)}
           alt={settings.heading || ""}
           loading="lazy"
@@ -59,12 +60,13 @@ export function ImageWithTextSection({ settings = {} }) {
       ) : null}
       <div className="p-5 sm:p-8">
         {settings.heading ? (
-          <h2 className="mb-3 text-xl font-black text-user-fg sm:text-2xl">{settings.heading}</h2>
+          <h2 data-sf-part="heading" className="mb-3 text-xl font-black text-user-fg sm:text-2xl">{settings.heading}</h2>
         ) : null}
-        <SafeHtml html={settings.body} className="text-[0.9375rem] leading-relaxed text-user-fg-secondary" />
+        <SafeHtml part="text" html={settings.body} className="text-[0.9375rem] leading-relaxed text-user-fg-secondary" />
         {href && settings.buttonLabel ? (
           <Link
             href={href}
+            data-sf-part="button"
             className="mt-5 inline-flex h-11 items-center rounded-xl bg-user-accent px-5 text-sm font-bold text-user-accent-fg hover:bg-user-accent-hover"
           >
             {settings.buttonLabel}
@@ -133,9 +135,9 @@ export function NewsletterSection({ settings = {} }) {
 
   return (
     <section className="rounded-2xl bg-user-accent-soft p-6 text-center sm:p-10">
-      {settings.heading ? <h2 className="text-xl font-black text-user-fg sm:text-2xl">{settings.heading}</h2> : null}
+      {settings.heading ? <h2 data-sf-part="heading" className="text-xl font-black text-user-fg sm:text-2xl">{settings.heading}</h2> : null}
       {settings.subheading ? (
-        <p className="mx-auto mt-2 max-w-xl text-sm text-user-fg-secondary">{settings.subheading}</p>
+        <p data-sf-part="text" className="mx-auto mt-2 max-w-xl text-sm text-user-fg-secondary">{settings.subheading}</p>
       ) : null}
       {state === "done" ? (
         <p role="status" className="mt-5 text-sm font-bold text-user-success">
@@ -155,6 +157,7 @@ export function NewsletterSection({ settings = {} }) {
           />
           <button
             type="submit"
+            data-sf-part="button"
             disabled={state === "sending"}
             className="h-11 shrink-0 rounded-xl bg-user-accent px-5 text-sm font-bold text-user-accent-fg hover:bg-user-accent-hover disabled:opacity-60"
           >
@@ -175,7 +178,7 @@ export function TestimonialsSection({ settings = {}, blocks = [] }) {
       {settings.heading ? <SectionHeading title={settings.heading} className="mb-4 px-1" /> : null}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((block) => (
-          <figure key={block.id} className="rounded-2xl border border-user-line bg-user-card p-5">
+          <figure key={block.id} data-sf-part="card" className="rounded-2xl border border-user-line bg-user-card p-5">
             <div className="mb-2 flex gap-0.5 text-user-accent" aria-label={`${block.settings.rating || 5}/5`}>
               {Array.from({ length: Math.min(5, Math.max(1, block.settings.rating || 5)) }, (_, i) => (
                 <Star key={i} size={14} className="fill-current" />

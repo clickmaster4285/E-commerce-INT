@@ -401,10 +401,12 @@ export default function HomeNav() {
 
   return (
     <nav
+      // Store editor: navigation bar ka apna anchor (har page par same style) + parts
+      data-sf-anchor="nav"
       aria-label={t("admin.sidebar.navigation")}
       className="user-home-nav sticky top-14 z-40 border-b border-user-line bg-user-elevated lg:top-16"
     >
-      <div className="w-full min-w-0 max-w-full px-3 sm:px-4 lg:px-8 xl:px-10 2xl:px-12">
+      <div data-sf-part="bar" className="w-full min-w-0 max-w-full px-3 sm:px-4 lg:px-8 xl:px-10 2xl:px-12">
         <div
           ref={navScrollRef}
           className={`flex h-10 w-full min-w-0 items-center justify-start gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap scroll-smooth px-4 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${alignStart ? "md:justify-start" : "md:justify-center"} md:gap-0.5 lg:h-11 lg:gap-1`}
@@ -423,17 +425,18 @@ export default function HomeNav() {
                   if (!morePinnedRef.current) openMenuPanel(`menu-${item.id}`);
                 }}
                 onMouseLeave={() => scheduleMenuClose(`menu-${item.id}`)}
+                data-sf-part="link"
                 className={`${itemClass(panel === `menu-${item.id}`)} gap-1.5`}
               >
                 {item.label}
                 <ChevronDown size={14} className={`transition-transform duration-200 ${panel === `menu-${item.id}` ? "rotate-180" : ""}`} />
               </button>
             ) : isExternalHref(item.href) ? (
-              <a key={item.id} href={item.href} target="_blank" rel="noopener noreferrer" className={itemClass(false)}>
+              <a key={item.id} href={item.href} target="_blank" rel="noopener noreferrer" data-sf-part="link" className={itemClass(false)}>
                 {item.label}
               </a>
             ) : (
-              <Link key={item.id} href={item.href} className={itemClass(pathname === item.href)}>
+              <Link key={item.id} href={item.href} data-sf-part="link" className={itemClass(pathname === item.href)}>
                 {item.label}
               </Link>
             ),
@@ -445,6 +448,7 @@ export default function HomeNav() {
               key={link.labelKey}
               href={link.href}
               onClick={(event) => handleNavClick(event, link)}
+              data-sf-part="link"
               className={itemClass(link.isActive(pathname, activeTab))}
             >
               {t(link.labelKey)}
@@ -456,6 +460,7 @@ export default function HomeNav() {
             <Link
               key={category._id}
               href={`/filtering-product?category=${category._id}`}
+              data-sf-part="link"
               className={`${itemClass(pathname.startsWith(`/?category=${category._id}`))} max-w-[200px}`}
             >
               <span className="truncate capitalize">{fieldOf(category, "name")}</span>
@@ -474,6 +479,7 @@ export default function HomeNav() {
                   if (!morePinnedRef.current) openMorePanel();
                 }}
                 onMouseLeave={scheduleMoreClose}
+                data-sf-part="link"
                 className={`${itemClass(panel === "more")} gap-1.5`}
               >
                 {t("storefront.navigation.moreCategories")}

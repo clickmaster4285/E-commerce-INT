@@ -156,12 +156,13 @@ export default function OsmMapSection({ settings = {}, blocks = [] }) {
       <div
         ref={boxRef}
         dir="ltr"
+        data-sf-part="image"
         className={`isolate z-0 overflow-hidden rounded-2xl border border-user-line bg-user-card ${MAP_HEIGHT[settings.height] || MAP_HEIGHT.medium}`}
       />
       {showList ? (
         <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {locations.map((loc) => (
-            <li key={loc.id} className="rounded-2xl border border-user-line bg-user-card p-4">
+            <li key={loc.id} data-sf-part="card" className="rounded-2xl border border-user-line bg-user-card p-4">
               <button type="button" onClick={() => focus(loc)} className="flex w-full items-start gap-2 text-start">
                 <MapPin size={16} className="mt-0.5 shrink-0 text-user-accent" />
                 <span className="min-w-0">

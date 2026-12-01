@@ -4,13 +4,13 @@
    STORE EDITOR — EDIT MODE OVERLAY (sirf editor iframe, ?preview)
    ----------------------------------------------------------
    • Hover → kisi bhi element par outline + naam
-   • Click → element select (editor sidebar me "Element" panel: color,
-     background, font, spacing, alignment, scale ...). Links / buttons
+   • Click → part select (editor ki list me wahi item, right panel me
+     uski properties). Floating toolbar nahi — sab controls sidebar me. Links / buttons
      edit mode me kaam nahi karte (View mode me karte hain).
-   • Double click → pointer ke neeche wala asli element seedha select + toolbar
+   • Double click → pointer ke neeche wala asli element seedha select
      (parent levels se guzarna nahi).
    • Theme / built-in text (heading, button label, "Shopping Cart" ...) → select ke
-     baad dobara click / "Edit text" → wahin text box. Har keystroke live draft me,
+     baad dobara click → wahin text box. Har keystroke live draft me,
      poori editing = ek undo step. Enter = done, Esc = wapas.
    • Draft editor hi badalta hai (postMessage) — yahan sirf UI.
    Keys / CSS: storefront/elementStyles.js
@@ -19,9 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
-import { AlignCenter, AlignLeft, AlignRight, ArrowUpLeft, Layers, Minus, PencilLine, Plus, RotateCcw, Square, X } from "lucide-react";
 import { sendToEditor, useStoreTheme } from "./ThemeProvider";
-import { QuickToolButtons, QuickToolPanel } from "./EditorQuickTools";
 import { TEXT_MAX, keysForText } from "./textKeys";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { KIND_PROPS, countForKey, editableTarget, elementAtPoint, elementKeyFor, elementsForKey, elementKind, elementLabel, elementSelector, parseElementKey } from "./elementStyles";
@@ -111,48 +109,43 @@ const RELEASE_EVENTS = ["pointerup", "mouseup", "dragstart"];
 
 const isEditorUi = (el) => Boolean(el?.closest?.("[data-sf-editor-ui],[data-editor-toolbar]"));
 
-/* ── Drill-down selection (Webflow / Figma jaisa) ──
-   Pehla click → section (ya header / footer / page area); usi ke andar dobara click →
-   ek level neeche (clicked cheez ki taraf) ... aakhir me asli element. Bahar click → phir
-   us jagah ka section. Esc / "parent" button → ek level upar.
-   Bekaar wrapper (same size, koi apna look nahi) levels me nahi aate. */
-
-const hasOwnLook = (el, cs) =>
-  !(!cs.backgroundColor || cs.backgroundColor === "transparent" || /rgba\([^)]*,\s*0\)$/.test(cs.backgroundColor)) ||
-  parseFloat(cs.borderTopWidth) > 0 ||
-  parseFloat(cs.borderBottomWidth) > 0 ||
-  cs.boxShadow !== "none" ||
-  ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"].some((k) => parseFloat(cs[k]) > 0);
-
-const hasDirectText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
-
-/** Anchor (section / area) se clicked element tak selectable levels, upar se neeche */
-function selectionChain(target) {
-  const deepest = editableTarget(target);
-  const anchor = deepest?.closest("[data-sf-section],[data-sf-anchor]");
-  if (!deepest || !anchor) return [];
-  const raw = [];
-  for (let n = deepest; n; n = n.parentElement) {
-    raw.unshift(n);
-    if (n === anchor) break;
-  }
-  return raw.filter((n, i) => {
-    if (n.hasAttribute("data-section-id")) return false; // preview-only wrapper
-    const cs = window.getComputedStyle(n);
-    if (cs.display === "contents") return false; // koi box hi nahi (header / footer anchor)
-    if (i === 0 || i === raw.length - 1) return true; // section aur clicked element hamesha
-    // Sirf ek bachcha, same size, apna koi look nahi → khali wrapper, skip
-    if (n.children.length === 1 && !hasDirectText(n) && !hasOwnLook(n, cs)) {
-      const a = n.getBoundingClientRect();
-      const b = n.children[0].getBoundingClientRect();
-      if (Math.abs(a.width - b.width) < 2 && Math.abs(a.height - b.height) < 2) return false;
-    }
-    return true;
-  });
+/* ── Simple parts (store editor ki left list) ──
+   Click → sabse kareeb [data-sf-part] (logo, heading, card …) usi section / area ke andar;
+   part na ho to poora section / area (uska "bar" part). Editor list me wahi item chun leta hai. */
+function partTarget(hit) {
+  const anchor = hit?.closest?.("[data-sf-section],[data-sf-anchor]");
+  if (!anchor) return null;
+  const part = hit.closest("[data-sf-part]");
+  if (part && part.closest("[data-sf-section],[data-sf-anchor]") === anchor) return part;
+  if (anchor.hasAttribute("data-sf-section")) return anchor;
+  return anchorBar(anchor);
 }
 
-const tbBtn =
-  "inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-md px-1.5 text-user-accent-fg/90 transition hover:bg-black/15 hover:text-user-accent-fg";
+/** Area ka apna "bar" part (khud anchor, ya andar wala — kisi nested anchor ka nahi) */
+function anchorBar(anchor) {
+  if (anchor.dataset.sfPart === "bar") return anchor;
+  for (const el of anchor.querySelectorAll("[data-sf-part=\"bar\"]")) {
+    if (el.closest("[data-sf-section],[data-sf-anchor]") === anchor) return el;
+  }
+  return null;
+}
+
+/** Har section me kaun se parts hain (editor list ke liye) */
+function computePartsIndex() {
+  const out = {};
+  for (const sec of document.querySelectorAll("[data-sf-section]")) {
+    const id = sec.dataset.sfSection;
+    if (!/^[a-z0-9_:-]{1,60}$/.test(id || "")) continue;
+    const ids = [];
+    for (const p of sec.querySelectorAll("[data-sf-part]")) {
+      if (p.closest("[data-sf-section]") !== sec) continue;
+      const name = p.dataset.sfPart;
+      if (/^[a-z][a-zA-Z0-9]{0,30}$/.test(name) && !ids.includes(name)) ids.push(name);
+    }
+    out[id] = ids.slice(0, 12);
+  }
+  return out;
+}
 
 function InlineTextEditor({ el, field, onDone }) {
   const ref = useRef(null);
@@ -363,7 +356,6 @@ export default function VisualEditor() {
   const [hover, setHover] = useState(null); // { el, rect, label }
   const [sel, setSel] = useState(null); // { el, key, label, rect, field, fontSize }
   const [editing, setEditing] = useState(null); // { el, field }
-  const [tool, setTool] = useState(null); // { key, id } — toolbar ka khula quick panel
   const fieldsRef = useRef(editableFields);
   // List item select karne par poori list (default) ya sirf woh ek — toolbar toggle, agli selections ke liye yaad
   const groupRef = useRef(true);
@@ -374,25 +366,25 @@ export default function VisualEditor() {
     localeRef.current = locale;
   }, [locale]);
   const justResized = useRef(false);
-  // Floating toolbar ka naapa hua size (rAF tick) — pehle 480px fixed maana jata tha, chauda toolbar screen se bahar jata
-  const toolbarRef = useRef(null);
-  const [barSize, setBarSize] = useState({ w: 480, h: 32 });
   const hoverMoved = useRef(false); // click ke baad same jagah par bhi hover dobara nikalo // resize drag ke foran baad wala click ignore
   useEffect(() => {
     fieldsRef.current = editableFields;
   }, [editableFields]);
 
+  // forcedKey: editor sidebar (Layers / Header items) ne yahi key maangi — list / single wahi rahe
   const select = useCallback(
-    (target) => {
+    (target, forcedKey = null) => {
       const el = editableTarget(target);
       const single = el && elementKeyFor(el, pathname);
       if (!single) return;
       // List item (product cards, category tiles, brand logos …) → poori list ek key ("tag.*")
       const listKey = elementKeyFor(el, pathname, { group: true });
       const canGroup = Boolean(listKey && listKey !== single);
-      const group = canGroup && groupRef.current;
-      const key = group ? listKey : single;
-      const groupCount = group ? countForKey(key) : 1;
+      const listGroup = forcedKey ? forcedKey.includes(".*") : canGroup && groupRef.current;
+      const key = forcedKey || (listGroup ? listKey : single);
+      // Part key ("@card") bhi kai elements par lagti hai → sab outline
+      const groupCount = listGroup || key.includes("~@") ? countForKey(key) : 1;
+      const group = listGroup || groupCount > 1;
       const field = findField(el, fieldsRef.current || [], sectionKeyOf(key), localeRef.current);
       selectedRef.current = { el, key, group };
       const info = computedInfo(el);
@@ -404,33 +396,16 @@ export default function VisualEditor() {
     [pathname],
   );
 
-  // Click kis level ko select karega: selection is chain me nahi → pehla level (section),
-  // warna agla level (clicked cheez ki taraf)
-  // Editable text (theme field / built-in text) pointer ke neeche ho → drill-down skip, seedha wahi text
-  // (pehle click pehle section select hota tha, text tak pahunchna pichli selection par depend karta tha).
-  // Icon par click → upar uska button / label (max 3 levels) jiska text match kare.
-  const nextTarget = useCallback(
-    (target) => {
-      const chain = selectionChain(target);
-      if (!chain.length) return null;
-      for (let i = chain.length - 1; i >= Math.max(1, chain.length - 3); i -= 1) {
-        const el = chain[i];
-        const key = elementKeyFor(el, pathname);
-        if (key && findField(el, fieldsRef.current || [], sectionKeyOf(key), localeRef.current)) return el;
-      }
-      const cur = selectedRef.current?.el;
-      const i = cur ? chain.indexOf(cur) : -1;
-      return i === -1 ? chain[0] : chain[Math.min(i + 1, chain.length - 1)];
-    },
-    [pathname],
-  );
+  // Click → part (ya section / area) — store editor ki list ke items hi select hote hain
+  const nextTarget = useCallback((target) => partTarget(target), []);
 
-  // Ek level upar (Esc / toolbar) — section par ho to null
+  // Esc / toolbar "parent": part → uska section / area; section / area → kuch nahi
   const parentTarget = useCallback(() => {
     const cur = selectedRef.current?.el;
-    if (!cur?.isConnected) return null;
-    const chain = selectionChain(cur);
-    return chain.length > 1 ? chain[chain.length - 2] : null;
+    if (!cur?.isConnected || !cur.hasAttribute("data-sf-part") || cur.dataset.sfPart === "bar") return null;
+    const anchor = cur.parentElement?.closest("[data-sf-section],[data-sf-anchor]");
+    if (!anchor) return null;
+    return anchor.hasAttribute("data-sf-section") ? anchor : anchorBar(anchor);
   }, []);
 
   const startEditing = useCallback(() => {
@@ -448,6 +423,31 @@ export default function VisualEditor() {
       setEditing(null);
     }
   }, [selectedElementKey]);
+
+  // Editor sidebar (Layers / Header items) se element chuna → preview me bhi wahi select + nazar me
+  useEffect(() => {
+    if (!active || typeof selectedElementKey !== "string" || selectedRef.current?.key === selectedElementKey) return;
+    const parsed = parseElementKey(selectedElementKey);
+    if (!parsed) return;
+    let el = null;
+    try {
+      el = document.querySelector(elementSelector(parsed));
+    } catch {
+      return;
+    }
+    if (!el) return;
+    // display:contents anchor (header / footer) ka apna box nahi → pehla asli bachcha
+    if (window.getComputedStyle(el).display === "contents" && el.firstElementChild) el = el.firstElementChild;
+    select(el, el === document.querySelector(elementSelector(parsed)) ? selectedElementKey : null);
+    el.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [active, selectedElementKey, select]);
+
+  // Editor list ke liye: har section ke parts (theme badle / data aaye to dobara)
+  useEffect(() => {
+    const send = () => sendToEditor("parts:index", { sections: computePartsIndex() });
+    const timers = [setTimeout(send, 80), setTimeout(send, 1500)];
+    return () => timers.forEach(clearTimeout);
+  }, [theme, pathname]);
 
   // Page badla ya View mode → sab saaf
   const resetKey = `${pathname}|${active}`;
@@ -527,7 +527,7 @@ export default function VisualEditor() {
       const isDouble = Boolean(lastDown && now - lastDown.t < 400 && Math.abs(e.clientX - lastDown.x) < 6 && Math.abs(e.clientY - lastDown.y) < 6);
       lastDown = isDouble ? null : { t: now, x: e.clientX, y: e.clientY };
       // Alt + click bhi → seedha asli element
-      const next = e.altKey || isDouble ? selectionChain(hit).at(-1) : nextTarget(hit);
+      const next = nextTarget(hit);
       if (!next) return;
       // Selected text par click = text edit — lekin double click ka pehla press bhi yahi hota hai →
       // double click window guzarne ke baad hi kholo (warna text box khul kar toolbar chhup jata, "deselect" lagta)
@@ -638,13 +638,6 @@ export default function VisualEditor() {
         const next = rectOf(hoverRef.current);
         setHover((h) => (h && !sameRect(h.rect, next) ? { ...h, rect: next } : h));
       }
-      // Toolbar ka asli size (buttons element kind ke hisaab se badalte hain) → screen ke andar rakhne ke liye
-      const tb = toolbarRef.current;
-      if (tb) {
-        const w = tb.offsetWidth;
-        const h = tb.offsetHeight;
-        setBarSize((s) => (s.w === w && s.h === h ? s : { w, h }));
-      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -654,41 +647,14 @@ export default function VisualEditor() {
   if (!active) return null;
 
   const style = sel ? theme?.elements?.[sel.key] : null;
-  const patch = (p) => sel && sendToEditor("element:style", { key: sel.key, patch: p });
-  const fontSize = style?.fontSize || sel?.fontSize || 16;
-  const scale = style?.scale || 100;
-  // Toolbar me sirf wahi quick actions jo is kind ke liye maayne rakhte hain
-  const props = KIND_PROPS[sel?.kind] || KIND_PROPS.box;
-  const canAlign = props.includes("textAlign");
-  const resizable = props.includes("width");
-  // Quick panel sirf usi element ke liye jiske liye khola tha
-  const openTool = tool && sel && tool.key === sel.key ? tool.id : null;
-  const toggleTool = (id) => setTool(openTool === id ? null : { key: sel.key, id });
-  const themeColors = Object.values(theme?.settings?.colors || {}).filter((c) => /^#[0-9a-f]{6}$/i.test(c || "")).map((c) => c.toLowerCase());
-  const sizeMode = props.includes("fontSize") ? "font" : props.includes("scale") && (sel?.kind === "icon" || sel?.kind === "image") ? "scale" : null;
-  const selectParent = () => {
-    const el = parentTarget();
-    if (el && elementKeyFor(el, pathname)) select(el);
-  };
-
+  // Width resize handles sirf un elements par jin ki width badalti hai
+  const resizable = (KIND_PROPS[sel?.kind] || KIND_PROPS.box).includes("width");
   // Hover outline selection ke upar double line na bane: same element YA lagbhag same box (wrapper / andar wala)
   const nearSame = (a, b) =>
     a && b && Math.abs(a.top - b.top) <= 2 && Math.abs(a.left - b.left) <= 2 && Math.abs(a.width - b.width) <= 4 && Math.abs(a.height - b.height) <= 4;
   const showHover = hover?.rect && (!sel || (hover.el !== sel.el && !nearSame(hover.rect, sel.rect)));
   const hoverRect = hover?.rect;
   const r = sel?.rect;
-  // Toolbar hamesha element ke BAHAR: upar jagah ho to upar, warna neeche; dono taraf jagah na ho
-  // (element screen se bada) to screen ke top par chipka (tab hi andar dikhta hai)
-  // (asli naapa hua size: chauda toolbar right edge se bahar na jaye, 2 line ka ho to upar jagah bhi utni)
-  const gapY = 6;
-  const toolbarTop = !r
-    ? 0
-    : r.top - barSize.h - gapY >= 4
-      ? r.top - barSize.h - gapY
-      : r.top + r.height + gapY + barSize.h <= window.innerHeight - 4
-        ? r.top + r.height + gapY
-        : 4;
-  const toolbarLeft = r ? Math.max(4, Math.min(r.left, window.innerWidth - barSize.w - 4)) : 0;
 
   return createPortal(
     <div {...UI_ATTR}>
@@ -725,123 +691,9 @@ export default function VisualEditor() {
               style={{ top: o.top, left: o.left, width: o.width, height: o.height }}
             />
           ))}
-          {!editing ? (
-            <div
-              ref={toolbarRef}
-              // Screen se chauda ho to buttons agli line me (kat-te nahi)
-              className="fixed z-[2147483001] flex w-max flex-wrap items-center gap-0.5 rounded-lg bg-user-accent p-0.5 text-user-accent-fg shadow-lg"
-              style={{ top: toolbarTop, left: toolbarLeft, maxWidth: "calc(100vw - 8px)" }}
-              onMouseDown={(e) => e.preventDefault()}
-            >
-              <span className="whitespace-nowrap px-1.5 text-xs font-semibold">
-                {sel.label}
-                {sel.groupCount > 1 ? <span className="opacity-80"> · all {sel.groupCount}</span> : null}
-              </span>
-              {sel.canGroup ? (
-                <button
-                  type="button"
-                  className={tbBtn}
-                  onClick={() => {
-                    groupRef.current = !(sel.groupCount > 1);
-                    select(sel.el);
-                  }}
-                  title={sel.groupCount > 1 ? "Style only this one item" : "Style every item in this list"}
-                  aria-label={sel.groupCount > 1 ? "Only this item" : "All items in the list"}
-                >
-                  {sel.groupCount > 1 ? <Square size={13} /> : <Layers size={13} />}
-                </button>
-              ) : null}
-              {sel.field ? (
-                <button type="button" className={tbBtn} onClick={startEditing} title="Edit text (or click it again)">
-                  <PencilLine size={13} /> <span className="whitespace-nowrap text-xs font-semibold">Edit text</span>
-                </button>
-              ) : null}
-              {canAlign ? (
-                <>
-                  <span className="mx-0.5 h-4 w-px bg-current opacity-25" />
-                  <button type="button" className={tbBtn} onClick={() => patch({ textAlign: "start" })} title="Align start" aria-label="Align start">
-                    <AlignLeft size={14} className="rtl:-scale-x-100" />
-                  </button>
-                  <button type="button" className={tbBtn} onClick={() => patch({ textAlign: "center" })} title="Align center" aria-label="Align center">
-                    <AlignCenter size={14} />
-                  </button>
-                  <button type="button" className={tbBtn} onClick={() => patch({ textAlign: "end" })} title="Align end" aria-label="Align end">
-                    <AlignRight size={14} className="rtl:-scale-x-100" />
-                  </button>
-                </>
-              ) : null}
-              {sizeMode === "font" ? (
-                <>
-                  <span className="mx-0.5 h-4 w-px bg-current opacity-25" />
-                  <button type="button" className={tbBtn} onClick={() => patch({ fontSize: Math.max(8, fontSize - 2) })} title="Smaller text" aria-label="Smaller text">
-                    <Minus size={13} />
-                  </button>
-                  <span className="min-w-6 text-center text-[11px] font-semibold tabular-nums" title="Font size (px)">{fontSize}</span>
-                  <button type="button" className={tbBtn} onClick={() => patch({ fontSize: Math.min(120, fontSize + 2) })} title="Bigger text" aria-label="Bigger text">
-                    <Plus size={13} />
-                  </button>
-                </>
-              ) : null}
-              {sizeMode === "scale" ? (
-                <>
-                  <span className="mx-0.5 h-4 w-px bg-current opacity-25" />
-                  <button type="button" className={tbBtn} onClick={() => patch({ scale: Math.max(50, scale - 10) })} title="Smaller" aria-label="Smaller">
-                    <Minus size={13} />
-                  </button>
-                  <span className="min-w-8 text-center text-[11px] font-semibold tabular-nums" title="Size">{scale}%</span>
-                  <button type="button" className={tbBtn} onClick={() => patch({ scale: Math.min(200, scale + 10) })} title="Bigger" aria-label="Bigger">
-                    <Plus size={13} />
-                  </button>
-                </>
-              ) : null}
-              {props.length ? (
-                <>
-                  <span className="mx-0.5 h-4 w-px bg-current opacity-25" />
-                  <QuickToolButtons props={props} openTool={openTool} onToggle={toggleTool} style={style} onPatch={patch} />
-                </>
-              ) : null}
-              <span className="mx-0.5 h-4 w-px bg-current opacity-25" />
-              <button type="button" className={tbBtn} onClick={selectParent} title="Select the box around this" aria-label="Select parent">
-                <ArrowUpLeft size={14} />
-              </button>
-              {style ? (
-                <button type="button" className={tbBtn} onClick={() => sendToEditor("element:style", { key: sel.key, reset: true })} title="Reset this element's style" aria-label="Reset style">
-                  <RotateCcw size={13} />
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className={tbBtn}
-                onClick={() => {
-                  selectedRef.current = null;
-                  setSel(null);
-                  sendToEditor("element:select", { key: null });
-                }}
-                title="Deselect (Esc)"
-                aria-label="Deselect"
-              >
-                <X size={13} />
-              </button>
-            </div>
-          ) : null}
         </>
       ) : null}
 
-      {r && openTool && !editing ? (
-        <QuickToolPanel
-          tool={openTool}
-          props={props}
-          kind={sel.kind}
-          style={style || {}}
-          computed={sel.computed}
-          themeColors={themeColors}
-          onPatch={patch}
-          onClose={() => setTool(null)}
-          // Panel selected box + toolbar (~32px uncha) ke BAHAR (EditorQuickTools placePanel)
-          box={r}
-          bar={{ top: toolbarTop, left: toolbarLeft, height: barSize.h }}
-        />
-      ) : null}
       {r && resizable && !editing ? (
         <ResizeHandles
           rect={r}

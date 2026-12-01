@@ -62,6 +62,7 @@ export default function BrandStrip({ brands = [], brandCounts = {}, isLoading = 
               key={brand._id}
               href={`/filtering-product?brand=${brand._id}`}
               title={brandName}
+              data-sf-part="card"
               className="group flex w-[8.75rem] shrink-0 flex-col items-center gap-3 rounded-xl border border-user-line bg-user-card px-2 py-3 transition-all duration-150 hover:-translate-y-0.5 hover:border-user-accent-soft hover:shadow-[var(--user-shadow-sm)]"
             >
               <span className="relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border border-user-line bg-user-hover p-1.5">

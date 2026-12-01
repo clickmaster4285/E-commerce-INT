@@ -8,7 +8,7 @@
 
 import { useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
-import { ChevronLeft, Eye, EyeOff, GripVertical, Plus, Trash2 } from "lucide-react";
+import { Eye, EyeOff, GripVertical, Plus, Trash2 } from "lucide-react";
 import { useThemeEditorStore } from "../useThemeEditorStore";
 import { buildDefaultProductTemplate } from "@/storefront/themeDefaults";
 import { SettingField } from "./fields";
@@ -190,9 +190,6 @@ export function ProductBlockSettings({ schema, zone, id, onBack }) {
 
   return (
     <div className="space-y-4">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs font-semibold text-fg-muted hover:text-fg">
-        <ChevronLeft size={14} /> Product page
-      </button>
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-base font-bold text-fg">{def?.label || block.type}</h2>
         <div className="flex items-center">

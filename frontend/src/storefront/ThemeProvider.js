@@ -53,7 +53,7 @@ const ThemeContext = createContext({
 export const PREVIEW_FRAME_NAME = "sf-store-preview";
 
 // Edit mode messages (iframe → parent) — editor side bhi yahi allowlist maanta hai
-export const EDITOR_MESSAGES = ["element:select", "element:style", "field:edit", "page:change", "editor:shortcut", "editor:batch"];
+export const EDITOR_MESSAGES = ["element:select", "element:style", "parts:index", "field:edit", "page:change", "editor:shortcut", "editor:batch"];
 
 export const PREVIEW_MESSAGE = {
   update: "theme:update",

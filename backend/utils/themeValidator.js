@@ -205,6 +205,24 @@ function fieldValue(field, raw, ctx) {
       const v = missing ? "" : str(raw, 24);
       return !v || OBJECT_ID.test(v) ? { value: v } : { error: `invalid ${field.type} id` };
     }
+    case "zones": {
+      // { zone: [item ids] } — har item sirf ek zone me; unknown / duplicate hat jate hain
+      if (missing || raw === null) return { value: fallback };
+      if (!isPlainObject(raw)) return { error: "invalid layout" };
+      const seen = new Set();
+      const value = {};
+      for (const zone of field.zones) {
+        const list = Array.isArray(raw[zone]) ? raw[zone] : [];
+        value[zone] = [];
+        for (const id of list) {
+          if (typeof id === "string" && field.items.includes(id) && !seen.has(id)) {
+            seen.add(id);
+            value[zone].push(id);
+          }
+        }
+      }
+      return { value };
+    }
     default:
       return { error: "unknown field type" };
   }

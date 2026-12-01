@@ -25,12 +25,13 @@ export default function SectionHeading({
       <div className="min-w-0">
         <h2
           id={titleId}
+          data-sf-part="heading"
           className={`truncate text-xl font-medium leading-tight tracking-[-0.01em] text-user-fg sm:text-[22px] ${titleClassName}`}
         >
           {title}
         </h2>
         {subtitle ? (
-          <p className={`mt-1 truncate text-sm font-normal text-user-fg-muted ${subtitleClassName}`}>{subtitle}</p>
+          <p data-sf-part="text" className={`mt-1 truncate text-sm font-normal text-user-fg-muted ${subtitleClassName}`}>{subtitle}</p>
         ) : null}
       </div>
 
@@ -39,6 +40,7 @@ export default function SectionHeading({
         {href ? (
           <Link
             href={href}
+            data-sf-part="button"
             className="group inline-flex items-center gap-1 text-[13px] font-medium text-user-fg-muted transition-colors duration-150 hover:text-user-accent focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent"
           >
             {linkLabel}

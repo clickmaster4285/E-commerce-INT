@@ -406,6 +406,7 @@ function PromoSlide({ banner, imgUrl, mountImage, isActive, palette, priority, d
           {words.length > 0 && (
             <h2
               dir={dir}
+              data-sf-part="heading"
               className={`mb-2 font-black text-white sm:mb-3 ${dir === "rtl" ? "text-2xl leading-[1.65] sm:text-4xl lg:text-5xl xl:text-6xl" : "text-2xl uppercase italic leading-[0.95] tracking-tight sm:text-4xl lg:text-5xl xl:text-6xl 2xl:text-7xl"}`}
               style={{ overflowWrap: "normal", wordBreak: "normal", textShadow: extrude }}
             >
@@ -426,6 +427,7 @@ function PromoSlide({ banner, imgUrl, mountImage, isActive, palette, priority, d
           {banner.description && (
             <p
               dir={dir}
+              data-sf-part="text"
               className={`bn-anim hidden max-w-xl text-sm text-white/85 sm:block sm:text-base lg:text-lg ${dir === "rtl" ? "mb-6 sm:mb-7 lg:mb-8 line-clamp-3 leading-[2]" : "mb-4 lg:mb-5 line-clamp-2 leading-relaxed"}`}
               style={{ lineHeight: dir === "rtl" ? 2 : undefined, ...anim(isActive, "bnSlideLeft", 0.35) }}
             >
@@ -491,6 +493,7 @@ function ButtonLink({ button, palette, primary = false, isActive, delay = 0, loc
     <Link
       href={href}
       dir={dirForLocale(locale)}
+      data-sf-part="button"
       className={`bn-anim group/btn inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.98] sm:px-4 sm:py-2 sm:text-sm ${dirForLocale(locale) === "rtl" ? "normal-case tracking-normal leading-[1.8]" : "uppercase tracking-wide"} ${
         primary ? "bg-white" : "border-2 border-white/80 hover:bg-white/15"
       }`}

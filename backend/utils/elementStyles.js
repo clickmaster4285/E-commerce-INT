@@ -17,11 +17,13 @@
 const ELEMENT_LIMITS = { maxElements: 300 };
 
 const SCOPE = "(?:\\*|[a-z0-9_-]{1,40}(?:\\/[a-z0-9_-]{1,40}){0,4})";
-const ANCHOR = "(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|main|footer|mobilenav|whatsapp|cart|quickbuy))";
+const ANCHOR = "(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|nav|filters|main|footer|mobilenav|whatsapp|cart|quickbuy))";
 // "div.3" = 3rd child, "div.*" = list ka har item (frontend isRepeatItem)
 const SEGMENT = "[a-z][a-z0-9]{0,9}\\.(?:[1-9]\\d{0,2}|\\*)";
 // Max 40 levels + key 600 chars — frontend MAX_DEPTH / MAX_KEY ke saath
-const ELEMENT_KEY = new RegExp(`^${SCOPE}~${ANCHOR}~(?:${SEGMENT}(?:\\/${SEGMENT}){0,39})?$`);
+// "@logo" = anchor ke andar [data-sf-part="logo"] (editor ke naam wale parts) — frontend PART_RE
+const PART = "@[a-z][a-zA-Z0-9]{0,30}";
+const ELEMENT_KEY = new RegExp(`^${SCOPE}~${ANCHOR}~(?:${PART}|(?:${SEGMENT}(?:\\/${SEGMENT}){0,39})?)$`);
 const MAX_KEY = 600;
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -47,6 +49,8 @@ const RANGES = {
   lineHeight: [80, 300], // % of font size
   letterSpacing: [-10, 50], // 1/100 em
   borderWidth: [0, 20],
+  gapX: [0, 120], // items ke beech gap px
+  gapY: [0, 120],
   x: [-1000, 1000], // position offset px
   y: [-1000, 1000],
 };
@@ -77,7 +81,7 @@ function sanitizeElementStyle(raw) {
   for (const key of ["color", "background", "borderColor"]) {
     if (typeof raw[key] === "string" && HEX_COLOR.test(raw[key])) out[key] = raw[key].toLowerCase();
   }
-  for (const key of ["fontSize", "radius", "scale", "opacity", "width", "height", "lineHeight", "letterSpacing", "borderWidth", "x", "y"]) {
+  for (const key of ["fontSize", "radius", "scale", "opacity", "width", "height", "lineHeight", "letterSpacing", "borderWidth", "gapX", "gapY", "x", "y"]) {
     const v = num(raw[key], RANGES[key]);
     if (v !== undefined) out[key] = v;
   }

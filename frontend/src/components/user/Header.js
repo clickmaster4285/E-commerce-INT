@@ -23,6 +23,7 @@ import { useTranslation } from "@/i18n/LanguageProvider";
 import { clearSensitiveClientStorage } from "@/lib/clientStorage";
 import { useStoreTheme } from "@/storefront/ThemeProvider";
 import { useLocalized } from "@/i18n/localize";
+import { HEADER_ITEMS, HEADER_ZONES, resolveHeaderLayout, zoneOf } from "@/storefront/headerLayout";
 
 import {
   Menu,
@@ -82,7 +83,7 @@ const getIcon = (name) => {
   return <FolderOpen size={17} />;
 };
 
-function SearchBox({ value, onChange, onSubmit, results = [], onPick }) {
+function SearchBox({ value, onChange, onSubmit, results = [], onPick, placeholder = "", part = false }) {
   const ref = useRef(null);
   const { t } = useTranslation();
   const { productNameOf, fieldOf } = useLocalized();
@@ -116,7 +117,12 @@ function SearchBox({ value, onChange, onSubmit, results = [], onPick }) {
   };
 
   return (
-    <div ref={ref} className="storefront-popover relative flex w-full items-center">
+    // Border / text root par: store editor "Search" part (width, height, outline, text size) ek hi element par lagta hai
+    <div
+      ref={ref}
+      data-sf-part={part ? "search" : undefined}
+      className="storefront-popover relative flex h-10 w-full items-center rounded-md border border-user-line bg-user-input text-[0.8125rem] text-user-fg transition-colors focus-within:border-user-accent"
+    >
       <input
         value={value}
         aria-label={t("header.searchProducts")}
@@ -128,13 +134,13 @@ function SearchBox({ value, onChange, onSubmit, results = [], onPick }) {
         onKeyDown={(e) => {
           if (e.key === "Enter") submit();
         }}
-        placeholder={t("header.searchPlaceholder")}
-        className="h-10 w-full rounded-md border border-user-line bg-user-input pl-4 pr-14 text-[0.8125rem] font-normal text-user-fg outline-none transition-colors placeholder:text-user-fg-subtle focus:border-user-accent focus:ring-0"
+        placeholder={placeholder || t("header.searchPlaceholder")}
+        className="h-full w-full rounded-md border-0 bg-transparent pl-4 pr-14 font-normal text-inherit outline-none [font-size:inherit] placeholder:text-user-fg-subtle focus:ring-0"
       />
       <button
         onClick={submit}
         aria-label={t("common.search")}
-        className="absolute right-0 flex h-10 w-11 items-center justify-center rounded-r-md border-l border-user-line bg-user-accent/10 text-user-accent transition-colors hover:bg-user-accent hover:text-user-accent-fg"
+        className="absolute right-0 flex h-full w-11 items-center justify-center rounded-r-md border-l border-user-line bg-user-accent/10 text-user-accent transition-colors hover:bg-user-accent hover:text-user-accent-fg"
       >
         <Search size={14} strokeWidth={1.7} />
       </button>
@@ -215,19 +221,20 @@ function Avatar({ user, sizeClass = "w-9 h-9", textClass = "text-sm" }) {
   );
 }
 
-function StoreLogo({ store, sizeClass = "w-8 h-8 lg:w-9 lg:h-9" }) {
+function StoreLogo({ store, sizeClass = "w-8 h-8 lg:w-9 lg:h-9", letter: customLetter = "", inheritColor = false }) {
   const [failed, setFailed] = useState(false);
   const logoUrl = store?.logo?.img_url
     ? store.logo.img_url.startsWith("http")
       ? store.logo.img_url
       : `${API_ORIGIN}/${store.logo.img_url}`
     : null;
-  const letter = (store?.store_name || "S").charAt(0).toUpperCase();
+  // Seller ka letter (header settings) ya store name ka pehla letter
+  const letter = customLetter.trim().slice(0, 3) || (store?.store_name || "S").charAt(0).toUpperCase();
 
   if (!logoUrl || failed) {
     return (
       <span
-        className={`${sizeClass} flex items-center justify-center rounded-lg border border-user-line bg-user-hover text-sm font-medium text-user-fg`}
+        className={`${sizeClass} flex items-center justify-center rounded-lg border border-user-line bg-user-hover text-sm font-medium ${inheritColor ? "text-inherit" : "text-user-fg"}`}
       >
         {letter}
       </span>
@@ -255,16 +262,14 @@ export default function Header() {
   const router = useRouter();
   // ⚠️ "theme" yahan light/dark state hai — store theme alag naam se
   const { theme: storeTheme } = useStoreTheme();
-  const headerCfg = storeTheme?.settings?.header || {};
-  const isSticky = headerCfg.sticky !== false;
-  const showSearch = headerCfg.showSearch !== false;
-  const showStoreName = headerCfg.showStoreName !== false;
-  const logoSizeClass = LOGO_SIZES[headerCfg.logoSize] || LOGO_SIZES.default;
-  // Logo beech me: desktop search bar ki jagah search icon (row neeche khulti hai)
-  const logoCenter = headerCfg.logoPosition === "center";
-  const showLanguage = headerCfg.showLanguage !== false;
-  const showThemeToggle = headerCfg.showThemeToggle !== false;
-  const showWishlist = headerCfg.showWishlist !== false;
+  const headerCfg = storeTheme?.settings?.header;
+  const isSticky = headerCfg?.sticky !== false;
+  const logoSizeClass = LOGO_SIZES[headerCfg?.logoSize] || LOGO_SIZES.default;
+  // Header items (store editor): kaun sa item kis taraf / chhupa — storefront/headerLayout.js
+  const layout = useMemo(() => resolveHeaderLayout(headerCfg), [headerCfg]);
+  const showSearch = Boolean(zoneOf(layout, "search"));
+  // Search beech me = desktop par poori bar; baaki jagah icon (row neeche khulti hai)
+  const searchBar = layout.center.includes("search");
   const { t, dir, locale } = useTranslation();
   const { fieldOf } = useLocalized();
   const [open, setOpen] = useState(false);
@@ -484,6 +489,220 @@ export default function Header() {
   const iconBtn =
     "relative flex h-9 w-9 items-center justify-center rounded-xl text-user-fg-secondary transition-colors hover:bg-user-hover hover:text-user-fg active:scale-[0.96] lg:h-10 lg:w-10";
 
+  const searchIcon = (
+    <button
+      onClick={() => setMobileSearchOpen((v) => !v)}
+      aria-label={mobileSearchOpen ? t("header.closeSearch") : t("header.openSearch")}
+      data-sf-part="search"
+      className={iconBtn}
+    >
+      {mobileSearchOpen ? <X size={18} strokeWidth={1.7} /> : <Search size={18} strokeWidth={1.7} />}
+    </button>
+  );
+
+  // Header ka ek item (zone ke hisaab se — search beech me bar hai, baaki jagah icon)
+  const renderItem = (id, zone) => {
+    switch (id) {
+      case "menu":
+        return (
+          <button
+            onClick={() => setOpen(true)}
+            aria-label={t("header.openMenu")}
+            data-sf-part="menu"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-user-fg-secondary transition-colors hover:bg-user-hover hover:text-user-fg active:scale-[0.96] lg:h-10 lg:w-10"
+          >
+            <Menu size={19} strokeWidth={1.7} />
+          </button>
+        );
+      case "logo":
+        return (
+          <Link href="/" aria-label={storeName || "Home"} data-sf-part="logo" className="flex items-center text-user-fg">
+            <StoreLogo store={store} sizeClass={logoSizeClass} letter={headerCfg?.logoLetter || ""} inheritColor />
+          </Link>
+        );
+      case "storeName":
+        return (
+          <Link
+            href="/"
+            data-sf-part="storeName"
+            className="max-w-[10rem] truncate text-base font-semibold tracking-tight text-user-fg lg:max-w-[14rem] lg:text-lg"
+          >
+            {storeName}
+          </Link>
+        );
+      case "search":
+        return zone === "center" ? (
+          <div className="flex w-full justify-center">
+            <SearchBox
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              onSubmit={handleSearch}
+              results={searchResults}
+              onPick={handlePick}
+              placeholder={headerCfg?.searchPlaceholder || ""}
+              part
+            />
+          </div>
+        ) : (
+          searchIcon
+        );
+      case "language":
+        return <LanguageSwitcher triggerProps={{ "data-sf-part": "language" }} />;
+      case "themeToggle":
+        return (
+          <button
+            onClick={toggleTheme}
+            data-sf-part="themeToggle"
+            title={theme === "dark" ? t("header.lightMode") : t("header.darkMode")}
+            aria-label={t("header.toggleTheme")}
+            className={iconBtn}
+          >
+            {theme === "dark" ? <Sun size={17} strokeWidth={1.7} /> : <Moon size={17} strokeWidth={1.7} />}
+          </button>
+        );
+      case "wishlist":
+        return (
+          <Link href="/wishlist" title={t("header.myWishlist")} aria-label={t("header.myWishlist")} data-sf-part="wishlist" className={iconBtn}>
+            <Heart size={18} strokeWidth={1.7} />
+            {wishlistCount > 0 && (
+              <span
+                key={wishlistCount}
+                className="absolute right-0.5 top-0.5 flex h-[0.9375rem] min-w-[0.9375rem] items-center justify-center rounded-full border-2 border-user-elevated bg-user-danger px-1 text-[0.5625rem] font-medium text-white"
+                style={{ animation: "badgePop .25s ease-out" }}
+              >
+                {wishlistCount}
+              </span>
+            )}
+          </Link>
+        );
+      case "cart":
+        return (
+          <button
+            onClick={() => (isMobile ? router.push("/cart") : setIsCartOpen(true))}
+            data-sf-part="cart"
+            title={t("header.cart")}
+            aria-label={t("header.openCart", { count })}
+            className={iconBtn}
+          >
+            <ShoppingCart size={18} strokeWidth={1.7} />
+            {count > 0 && (
+              <span
+                key={count}
+                className="absolute right-0.5 top-0.5 flex h-[0.9375rem] min-w-[0.9375rem] items-center justify-center rounded-full border-2 border-user-elevated bg-user-accent px-1 text-[0.5625rem] font-medium text-user-accent-fg"
+                style={{ animation: "badgePop .25s ease-out" }}
+              >
+                {count}
+              </span>
+            )}
+          </button>
+        );
+      case "account":
+        return user ? (
+          <div className="relative">
+            <button
+              onClick={() => setProfileOpen(!profileOpen)}
+              aria-label={t("header.accountMenu")}
+              data-sf-part="account"
+              className="flex items-center gap-1 rounded-xl p-1 transition-colors hover:bg-user-hover active:scale-[0.96]"
+            >
+              <Avatar user={user} sizeClass="w-8 h-8 lg:w-9 lg:h-9" textClass="text-xs lg:text-sm" />
+              <ChevronDown
+                size={12}
+                className={`hidden lg:block text-user-fg-muted transition-transform duration-200 ${profileOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+
+            {profileOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setProfileOpen(false)} />
+                <div dir={dir} lang={locale} className="storefront-popover absolute end-0 top-11 z-50 w-60 rounded-2xl border border-user-line bg-user-card p-2 shadow-lg">
+                  <div className="px-3 py-2.5 border-b border-user-line mb-1">
+                    <p className="truncate text-sm font-medium text-user-fg">{user.name || user.username}</p>
+                    <p className="text-user-fg-muted text-xs truncate">{user.email}</p>
+                  </div>
+                  <Link
+                    href="/account"
+                    onClick={() => setProfileOpen(false)}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-user-fg-secondary hover:bg-user-hover hover:text-user-fg text-sm transition"
+                  >
+                    <User size={16} className="text-user-accent" />
+                    {t("header.myAccount")}
+                  </Link>
+                  <Link
+                    href="/orders"
+                    onClick={() => setProfileOpen(false)}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-user-fg-secondary hover:bg-user-hover hover:text-user-fg text-sm transition"
+                  >
+                    <Package size={16} className="text-user-accent" />
+                    {t("header.myOrders")}
+                  </Link>
+                  <div className="h-px bg-user-line my-1" />
+                  <button
+                    onClick={handleLogout}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-user-danger hover:bg-red-500/10 text-sm transition"
+                  >
+                    <LogOut size={16} />
+                    {t("header.logout")}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <button
+            onClick={() => setLoginOpen(true)}
+            data-sf-part="account"
+            className="storefront-login ml-1 flex h-8 items-center gap-1.5 rounded-xl border border-user-accent/25 bg-user-accent-soft px-2.5 text-xs font-medium text-user-accent transition-colors hover:bg-user-accent/15 active:scale-[0.96] lg:px-3"
+          >
+            <User size={13} />
+            {t("header.login")}
+          </button>
+        );
+      default:
+        return null;
+    }
+  };
+
+  // Har zone me HAR item ka wrapper (fixed DOM order → editor element styles ke keys nahi badalte);
+  // jo item is zone me nahi woh wrapper chhupa. Position = CSS order.
+  // Row = 3 columns (left | middle | right) → middle hamesha header ke bilkul beech me
+  const ZONE_CLASS = {
+    left: "flex min-w-0 items-center justify-self-start gap-1 sm:gap-2",
+    center: "flex min-w-0 items-center justify-center gap-2",
+    right: "flex min-w-0 items-center justify-self-end gap-0.5 sm:gap-1 lg:gap-1.5",
+  };
+  // Search bar beech me → beech wala column 42rem tak; warna sirf apne items jitna
+  const rowColumns = searchBar ? "minmax(max-content,1fr) minmax(0,42rem) minmax(max-content,1fr)" : "1fr auto 1fr";
+  const renderZone = (zone) => {
+    const ids = layout[zone];
+    // Khali zone bhi render (grid ka column na khiske)
+    return (
+      <div key={zone} data-sf-label={zone} className={ZONE_CLASS[zone]}>
+        {HEADER_ITEMS.map((id) => {
+          const at = ids.indexOf(id);
+          // Search bar beech me ho to mobile par us ki jagah right me icon
+          const mobileSearch = zone === "right" && id === "search" && searchBar;
+          const shown = at !== -1 || mobileSearch;
+          let cls = "flex items-center";
+          if (id === "storeName") cls = "hidden items-center sm:flex"; // mobile par sirf logo (pehle jaisa)
+          if (zone === "center" && id === "search") cls = "hidden min-w-0 flex-1 items-center justify-center md:flex";
+          if (mobileSearch) cls = "flex items-center md:hidden";
+          return (
+            <div
+              key={id}
+              data-sf-header-item={id}
+              className={cls}
+              hidden={!shown || undefined}
+              style={{ order: at === -1 ? HEADER_ITEMS.length : at }}
+            >
+              {shown ? renderItem(id, zone) : null}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
     <>
       <style>{`
@@ -504,187 +723,22 @@ export default function Header() {
       >
         <div         className="pointer-events-none absolute inset-0 bg-user-elevated/95 backdrop-blur-md" />
 
-        <div className="relative w-full max-w-none px-3.5 sm:px-5 lg:px-7 xl:px-9 2xl:px-12">
-          <div className="relative flex h-14 items-center gap-2 sm:gap-3 lg:h-16 lg:gap-4">
-            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-              <button
-                onClick={() => setOpen(true)}
-                aria-label={t("header.openMenu")}
-                className="flex h-9 w-9 items-center justify-center rounded-xl text-user-fg-secondary transition-colors hover:bg-user-hover hover:text-user-fg active:scale-[0.96] lg:h-10 lg:w-10"
-              >
-                <Menu size={19} strokeWidth={1.7} />
-              </button>
-
-              <Link
-                href="/"
-                className={`flex min-w-0 items-center gap-2 ${logoCenter ? "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" : ""}`}
-              >
-                <StoreLogo store={store} sizeClass={logoSizeClass} />
-                {showStoreName ? (
-                  <span className="hidden max-w-[10rem] truncate text-base font-semibold tracking-tight text-user-fg sm:block lg:max-w-[14rem] lg:text-lg">
-                    {storeName}
-                  </span>
-                ) : null}
-              </Link>
-            </div>
-
-            <div className={`mx-auto hidden max-w-2xl flex-1 ${showSearch && !logoCenter ? "md:block" : ""}`}>
-              <SearchBox
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                onSubmit={handleSearch}
-                results={searchResults}
-                onPick={handlePick}
-              />
-            </div>
-
-            <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1 lg:gap-1.5">
-              <button
-                onClick={() => setMobileSearchOpen((v) => !v)}
-                aria-label={mobileSearchOpen ? t("header.closeSearch") : t("header.openSearch")}
-                className={`${iconBtn} ${logoCenter ? "" : "md:hidden"} ${showSearch ? "" : "!hidden"}`}
-              >
-                {mobileSearchOpen ? <X size={18} strokeWidth={1.7} /> : <Search size={18} strokeWidth={1.7} />}
-              </button>
-
-              {showLanguage ? <LanguageSwitcher /> : null}
-
-              <button
-                hidden={!showThemeToggle}
-                onClick={toggleTheme}
-                title={theme === "dark" ? t("header.lightMode") : t("header.darkMode")}
-                aria-label={t("header.toggleTheme")}
-                className={iconBtn}
-              >
-                {theme === "dark" ? <Sun size={17} strokeWidth={1.7} /> : <Moon size={17} strokeWidth={1.7} />}
-              </button>
-
-              <Link
-                hidden={!showWishlist}
-                href="/wishlist"
-                title={t("header.myWishlist")}
-                aria-label={t("header.myWishlist")}
-                className={iconBtn}
-              >
-                <Heart size={18} strokeWidth={1.7} />
-                {wishlistCount > 0 && (
-                  <span
-                    key={wishlistCount}
-                    className="absolute right-0.5 top-0.5 flex h-[0.9375rem] min-w-[0.9375rem] items-center justify-center rounded-full border-2 border-user-elevated bg-user-danger px-1 text-[0.5625rem] font-medium text-white"
-                    style={{ animation: "badgePop .25s ease-out" }}
-                  >
-                    {wishlistCount}
-                  </span>
-                )}
-              </Link>
-
-              <button
-                onClick={() =>
-                  isMobile ? router.push("/cart") : setIsCartOpen(true)
-                }
-                title={t("header.cart")}
-                aria-label={t("header.openCart", { count })}
-                className={iconBtn}
-              >
-                <ShoppingCart size={18} strokeWidth={1.7} />
-                {count > 0 && (
-                  <span
-                    key={count}
-                    className="absolute right-0.5 top-0.5 flex h-[0.9375rem] min-w-[0.9375rem] items-center justify-center rounded-full border-2 border-user-elevated bg-user-accent px-1 text-[0.5625rem] font-medium text-user-accent-fg"
-                    style={{ animation: "badgePop .25s ease-out" }}
-                  >
-                    {count}
-                  </span>
-                )}
-              </button>
-
-              {user ? (
-                <div className="relative">
-                  <button
-                    onClick={() => setProfileOpen(!profileOpen)}
-                    aria-label={t("header.accountMenu")}
-                    className="flex items-center gap-1 rounded-xl p-1 transition-colors hover:bg-user-hover active:scale-[0.96]"
-                  >
-                    <Avatar
-                      user={user}
-                      sizeClass="w-8 h-8 lg:w-9 lg:h-9"
-                      textClass="text-xs lg:text-sm"
-                    />
-                    <ChevronDown
-                      size={12}
-                      className={`hidden lg:block text-user-fg-muted transition-transform duration-200 ${profileOpen ? "rotate-180" : ""}`}
-                    />
-                  </button>
-
-                  {profileOpen && (
-                    <>
-                      <div
-                        className="fixed inset-0 z-40"
-                        onClick={() => setProfileOpen(false)}
-                      />
-                      <div dir={dir} lang={locale} className="storefront-popover absolute end-0 top-11 z-50 w-60 rounded-2xl border border-user-line bg-user-card p-2 shadow-lg">
-                        <div className="px-3 py-2.5 border-b border-user-line mb-1">
-                          <p className="truncate text-sm font-medium text-user-fg">
-                            {user.name || user.username}
-                          </p>
-                          <p className="text-user-fg-muted text-xs truncate">
-                            {user.email}
-                          </p>
-                        </div>
-                        <Link
-                          href="/account"
-                          onClick={() => setProfileOpen(false)}
-                          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-user-fg-secondary hover:bg-user-hover hover:text-user-fg text-sm transition"
-                        >
-                          <User
-                            size={16}
-                            className="text-user-accent"
-                          />
-                          {t("header.myAccount")}
-                        </Link>
-                        <Link
-                          href="/orders"
-                          onClick={() => setProfileOpen(false)}
-                          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-user-fg-secondary hover:bg-user-hover hover:text-user-fg text-sm transition"
-                        >
-                          <Package
-                            size={16}
-                            className="text-user-accent"
-                          />
-                          {t("header.myOrders")}
-                        </Link>
-                        <div className="h-px bg-user-line my-1" />
-                        <button
-                          onClick={handleLogout}
-                          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-user-danger hover:bg-red-500/10 text-sm transition"
-                        >
-                          <LogOut size={16} />
-                          {t("header.logout")}
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              ) : (
-                <button
-                  onClick={() => setLoginOpen(true)}
-                  className="storefront-login ml-1 flex h-8 items-center gap-1.5 rounded-xl border border-user-accent/25 bg-user-accent-soft px-2.5 text-xs font-medium text-user-accent transition-colors hover:bg-user-accent/15 active:scale-[0.96] lg:px-3"
-                >
-                  <User size={13} />
-                  {t("header.login")}
-                </button>
-              )}
-            </div>
+        {/* data-sf-part="bar" → store editor Header: left & right gap */}
+        <div data-sf-part="bar" className="relative w-full max-w-none px-3.5 sm:px-5 lg:px-7 xl:px-9 2xl:px-12">
+          <div className="relative grid h-14 items-center gap-2 sm:gap-3 lg:h-16 lg:gap-4" style={{ gridTemplateColumns: rowColumns }}>
+            {HEADER_ZONES.map(renderZone)}
           </div>
 
           {showSearch && mobileSearchOpen && (
-            <div className={`pb-3 ${logoCenter ? "mx-auto max-w-2xl" : "md:hidden"}`}>
+            <div className={`pb-3 ${searchBar ? "md:hidden" : "mx-auto max-w-2xl"}`}>
               <SearchBox
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 onSubmit={handleSearch}
                 results={searchResults}
                 onPick={handlePick}
+                placeholder={headerCfg?.searchPlaceholder || ""}
+                part
               />
             </div>
           )}

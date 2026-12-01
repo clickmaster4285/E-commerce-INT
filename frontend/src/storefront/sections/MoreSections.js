@@ -22,18 +22,19 @@ const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const API_ORIGIN = (process.env.NEXT_PUBLIC_SERVERURL || "").replace(/\/api\/?$/, "");
 const imageSrc = (url) => (!url ? "" : /^https?:/i.test(url) ? url : `${API_ORIGIN}${url}`);
 
-function MaybeLink({ link, className, children }) {
+// part → data-sf-part (store editor ke element styles)
+function MaybeLink({ link, className, part, children }) {
   const href = resolveThemeLink(link);
-  if (!href) return <div className={className}>{children}</div>;
+  if (!href) return <div data-sf-part={part} className={className}>{children}</div>;
   if (isExternalHref(href)) {
     return (
-      <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
+      <a href={href} target="_blank" rel="noopener noreferrer" data-sf-part={part} className={className}>
         {children}
       </a>
     );
   }
   return (
-    <Link href={href} className={className}>
+    <Link href={href} data-sf-part={part} className={className}>
       {children}
     </Link>
   );
@@ -52,7 +53,7 @@ export function FaqSection({ settings = {}, blocks = [] }) {
           const isOpen = open === i;
           const panelId = `faq-${block.id}`;
           return (
-            <div key={block.id}>
+            <div key={block.id} data-sf-part="card">
               <button
                 type="button"
                 aria-expanded={isOpen}
@@ -119,7 +120,7 @@ export function VideoSection({ settings = {} }) {
   return (
     <section>
       {settings.heading ? <SectionHeading title={settings.heading} className="mb-4 px-1" /> : null}
-      <div className={`mx-auto w-full overflow-hidden rounded-2xl border border-user-line bg-black ${ASPECT[settings.aspect] || ASPECT.wide}`}>
+      <div data-sf-part="image" className={`mx-auto w-full overflow-hidden rounded-2xl border border-user-line bg-black ${ASPECT[settings.aspect] || ASPECT.wide}`}>
         <iframe
           src={src}
           title={settings.heading || "Video"}
@@ -177,8 +178,8 @@ export function CountdownSection({ settings = {} }) {
 
   return (
     <section className="rounded-2xl px-5 py-7 text-center sm:px-8 sm:py-10" style={boxStyle}>
-      {settings.heading ? <h2 className="text-xl font-black sm:text-2xl">{settings.heading}</h2> : null}
-      {settings.subheading ? <p className="mx-auto mt-2 max-w-xl text-sm opacity-90">{settings.subheading}</p> : null}
+      {settings.heading ? <h2 data-sf-part="heading" className="text-xl font-black sm:text-2xl">{settings.heading}</h2> : null}
+      {settings.subheading ? <p data-sf-part="text" className="mx-auto mt-2 max-w-xl text-sm opacity-90">{settings.subheading}</p> : null}
       {ended ? (
         <p className="mt-5 text-base font-bold">{t("storefront.countdown.ended")}</p>
       ) : (
@@ -194,6 +195,7 @@ export function CountdownSection({ settings = {} }) {
       {href && settings.buttonLabel && !ended ? (
         <MaybeLink
           link={settings.buttonLink}
+          part="button"
           className="mt-6 inline-flex h-11 items-center rounded-xl px-6 text-sm font-bold transition hover:opacity-90"
           style={buttonStyle}
         >
@@ -216,6 +218,7 @@ export function LogoListSection({ settings = {}, blocks = [] }) {
           <MaybeLink
             key={block.id}
             link={block.settings.link}
+            part="card"
             className="flex h-20 items-center justify-center rounded-xl border border-user-line bg-user-card p-3 transition hover:border-user-line-hover"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -243,7 +246,7 @@ export function GallerySection({ settings = {}, blocks = [] }) {
       {settings.heading ? <SectionHeading title={settings.heading} className="mb-4 px-1" /> : null}
       <div className={`grid grid-cols-2 gap-3 ${GALLERY_COLS[settings.columns] || GALLERY_COLS[3]}`}>
         {images.map((block) => (
-          <MaybeLink key={block.id} link={block.settings.link} className="group relative block overflow-hidden rounded-2xl border border-user-line bg-user-card">
+          <MaybeLink key={block.id} link={block.settings.link} part="card" className="group relative block overflow-hidden rounded-2xl border border-user-line bg-user-card">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={imageSrc(block.settings.image)}
@@ -291,8 +294,8 @@ export function ContactFormSection({ settings = {} }) {
 
   return (
     <section className="mx-auto w-full max-w-2xl rounded-2xl border border-user-line bg-user-card p-5 sm:p-8">
-      {settings.heading ? <h2 className="text-xl font-black text-user-fg sm:text-2xl">{settings.heading}</h2> : null}
-      {settings.subheading ? <p className="mt-1.5 text-sm text-user-fg-secondary">{settings.subheading}</p> : null}
+      {settings.heading ? <h2 data-sf-part="heading" className="text-xl font-black text-user-fg sm:text-2xl">{settings.heading}</h2> : null}
+      {settings.subheading ? <p data-sf-part="text" className="mt-1.5 text-sm text-user-fg-secondary">{settings.subheading}</p> : null}
       {state === "done" ? (
         <p role="status" className="mt-6 rounded-xl bg-user-success/15 px-4 py-3 text-sm font-semibold text-user-success">
           {t("storefront.contact.thanks")}
@@ -330,6 +333,7 @@ export function ContactFormSection({ settings = {} }) {
           {errors.form ? <p role="alert" className="text-xs text-user-danger">{errors.form}</p> : null}
           <button
             type="submit"
+            data-sf-part="button"
             disabled={state === "sending"}
             className="inline-flex h-11 items-center gap-2 rounded-xl bg-user-accent px-6 text-sm font-bold text-user-accent-fg hover:bg-user-accent-hover disabled:opacity-60"
           >
@@ -359,7 +363,7 @@ export function MapSection({ settings = {} }) {
   return (
     <section>
       {settings.heading ? <SectionHeading title={settings.heading} className="mb-4 px-1" /> : null}
-      <div className={`overflow-hidden rounded-2xl border border-user-line bg-user-card ${MAP_HEIGHT[settings.height] || MAP_HEIGHT.medium}`}>
+      <div data-sf-part="image" className={`overflow-hidden rounded-2xl border border-user-line bg-user-card ${MAP_HEIGHT[settings.height] || MAP_HEIGHT.medium}`}>
         <iframe src={src} title={settings.heading || address} loading="lazy" referrerPolicy="no-referrer-when-downgrade" className="h-full w-full border-0" />
       </div>
       <p className="mt-2 flex items-center gap-1.5 px-1 text-xs text-user-fg-muted">

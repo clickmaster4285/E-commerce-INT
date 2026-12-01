@@ -319,6 +319,9 @@ test("header & footer settings default to today's layout and validate", () => {
   assert.deepEqual(r.data.settings.header, {
     sticky: true,
     logoSize: "default",
+    logoLetter: "",
+    searchPlaceholder: "",
+    layout: null,
     showStoreName: true,
     showSearch: true,
     logoPosition: "left",
@@ -341,6 +344,22 @@ test("header & footer settings default to today's layout and validate", () => {
   const keys = collectThemeTexts(validate(theme).data).map((e) => e.key);
   assert.ok(keys.includes("g.footer.aboutText"));
   assert.ok(keys.includes("g.footer.copyright"));
+});
+
+test("header layout (zones): unknown / duplicate items dropped, null keeps legacy header", () => {
+  const theme = buildDefaultTheme();
+  theme.settings.header.layout = { left: ["logo", "menu", "bogus"], center: ["search", "logo"], right: ["cart"], extra: ["account"] };
+  const r = validate(theme);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.settings.header.layout, { left: ["logo", "menu"], center: ["search"], right: ["cart"] });
+
+  const bad = buildDefaultTheme();
+  bad.settings.header.layout = "left";
+  assert.equal(validate(bad).ok, false);
+
+  const legacy = buildDefaultTheme();
+  legacy.settings.header.layout = null;
+  assert.equal(validate(legacy).data.settings.header.layout, null);
 });
 
 // ───────────────────────── Release 5: sections + conversion ─────────────────────────

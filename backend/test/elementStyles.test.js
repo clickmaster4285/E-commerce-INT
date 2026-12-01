@@ -75,6 +75,21 @@ test("list keys with a wildcard step (every item) are accepted", () => {
   assert.equal(bad.errors.length, 2);
 });
 
+test("named part keys (@part) are accepted, malformed ones rejected", () => {
+  const r = validateElements({
+    "*~a:header~@logo": { scale: 120, color: "#ff0000" },
+    "home~s:featured_products~@heading": { fontSize: 28 },
+    "*~a:footer~@storeName": { color: "#111111" },
+    "*~a:filters~@option": { fontSize: 13 },
+    "home~s:featured_products~@cardGrid": { gapX: 500, gapY: 16 },
+  });
+  assert.deepEqual(r.errors, []);
+  assert.equal(Object.keys(r.value).length, 5);
+  assert.deepEqual(r.value["home~s:featured_products~@cardGrid"], { gapX: 120, gapY: 16 });
+  const bad = validateElements({ "*~a:header~@": { scale: 1 }, "*~a:header~@Logo": { scale: 1 }, "*~a:header~@logo/div.1": { scale: 1 }, "*~a:header~@lo-go": { scale: 1 } });
+  assert.equal(bad.errors.length, 4);
+});
+
 test("position offsets are clamped", () => {
   assert.deepEqual(sanitizeElementStyle({ x: 25, y: -5000 }), { x: 25, y: -1000 });
 });

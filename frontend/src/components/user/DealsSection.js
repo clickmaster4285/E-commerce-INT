@@ -388,6 +388,7 @@ function DealEngine({ deals, heading = "" }) {
                 {/* Shop Now — inline color: `.user-theme a { color: inherit }` outranks Tailwind text-* on links */}
                 <Link
                   href={`/deals/${activeDeal._id}`}
+                  data-sf-part="button"
                   className="deal-anim group/cta mt-3 inline-flex items-center justify-center gap-2.5 rounded-full border-2 border-white/80 px-6 py-2 text-xs font-black uppercase tracking-wider transition-all duration-300 hover:-translate-y-0.5 hover:bg-white/15 active:scale-95"
                   style={{ color: "#ffffff", ...dealAnim("dealSlideLeft", 0.38) }}
                 >

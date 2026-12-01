@@ -35,6 +35,10 @@ export const useThemeEditorStore = create((set, get) => ({
 
   select: (selected) => set({ selected }),
 
+  // Preview se: har section me kaun se parts hain { [sectionId]: ["heading", "card", …] } (draft / undo ka hissa nahi)
+  partsIndex: {},
+  setPartsIndex: (partsIndex) => set({ partsIndex }),
+
   // Har edit yahan se — updater(draftCopy) mutate kar sakta hai
   update: (updater) => {
     const { draft, past, batch } = get();

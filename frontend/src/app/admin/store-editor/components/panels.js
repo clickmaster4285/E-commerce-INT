@@ -14,7 +14,6 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   CircleAlert,
   Copy,
@@ -158,12 +157,15 @@ const FIXED_ROWS_TOP = [
 ];
 const FIXED_ROWS_BOTTOM = [{ group: "footer", label: "Footer" }];
 
-function FixedRow({ label, onClick }) {
+function FixedRow({ label, onClick, active = false }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-start text-sm text-fg-secondary transition hover:border-line hover:bg-card-alt hover:text-fg"
+      aria-current={active ? "true" : undefined}
+      className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-start text-sm transition ${
+        active ? "border-accent bg-accent-soft text-accent" : "border-transparent text-fg-secondary hover:border-line hover:bg-card-alt hover:text-fg"
+      }`}
     >
       <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
       <ChevronRight size={14} className="text-fg-muted rtl:rotate-180" />
@@ -171,7 +173,7 @@ function FixedRow({ label, onClick }) {
   );
 }
 
-export function SectionList({ schema, onAddSection, onOpenGlobal }) {
+export function SectionList({ schema, onAddSection, onOpenGlobal, onSelectHeader, headerActive = false }) {
   const draft = useThemeEditorStore((s) => s.draft);
   const selected = useThemeEditorStore((s) => s.selected);
   const setOrder = useThemeEditorStore((s) => s.setOrder);
@@ -185,9 +187,14 @@ export function SectionList({ schema, onAddSection, onOpenGlobal }) {
     <div className="space-y-3">
       {onOpenGlobal ? (
         <div className="space-y-0.5">
-          {FIXED_ROWS_TOP.filter((r) => hasGlobal(r.group)).map((r) => (
-            <FixedRow key={r.group} label={r.label} onClick={() => onOpenGlobal(r.group)} />
-          ))}
+          {FIXED_ROWS_TOP.filter((r) => hasGlobal(r.group)).map((r) =>
+            // Header → right sidebar me uske items (logo, search, cart …)
+            r.group === "header" && onSelectHeader ? (
+              <FixedRow key={r.group} label={r.label} active={headerActive} onClick={onSelectHeader} />
+            ) : (
+              <FixedRow key={r.group} label={r.label} onClick={() => onOpenGlobal(r.group)} />
+            ),
+          )}
         </div>
       ) : null}
 
@@ -354,9 +361,6 @@ export function SectionSettings({ schema, id, onBack }) {
 
   return (
     <div className="space-y-3">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs font-semibold text-fg-muted hover:text-fg">
-        <ChevronLeft size={14} className="rtl:rotate-180" /> Sections
-      </button>
       <div className="flex items-center gap-2">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
           <Icon size={16} />
@@ -519,99 +523,33 @@ function PresetCard({ preset, active, onApply }) {
 }
 
 const sameValues = (a = {}, b = {}) => Object.keys(b).every((k) => (a[k] ?? null) === (b[k] ?? null));
-const fieldLabel = (group, field) => (group === "colors" ? COLOR_LABELS[field.key] || field.label : field.label) || humanize(field.key);
 
-export function ThemeSettings({ schema, focusGroup = null, onFocusHandled }) {
+// Theme settings = sirf "Theme styles" (presets) — baaki sab controls list → right panel me
+export function ThemeSettings({ schema }) {
   const draft = useThemeEditorStore((s) => s.draft);
-  const setGlobalSetting = useThemeEditorStore((s) => s.setGlobalSetting);
   const applyPreset = useThemeEditorStore((s) => s.applyPreset);
-  const [query, setQuery] = useState("");
-  const [open, toggle, setOpen] = useOpenGroups({ presets: true });
-  const groupRefs = useRef({});
-
-  // Section list ke "Header / Footer" row se aaye → wo group khol kar scroll
-  useEffect(() => {
-    if (!focusGroup) return;
-    setOpen((o) => ({ ...o, [focusGroup]: true }));
-    const t = setTimeout(() => {
-      groupRefs.current[focusGroup]?.scrollIntoView({ block: "start", behavior: "smooth" });
-      onFocusHandled?.();
-    }, 30);
-    return () => clearTimeout(t);
-  }, [focusGroup, setOpen, onFocusHandled]);
-
-  const q = query.trim().toLowerCase();
-  const groups = useMemo(
-    () =>
-      Object.entries(schema.globalSettings).map(([group, fields]) => {
-        const title = GROUP_LABELS[group] || humanize(group);
-        const groupMatch = q && title.toLowerCase().includes(q);
-        const matches = !q || groupMatch ? fields : fields.filter((f) => fieldLabel(group, f).toLowerCase().includes(q));
-        return { group, fields, title, matches };
-      }),
-    [schema, q],
-  );
   if (!draft) return null;
 
   const presets = schema.presets || [];
   const activePreset = presets.find((p) =>
     Object.entries(p.settings || {}).every(([group, values]) => sameValues(draft.settings?.[group], values)),
   );
-  const visibleGroups = groups.filter((g) => g.matches.length);
-  const showPresets = presets.length && (!q || "theme styles presets".includes(q));
 
   return (
     <div className="space-y-3">
-      <div className="relative">
-        <Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search settings (e.g. font, sticky, WhatsApp)"
-          className={`${inputCls} ps-8 pe-8`}
-        />
-        {query ? (
-          <button type="button" onClick={() => setQuery("")} className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-1 text-fg-muted hover:text-fg" aria-label="Clear search">
-            <X size={13} />
-          </button>
-        ) : null}
+      <div>
+        <h3 className="text-sm font-semibold text-fg">Theme styles</h3>
+        <p className="text-[11px] text-fg-muted">One click sets colors, fonts and corners. Your sections and content stay the same, and you can undo anytime.</p>
       </div>
-
-      {showPresets ? (
-        <Collapsible title="Theme styles" subtitle="One click sets colors, fonts and corners" open={Boolean(q) || open.presets} onToggle={() => toggle("presets")}>
-          <p className="text-[11px] text-fg-muted">Your sections and content stay the same, and you can undo anytime.</p>
-          <div className="grid grid-cols-2 gap-2">
-            {presets.map((preset) => (
-              <PresetCard key={preset.id} preset={preset} active={activePreset?.id === preset.id} onApply={() => applyPreset(preset)} />
-            ))}
-          </div>
-        </Collapsible>
-      ) : null}
-
-      {visibleGroups.map(({ group, fields, title, matches }) => (
-        <div key={group} ref={(el) => (groupRefs.current[group] = el)} className="scroll-mt-2">
-          <Collapsible title={title} subtitle={GROUP_HINTS[group]} open={Boolean(q) || Boolean(open[group])} onToggle={() => toggle(group)}>
-            {group === "colors" ? <p className="text-[11px] text-fg-muted">Empty = built-in color. Background, card, text and border apply to light mode; set dark mode in “Dark mode colors”.</p> : null}
-            {group === "darkColors" ? <p className="text-[11px] text-fg-muted">Empty = built-in dark colors. Accent empty = same accent as light mode.</p> : null}
-            {group === "animations" ? <p className="text-[11px] text-fg-muted">Works in Chrome, Edge and Safari. Shoppers who turn off motion in their device settings never see it.</p> : null}
-            {matches
-              .filter((field) => isVisible(field, draft.settings?.[group], fields))
-              .map((field) => (
-                <SettingField
-                  key={field.key}
-                  field={{ ...field, label: fieldLabel(group, field) }}
-                  value={draft.settings?.[group]?.[field.key]}
-                  onChange={(v) => setGlobalSetting(group, field.key, v)}
-                  linkTypes={schema.linkTypes}
-                />
-              ))}
-          </Collapsible>
+      {presets.length ? (
+        <div className="grid grid-cols-2 gap-2">
+          {presets.map((preset) => (
+            <PresetCard key={preset.id} preset={preset} active={activePreset?.id === preset.id} onApply={() => applyPreset(preset)} />
+          ))}
         </div>
-      ))}
-
-      {q && !visibleGroups.length && !showPresets ? (
-        <p className="py-8 text-center text-sm text-fg-muted">No settings match &ldquo;{query}&rdquo;.</p>
-      ) : null}
+      ) : (
+        <p className="py-8 text-center text-sm text-fg-muted">No theme styles available.</p>
+      )}
     </div>
   );
 }

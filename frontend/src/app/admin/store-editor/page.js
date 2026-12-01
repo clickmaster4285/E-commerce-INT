@@ -53,8 +53,11 @@ import { themeApi, apiError } from "@/apis/admin/themeApi";
 import { useAdminSocket } from "@/hooks/admin/useAdminSocket";
 import { useThemeEditorStore } from "./useThemeEditorStore";
 import { draftIssues } from "./draftIssues";
-import { SectionList, SectionSettings, ThemeSettings, MenuEditor, VersionsPanel } from "./components/panels";
-import ElementPanel from "./components/ElementPanel";
+import { SectionSettings, ThemeSettings, MenuEditor, VersionsPanel } from "./components/panels";
+import PartPanel, { BlockPanel } from "./components/PartPanel";
+import StructurePanel from "./components/StructurePanel";
+import { blockTitle, sectionLabel } from "./components/sectionCatalog";
+import { AREAS, SECTION_PARTS } from "./structure";
 import PreviewFrame from "./components/PreviewFrame";
 import AddSectionDialog from "./components/AddSectionDialog";
 import { ScheduleDialog, ShareDialog, ScheduleBanner } from "./components/PublishTools";
@@ -221,7 +224,6 @@ export default function StoreEditorPage() {
   const [showVersions, setShowVersions] = useState(false);
   const [dialog, setDialog] = useState(null); // "schedule" | "share" | "shortcuts" | null
   const [addSection, setAddSection] = useState(null); // { insertAt } | null
-  const [focusGroup, setFocusGroup] = useState(null); // ThemeSettings me kholne wala group
   // Schedule / preview-link responses — sirf ye fields override (draft reload NAHI → undo history safe)
   const [publishMeta, setPublishMeta] = useState(null);
   const [previewKey, setPreviewKey] = useState(0);
@@ -434,12 +436,11 @@ export default function StoreEditorPage() {
     [schema],
   );
 
+  // Theme settings ab sirf Theme styles hain → group ki controls list ke area (Header / Footer …) me
   const openGlobalGroup = useCallback((group) => {
-    useThemeEditorStore.getState().select(null);
-    setTab("theme");
-    setFocusGroup(group);
+    setTab("sections");
+    useThemeEditorStore.getState().select(AREAS[group] ? { kind: "area", area: group } : null);
   }, []);
-  const clearFocusGroup = useCallback(() => setFocusGroup(null), []);
 
   const publishMutation = useMutation({
     mutationFn: async () => {
@@ -549,35 +550,86 @@ export default function StoreEditorPage() {
     <SaveIndicator state={saveState} dirty={dirty} error={saveError} online={online} issues={issues} onShowIssue={showIssue} />
   );
 
-  // ── Sidebar content ──
-  let panel;
-  if (selected?.kind === "element") {
-    panel = <ElementPanel key={selected.key} schema={schema} selection={selected} onBack={() => store.select(null)} />;
+  // ── Right sidebar: selected item ki simple controls — kuch select na ho to chhupa ──
+  const closeInspector = () => store.select(null);
+  let inspector = null;
+  let inspectorTitle = null;
+  if (selected?.kind === "area" && AREAS[selected.area]) {
+    const area = AREAS[selected.area];
+    inspector = <PartPanel key={selected.area} schema={schema} selection={selected} controls={area.controls} />;
+    inspectorTitle = area.label;
+  } else if (selected?.kind === "areaItem" && AREAS[selected.area]) {
+    const area = AREAS[selected.area];
+    const item = area.children.find((c) => c.id === selected.item);
+    if (item) {
+      inspector = <PartPanel key={`${selected.area}:${item.id}`} schema={schema} selection={selected} controls={item.controls} />;
+      inspectorTitle = `${area.label} › ${item.label}`;
+    }
+  } else if (selected?.kind === "sectionPart" && draft.sections[selected.id] && SECTION_PARTS[selected.part]) {
+    const part = SECTION_PARTS[selected.part];
+    inspector = (
+      <PartPanel
+        key={`${selected.id}:${selected.part}`}
+        schema={schema}
+        selection={selected}
+        controls={part.controls}
+        note={selected.part === "card" || selected.part === "button" ? "Changes apply to every one in this section." : null}
+      />
+    );
+    inspectorTitle = `${sectionLabel(schema, draft.sections[selected.id])} › ${part.label}`;
+  } else if (selected?.kind === "block" && draft.sections[selected.id]) {
+    // Section ka ek block (Featured products ka apna tab, slide, FAQ item …)
+    const section = draft.sections[selected.id];
+    const blockDef = schema.sectionTypes?.[section.type]?.blocks;
+    const index = (section.blocks || []).findIndex((b) => b.id === selected.blockId);
+    inspector = (
+      <BlockPanel
+        key={`${selected.id}:${selected.blockId}`}
+        schema={schema}
+        sectionId={selected.id}
+        blockId={selected.blockId}
+        onRemoved={() => store.select({ kind: "section", id: selected.id })}
+      />
+    );
+    inspectorTitle = `${sectionLabel(schema, section)} › ${blockDef && index !== -1 ? blockTitle(blockDef, section.blocks[index], index) : "Item"}`;
   } else if (selected?.kind === "productBlock") {
-    panel = <ProductBlockSettings schema={schema} zone={selected.zone} id={selected.id} onBack={() => store.select(null)} />;
+    inspector = <ProductBlockSettings key={`${selected.zone}:${selected.id}`} schema={schema} zone={selected.zone} id={selected.id} onBack={closeInspector} />;
+    inspectorTitle = "Block settings";
   } else if (selected?.kind === "section" && draft.sections[selected.id]) {
-    panel = <SectionSettings key={selected.id} schema={schema} id={selected.id} onBack={() => store.select(null)} />;
-  } else if (tab === "templates") {
+    inspector = <SectionSettings key={selected.id} schema={schema} id={selected.id} onBack={closeInspector} />;
+    inspectorTitle = sectionLabel(schema, draft.sections[selected.id]);
+  }
+
+  // ── Left sidebar: Header · page sections · Footer (selection isay replace nahi karta) ──
+  let panel;
+  if (tab === "templates") {
     panel = <TemplatesPanel schema={schema} />;
   } else if (tab === "theme") {
-    panel = <ThemeSettings schema={schema} focusGroup={focusGroup} onFocusHandled={clearFocusGroup} />;
+    panel = <ThemeSettings schema={schema} />;
   } else if (tab === "menus") {
     panel = <MenuEditor schema={schema} />;
-  } else if (editPage === "collection") {
-    panel = <CollectionTemplatePanel schema={schema} />;
-  } else if (editPage === "product") {
-    panel = (
-      <>
-        {!sampleProductQuery.isLoading && !sampleProductId ? (
-          <p className="mb-4 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">Add a product to see the product page preview.</p>
-        ) : null}
-        <ProductTemplatePanel schema={schema} />
-      </>
-    );
   } else {
-    panel = <SectionList schema={schema} onAddSection={() => setAddSection({ insertAt: null })} onOpenGlobal={openGlobalGroup} />;
+    const middle =
+      editPage === "collection" ? (
+        <CollectionTemplatePanel schema={schema} />
+      ) : editPage === "product" ? (
+        <>
+          {!sampleProductQuery.isLoading && !sampleProductId ? (
+            <p className="mb-3 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">Add a product to see the product page preview.</p>
+          ) : null}
+          <ProductTemplatePanel schema={schema} />
+        </>
+      ) : null;
+    panel = (
+      <StructurePanel
+        schema={schema}
+        pageLabel={editPage === "home" ? "Homepage sections" : EDIT_PAGES.find((p) => p.id === editPage)?.label}
+        middle={middle}
+        onAddSection={() => setAddSection({ insertAt: null })}
+      />
+    );
   }
-  const panelTitle = selected ? null : tab === "templates" ? "Templates" : tab === "theme" ? "Theme settings" : tab === "menus" ? "Menus" : EDIT_PAGES.find((p) => p.id === editPage)?.label;
+  const panelTitle = tab === "templates" ? "Templates" : tab === "theme" ? "Theme settings" : tab === "menus" ? "Menus" : EDIT_PAGES.find((p) => p.id === editPage)?.label;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-page text-fg">
@@ -721,15 +773,12 @@ export default function StoreEditorPage() {
         {/* ── Icon rail ── */}
         <nav aria-label="Editor panels" className="flex w-14 shrink-0 flex-col items-center gap-1 border-e border-line bg-card py-2">
           {RAIL.map(({ id, label, icon: Icon }) => {
-            const active = tab === id && !selected;
+            const active = tab === id;
             return (
               <button
                 key={id}
                 type="button"
-                onClick={() => {
-                  store.select(null);
-                  setTab(id);
-                }}
+                onClick={() => setTab(id)}
                 aria-label={label}
                 aria-current={active ? "true" : undefined}
                 title={label}
@@ -756,8 +805,8 @@ export default function StoreEditorPage() {
           </button>
         </nav>
 
-        {/* ── Settings panel ── */}
-        <aside className="flex min-w-0 flex-1 flex-col border-e border-line bg-card md:w-[340px] md:flex-none">
+        {/* ── Left panel (list) ── */}
+        <aside className="flex min-w-0 flex-1 flex-col border-e border-line bg-card md:w-[300px] md:flex-none">
           {panelTitle ? (
             <div className="flex h-11 shrink-0 items-center border-b border-line px-4">
               <h2 className="truncate text-sm font-bold text-fg">{panelTitle}</h2>
@@ -786,7 +835,7 @@ export default function StoreEditorPage() {
         </aside>
 
         {/* ── Preview ── */}
-        <main className="hidden min-w-0 flex-1 overflow-hidden bg-subtle/40 pl-1 md:block">
+        <main className="hidden min-w-0 flex-1 overflow-hidden bg-subtle/40 px-1 md:block">
           <PreviewFrame
             device={device}
             zoom={zoom}
@@ -796,6 +845,28 @@ export default function StoreEditorPage() {
             onSectionAction={editPage === "home" ? handleSectionAction : undefined}
           />
         </main>
+
+        {/* ── Right sidebar (selected item ki properties) — mobile par overlay ── */}
+        {inspector ? (
+          <aside
+            aria-label={inspectorTitle}
+            className="fixed inset-x-0 bottom-0 top-14 z-30 flex flex-col bg-card md:static md:z-auto md:w-[340px] md:shrink-0 md:border-s md:border-line"
+          >
+            <div className="flex h-11 shrink-0 items-center border-b border-line px-4">
+              <h2 className="truncate text-sm font-bold text-fg">{inspectorTitle}</h2>
+              <button
+                type="button"
+                onClick={closeInspector}
+                className="ms-auto rounded-md p-1 text-fg-muted hover:bg-subtle hover:text-fg"
+                title="Close (Esc)"
+                aria-label="Close"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">{inspector}</div>
+          </aside>
+        ) : null}
       </div>
 
       {/* ── Versions drawer ── */}

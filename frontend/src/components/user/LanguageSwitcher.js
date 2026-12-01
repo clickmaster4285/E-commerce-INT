@@ -11,7 +11,7 @@ import { Languages, Check } from "lucide-react";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import LanguageTransition from "@/components/common/LanguageTransition";
 
-export default function LanguageSwitcher({ className = "" }) {
+export default function LanguageSwitcher({ className = "", triggerProps = null }) {
   const { locale, locales, changeLocale, t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [menuPosition, setMenuPosition] = useState(null);
@@ -70,6 +70,8 @@ export default function LanguageSwitcher({ className = "" }) {
     >
       <button
         type="button"
+        // Store editor part (data-sf-part="language") — wahi button style hota hai
+        {...triggerProps}
         ref={triggerRef}
         onClick={() => {
           const nextOpen = !open;

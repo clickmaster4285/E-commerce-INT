@@ -27,6 +27,7 @@ function CategoryCard({ category, tabIndex }) {
       tabIndex={tabIndex}
       aria-hidden={tabIndex === -1}
       draggable={false}
+      data-sf-part="card"
       className="group flex h-auto w-[180px] shrink-0 cursor-pointer flex-col overflow-hidden rounded-xl border border-user-line bg-user-card p-0 text-left shadow-[0_6px_18px_rgba(15,23,42,0.04)] transition-all duration-200 ease-out hover:-translate-y-[3px] hover:border-user-accent/35 hover:shadow-[0_12px_24px_rgba(15,23,42,0.08)] focus-visible:-translate-y-[3px] focus-visible:border-user-accent/40 focus-visible:shadow-[0_12px_24px_rgba(15,23,42,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent active:scale-[0.98]"
     >
       <span className="relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-t-xl bg-user-hover">
@@ -277,6 +278,7 @@ export function CategoryCarousel({ categories = [], header, isLoading = false, h
         <div className="flex shrink-0 items-end gap-4">
           <Link
             href="/filtering-product?allCategories=1"
+            data-sf-part="button"
             className="group inline-flex items-center gap-1 text-[13px] font-medium text-user-fg-muted transition-colors duration-150 hover:text-user-accent focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent"
           >
             {t("common.viewAll")}

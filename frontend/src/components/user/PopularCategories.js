@@ -55,6 +55,7 @@ export default function PopularCategories({ tiles = [], isLoading = false, headi
           <Link
             key={category._id}
             href={`/filtering-product?category=${category._id}`}
+            data-sf-part="card"
             className="group flex flex-col overflow-hidden rounded-xl border border-user-line bg-user-card transition-all duration-150 hover:-translate-y-0.5 hover:border-user-accent-soft hover:shadow-[var(--user-shadow-sm)]"
           >
             <span className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-user-hover">
@@ -80,6 +81,7 @@ export default function PopularCategories({ tiles = [], isLoading = false, headi
       <div className="mt-3 flex justify-center lg:hidden">
         <Link
           href="/filtering-product?allCategories=1"
+          data-sf-part="button"
           className="inline-flex items-center gap-1.5 rounded-xl border border-user-line px-4 py-2 text-[0.6875rem] font-medium text-user-fg-secondary transition-colors hover:text-user-accent"
         >
           {t("admin.dashboard.topProducts.viewAll")}

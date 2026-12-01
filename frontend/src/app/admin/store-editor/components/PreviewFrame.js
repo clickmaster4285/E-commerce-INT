@@ -21,8 +21,13 @@ import { Eye, Loader2, MousePointerClick } from "lucide-react";
 import { useThemeEditorStore } from "../useThemeEditorStore";
 import { sectionLabel } from "./sectionCatalog";
 import { applyFieldValue, buildEditableFields } from "../editableFields";
-import { KIND_PROPS, parseElementKey } from "@/storefront/elementStyles";
+import { parseElementKey } from "@/storefront/elementStyles";
 import { PREVIEW_FRAME_NAME } from "@/storefront/ThemeProvider";
+import { selectionFromKey as partSelectionFromKey, selectionKey as partSelectionKey } from "../structure";
+
+// Editor list ke woh items jo preview me ek element (part) hain
+const PART_KINDS = ["area", "areaItem", "sectionPart"];
+const sameSelection = (a, b) => Boolean(a && b) && JSON.stringify(a) === JSON.stringify(b);
 
 const MSG = {
   update: "theme:update",
@@ -33,6 +38,7 @@ const MSG = {
   elementStyle: "element:style",
   fieldEdit: "field:edit",
   pageChange: "page:change",
+  partsIndex: "parts:index",
 };
 const ACTIONS = new Set(["moveUp", "moveDown", "hide", "duplicate", "remove", "addBelow"]);
 
@@ -82,7 +88,10 @@ export default function PreviewFrame({ device = "desktop", zoom = "fit", reloadK
   const selected = useThemeEditorStore((s) => s.selected);
   const select = useThemeEditorStore((s) => s.select);
   const readyRef = useRef(false);
-  const [mode, setMode] = useState("edit"); // "view" | "edit"
+  const [modeChoice, setMode] = useState("edit"); // "view" | "edit"
+  // List se header / footer / section ka part chuna → preview me highlight (Edit mode me hi dikhta hai)
+  const selectedElementKey = partSelectionKey(selected, "home");
+  const mode = selectedElementKey ? "edit" : modeChoice;
   const [path, setPath] = useState(null); // iframe ka current page (storefront ke andar navigation)
   const editing = useRef(false); // inline text edit chal rahi (batch khula)
 
@@ -111,15 +120,15 @@ export default function PreviewFrame({ device = "desktop", zoom = "fit", reloadK
         labels,
         mode,
         fields,
-        selectedElementKey: selected?.kind === "element" ? selected.key : null,
+        selectedElementKey,
       },
       window.location.origin,
     );
-  }, [draft, selected, labels, mode, fields]);
+  }, [draft, selected, labels, mode, fields, selectedElementKey]);
 
   const changeMode = (next) => {
     setMode(next);
-    if (next === "view" && useThemeEditorStore.getState().selected?.kind === "element") select(null);
+    if (next === "view" && PART_KINDS.includes(useThemeEditorStore.getState().selected?.kind)) select(null);
   };
 
   const onEditorMessage = useCallback(
@@ -137,24 +146,22 @@ export default function PreviewFrame({ device = "desktop", zoom = "fit", reloadK
           editing.current = false;
           st.endBatch();
         }
+      } else if (msg.type === MSG.partsIndex) {
+        // { sectionId: ["heading", "card", …] } — sirf saaf ids
+        const out = {};
+        for (const [id, parts] of Object.entries(msg.sections && typeof msg.sections === "object" ? msg.sections : {}).slice(0, 60)) {
+          if (/^[a-z0-9_:-]{1,60}$/.test(id) && Array.isArray(parts)) out[id] = parts.filter((p) => typeof p === "string" && /^[a-z][a-zA-Z0-9]{0,30}$/.test(p)).slice(0, 12);
+        }
+        st.setPartsIndex(out);
       } else if (msg.type === MSG.pageChange) {
         if (typeof msg.path === "string") setPath(msg.path.slice(0, 200));
       } else if (msg.type === MSG.elementSelect) {
+        // Preview click → list ka wahi item (header item / footer part / section / section part)
         if (msg.key === null) {
-          if (st.selected?.kind === "element") select(null);
+          if (PART_KINDS.includes(st.selected?.kind)) select(null);
         } else if (parseElementKey(msg.key)) {
-          select({
-            kind: "element",
-            key: msg.key,
-            label: typeof msg.label === "string" ? msg.label.slice(0, 40) : "Element",
-            // "kind" = selection type ("element"); element ka type alag field me (warna overwrite)
-            elementKind: KIND_PROPS[msg.kind] ? msg.kind : "box",
-            sectionKey: typeof msg.sectionKey === "string" ? msg.sectionKey : "*",
-            fieldId: typeof msg.fieldId === "string" ? msg.fieldId : null,
-            computed: msg.computed && typeof msg.computed === "object" ? msg.computed : {},
-            // List selection (product cards / tiles …): kitne items par lagega
-            groupCount: Number.isInteger(msg.groupCount) && msg.groupCount > 0 ? Math.min(msg.groupCount, 9999) : 1,
-          });
+          const next = partSelectionFromKey(msg.key);
+          if (next && !sameSelection(next, st.selected)) select(next);
         }
       } else if (msg.type === MSG.elementStyle && parseElementKey(msg.key)) {
         if (msg.reset) st.setElementStyle(msg.key, null);

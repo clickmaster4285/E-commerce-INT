@@ -69,7 +69,7 @@ function Section({ title, icon: Icon, hint, children }) {
         className="flex w-full items-center gap-2 px-4 py-2.5 text-start transition-colors hover:bg-user-hover"
       >
         {Icon ? <Icon size={13} className="shrink-0 text-user-accent" /> : null}
-        <span className="flex-1 text-xs font-normal text-user-fg">
+        <span data-sf-part="title" className="flex-1 text-xs font-normal text-user-fg">
           {title}
         </span>
         {hint ? (
@@ -126,6 +126,7 @@ function CheckRow({ checked, label, title, count = null, icon = null, disabled =
       </span>
       {icon}
       <span
+        data-sf-part="option"
         className={`min-w-0 flex-1 break-words text-[0.78125rem] font-normal capitalize ${
           checked ? "text-user-fg" : "text-user-fg-muted"
         }`}
@@ -551,7 +552,8 @@ export default function HomeSidebar({
 
   if (isLoading) {
     return (
-      <aside className={`user-home-sidebar isolate overflow-hidden rounded-2xl border border-user-line bg-user-card ${className}`}>
+      // data-sf-* → store editor "Filters sidebar" (har page par same style)
+      <aside data-sf-anchor="filters" data-sf-part="bar" className={`user-home-sidebar isolate overflow-hidden rounded-2xl border border-user-line bg-user-card ${className}`}>
         <div className="flex items-center gap-2 border-b border-user-line px-4 py-3.5 pb-3">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-500/10">
             <SlidersHorizontal size={15} className="text-orange-500" />
@@ -572,6 +574,8 @@ export default function HomeSidebar({
 
   return (
     <aside dir={dir}
+      data-sf-anchor="filters"
+      data-sf-part="bar"
       className={`user-home-sidebar isolate overflow-hidden rounded-2xl border border-user-line bg-user-card ${className}`}
     >
       <div

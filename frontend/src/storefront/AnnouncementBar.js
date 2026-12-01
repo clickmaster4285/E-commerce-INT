@@ -32,15 +32,16 @@ export default function AnnouncementBar() {
     <div
       role="region"
       aria-label="Announcement"
+      data-sf-part="bar"
       className="relative z-[51] flex min-h-9 w-full items-center justify-center bg-user-accent px-10 py-2 text-center text-xs font-semibold text-user-accent-fg sm:text-[0.8125rem]"
     >
       {href ? (
         isExternalHref(href) ? (
-          <a href={href} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate text-user-accent-fg underline-offset-2 hover:underline">
+          <a href={href} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate text-inherit underline-offset-2 hover:underline">
             {content}
           </a>
         ) : (
-          <Link href={href} className="min-w-0 truncate text-user-accent-fg underline-offset-2 hover:underline">
+          <Link href={href} className="min-w-0 truncate text-inherit underline-offset-2 hover:underline">
             {content}
           </Link>
         )

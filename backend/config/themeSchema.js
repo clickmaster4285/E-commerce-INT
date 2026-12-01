@@ -479,6 +479,10 @@ const DARK_COLOR_LABELS = {
   border: "Borders (dark mode)",
 };
 
+// Header items (frontend mirror: storefront/headerLayout.js)
+const HEADER_ZONES = ["left", "center", "right"];
+const HEADER_ITEMS = ["menu", "logo", "storeName", "search", "language", "themeToggle", "wishlist", "cart", "account"];
+
 const GLOBAL_SETTINGS = {
   colors: Object.keys(COLOR_VARS).map((key) => ({ key, type: "color", label: key, default: null })),
   darkColors: Object.entries(DARK_COLOR_LABELS).map(([key, label]) => ({ key, type: "color", label, default: null })),
@@ -534,15 +538,24 @@ const GLOBAL_SETTINGS = {
   header: [
     { key: "sticky", type: "checkbox", label: "Sticky header (stays on top while scrolling)", default: true },
     { key: "logoSize", type: "select", label: "Logo size", options: ["default", "small", "large"], default: "default" },
-    { key: "showStoreName", type: "checkbox", label: "Show store name next to logo", default: true },
-    { key: "showSearch", type: "checkbox", label: "Show search bar", default: true },
+    // Logo image na ho to ye letter(s) (khali = store name ka pehla letter)
+    { key: "logoLetter", type: "text", label: "Letter shown when there is no logo image", default: "" },
+    { key: "searchPlaceholder", type: "text", label: "Search box placeholder (empty = default)", default: "", translatable: true },
+    // Header items: { left: [ids], center: [ids], right: [ids] } — zone me nahi = chhupa.
+    // null (default) = neeche wali purani settings se aaj ka header (frontend storefront/headerLayout.js).
+    { key: "layout", type: "zones", label: "Header items", zones: HEADER_ZONES, items: HEADER_ITEMS, default: null },
+    // Purani settings — sirf jab tak layout set nahi (editor me tab hi dikhti hain)
+    { key: "showStoreName", type: "checkbox", label: "Show store name next to logo", default: true, showIf: { key: "layout", equals: null } },
+    { key: "showSearch", type: "checkbox", label: "Show search bar", default: true, showIf: { key: "layout", equals: null } },
     // Phase 3 — layout + color (default = aaj ka header)
-    { key: "logoPosition", type: "select", label: "Logo position", options: ["left", "center"], default: "left" },
+    { key: "logoPosition", type: "select", label: "Logo position", options: ["left", "center"], default: "left", showIf: { key: "layout", equals: null } },
     { key: "background", type: "color", label: "Header color (empty = default)", default: null },
-    { key: "showLanguage", type: "checkbox", label: "Show language switcher", default: true },
-    { key: "showThemeToggle", type: "checkbox", label: "Show dark mode switch", default: true },
-    { key: "showWishlist", type: "checkbox", label: "Show wishlist icon", default: true },
+    { key: "showLanguage", type: "checkbox", label: "Show language switcher", default: true, showIf: { key: "layout", equals: null } },
+    { key: "showThemeToggle", type: "checkbox", label: "Show dark mode switch", default: true, showIf: { key: "layout", equals: null } },
+    { key: "showWishlist", type: "checkbox", label: "Show wishlist icon", default: true, showIf: { key: "layout", equals: null } },
   ],
+  // ── Filters sidebar (homepage ke left me) ──
+  filters: [{ key: "show", type: "checkbox", label: "Show filters sidebar on the homepage", default: true }],
   // ── Navigation bar (header ke neeche wali row) ──
   navigation: [
     { key: "show", type: "checkbox", label: "Show navigation bar", default: true },

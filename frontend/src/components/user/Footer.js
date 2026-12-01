@@ -77,11 +77,11 @@ const GRID_COLS = {
 
 function FooterLink({ href, children }) {
   return isExternalHref(href) ? (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={linkCls}>
+    <a href={href} target="_blank" rel="noopener noreferrer" data-sf-part="link" className={linkCls}>
       {children}
     </a>
   ) : (
-    <Link href={href} className={linkCls}>
+    <Link href={href} data-sf-part="link" className={linkCls}>
       {children}
     </Link>
   );
@@ -112,7 +112,7 @@ function FooterNewsletter({ title }) {
 
   return (
     <div className="mb-6 flex flex-col gap-3 border-b border-user-line-soft pb-6 lg:flex-row lg:items-center lg:justify-between">
-      <p className="text-sm font-medium text-user-fg">{title}</p>
+      <p data-sf-part="newsletterTitle" className="text-sm font-medium text-user-fg">{title}</p>
       {state === "done" ? (
         <p role="status" className="text-sm font-semibold text-user-success">
           {t("storefront.newsletter.thanks")}
@@ -211,20 +211,21 @@ export default function Footer() {
 
   return (
     <footer className="storefront-footer mt-8 border-t border-user-line-soft text-user-fg-secondary">
-      <div className="mx-auto w-full max-w-7xl px-4 pt-7 pb-5 sm:px-6 lg:px-8">
+      {/* data-sf-* → store editor Footer parts (gap, about, columns, icons, copyright) */}
+      <div data-sf-part="bar" className="mx-auto w-full max-w-7xl px-4 pt-7 pb-5 sm:px-6 lg:px-8">
         {footerCfg.showNewsletter ? <FooterNewsletter title={footerCfg.newsletterTitle || t("storefront.newsletter.subscribe")} /> : null}
 
         {/* TOP — 4 columns (custom columns ho to zyada), data apna */}
         <div className={`grid grid-cols-2 gap-x-6 gap-y-6 ${footerColumns.length ? "sm:grid-cols-3" : ""} ${gridCols}`}>
           {/* COMPANY INFO — apna store data */}
           <div className="col-span-2 sm:col-span-1 lg:col-span-1">
-            <h3 className="text-user-fg font-medium text-sm mb-3">{t("footer.companyInfo")}</h3>
+            <h3 data-sf-part="title" className="text-user-fg font-medium text-sm mb-3">{t("footer.companyInfo")}</h3>
             <Link href="/" className="inline-flex items-center gap-2.5 mb-2.5">
               <StoreLogo store={store} />
               <span className="font-semibold text-base tracking-tight text-user-fg">{storeName}</span>
             </Link>
             {tagline && (
-              <p className="text-[13px] leading-5 text-user-fg-muted max-w-xs mb-3">{tagline}</p>
+              <p data-sf-part="about" className="text-[13px] leading-5 text-user-fg-muted max-w-xs mb-3">{tagline}</p>
             )}
             <ul className="space-y-2 text-[13px] text-user-fg-muted">
               {supportEmail && (
@@ -255,12 +256,12 @@ export default function Footer() {
           {/* CATEGORIES — apni categories */}
           {showCategories && (
           <div>
-            <h3 className="text-user-fg font-medium text-sm mb-3">{t("footer.customerService")}</h3>
+            <h3 data-sf-part="title" className="text-user-fg font-medium text-sm mb-3">{t("footer.customerService")}</h3>
             <ul className="space-y-2">
               {footerCategories.length > 0 ? (
                 footerCategories.map((cat) => (
                   <li key={cat._id}>
-                    <Link href={`/?category=${cat._id}`} className={linkCls}>
+                    <Link href={`/?category=${cat._id}`} data-sf-part="link" className={linkCls}>
                       {fieldOf(cat, "name")}
                     </Link>
                   </li>
@@ -275,11 +276,11 @@ export default function Footer() {
           {/* SUPPORT — apne support links */}
           {showHelp && (
           <div>
-            <h3 className="text-user-fg font-medium text-sm mb-3">{footerCfg.helpTitle || t("footer.help")}</h3>
+            <h3 data-sf-part="title" className="text-user-fg font-medium text-sm mb-3">{footerCfg.helpTitle || t("footer.help")}</h3>
             <ul className="space-y-2">
               {supportEmail && (
                 <li>
-                  <Link href={`mailto:${supportEmail}`} className={linkCls}>
+                  <Link href={`mailto:${supportEmail}`} data-sf-part="link" className={linkCls}>
                     {t("footer.contactUs")}
                   </Link>
                 </li>
@@ -289,20 +290,20 @@ export default function Footer() {
                 footerMenu.map((item) => (
                   <li key={item.id}>
                     {isExternalHref(item.href) ? (
-                      <a href={item.href} target="_blank" rel="noopener noreferrer" className={linkCls}>{item.label}</a>
+                      <a href={item.href} target="_blank" rel="noopener noreferrer" data-sf-part="link" className={linkCls}>{item.label}</a>
                     ) : (
-                      <Link href={item.href} className={linkCls}>{item.label}</Link>
+                      <Link href={item.href} data-sf-part="link" className={linkCls}>{item.label}</Link>
                     )}
                   </li>
                 ))
               ) : (
                 <>
-                  <li><Link href="#" className={linkCls}>{t("footer.privacyPolicy")}</Link></li>
-                  <li><Link href="#" className={linkCls}>{t("footer.termsConditions")}</Link></li>
-                  <li><Link href="#" className={linkCls}>{t("footer.returns")}</Link></li>
+                  <li><Link href="#" data-sf-part="link" className={linkCls}>{t("footer.privacyPolicy")}</Link></li>
+                  <li><Link href="#" data-sf-part="link" className={linkCls}>{t("footer.termsConditions")}</Link></li>
+                  <li><Link href="#" data-sf-part="link" className={linkCls}>{t("footer.returns")}</Link></li>
                 </>
               )}
-              <li><Link href="/account" className={linkCls}>{t("footer.myAccount")}</Link></li>
+              <li><Link href="/account" data-sf-part="link" className={linkCls}>{t("footer.myAccount")}</Link></li>
             </ul>
           </div>
           )}
@@ -310,7 +311,7 @@ export default function Footer() {
           {/* STORE EDITOR FOOTER COLUMNS (Menus → Footer menu → sub-links) */}
           {footerColumns.map((column) => (
             <div key={column.id}>
-              <h3 className="text-user-fg font-medium text-sm mb-3">{column.label}</h3>
+              <h3 data-sf-part="title" className="text-user-fg font-medium text-sm mb-3">{column.label}</h3>
               <ul className="space-y-2">
                 {column.children.map((link) => (
                   <li key={link.id}>
@@ -324,7 +325,7 @@ export default function Footer() {
           {/* SOCIALS — sirf apne socials, app buttons nahi (app hamare paas nahi hai) */}
           {showSocials && (
           <div className="col-span-2 lg:col-span-1">
-            <h4 className="text-user-fg font-medium text-sm mb-3">
+            <h4 data-sf-part="title" className="text-user-fg font-medium text-sm mb-3">
               {t("footer.connectWith", { name: storeName || "us" })}
             </h4>
             <div className="flex items-center gap-3">
@@ -335,6 +336,7 @@ export default function Footer() {
                   target={url?.startsWith("http") ? "_blank" : undefined}
                   rel="noopener noreferrer"
                   aria-label={label}
+                  data-sf-part="social"
                   className="flex h-8 w-8 items-center justify-center rounded-md border border-user-line text-user-fg-muted hover:border-user-line-hover hover:bg-user-card hover:text-user-accent transition-colors"
                 >
                   <Icon size={17} />
@@ -351,13 +353,13 @@ export default function Footer() {
           <div>
             <h4 className="text-user-fg font-medium text-sm mb-2.5">{t("footer.securityCertification")}</h4>
             <div className="flex flex-wrap gap-2">
-              <span className={badgeCls}>PCI DSS</span>
-              <span className={`${badgeCls} italic`}>VISA</span>
-              <span className={badgeCls}>ID Check</span>
-              <span className={badgeCls}>SafeKey</span>
-              <span className={badgeCls}>ProtectBuy</span>
-              <span className={badgeCls}>JCB</span>
-              <span className={badgeCls}>APWG</span>
+              <span data-sf-part="badge" className={badgeCls}>PCI DSS</span>
+              <span data-sf-part="badge" className={`${badgeCls} italic`}>VISA</span>
+              <span data-sf-part="badge" className={badgeCls}>ID Check</span>
+              <span data-sf-part="badge" className={badgeCls}>SafeKey</span>
+              <span data-sf-part="badge" className={badgeCls}>ProtectBuy</span>
+              <span data-sf-part="badge" className={badgeCls}>JCB</span>
+              <span data-sf-part="badge" className={badgeCls}>APWG</span>
             </div>
           </div>
 
@@ -367,25 +369,25 @@ export default function Footer() {
               /* Store editor: seller ke apne payment methods */
               <div className="flex flex-wrap gap-2">
                 {paymentMethods.map((method) => (
-                  <span key={method} className={badgeCls}>{method}</span>
+                  <span key={method} data-sf-part="badge" className={badgeCls}>{method}</span>
                 ))}
               </div>
             ) : (
             <div className="flex flex-wrap gap-2">
-              <span className={badgeCls}>JazzCash</span>
-              <span className={badgeCls}>easypaisa</span>
-              <span className={`${badgeCls} px-2.5 italic`}>VISA</span>
-              <span className={`${badgeCls} gap-0.5`}>
+              <span data-sf-part="badge" className={badgeCls}>JazzCash</span>
+              <span data-sf-part="badge" className={badgeCls}>easypaisa</span>
+              <span data-sf-part="badge" className={`${badgeCls} px-2.5 italic`}>VISA</span>
+              <span data-sf-part="badge" className={`${badgeCls} gap-0.5`}>
                 <span className="w-4 h-4 rounded-full bg-[#eb001b] inline-block" />
                 <span className="w-4 h-4 rounded-full bg-[#f79e1b] -ml-2 inline-block opacity-90" />
               </span>
-              <span className={`${badgeCls} text-center text-[7px] leading-none`}>AMERICAN<br />EXPRESS</span>
-              <span className={`${badgeCls} text-[8px]`}>DISCOVER</span>
-              <span className={`${badgeCls} text-[8px]`}>UnionPay</span>
-              <span className={`${badgeCls} gap-1 text-[10px]`}>
+              <span data-sf-part="badge" className={`${badgeCls} text-center text-[7px] leading-none`}>AMERICAN<br />EXPRESS</span>
+              <span data-sf-part="badge" className={`${badgeCls} text-[8px]`}>DISCOVER</span>
+              <span data-sf-part="badge" className={`${badgeCls} text-[8px]`}>UnionPay</span>
+              <span data-sf-part="badge" className={`${badgeCls} gap-1 text-[10px]`}>
                 <FaApple size={13} /> Pay
               </span>
-              <span className={`${badgeCls} gap-1 text-[10px]`}>
+              <span data-sf-part="badge" className={`${badgeCls} gap-1 text-[10px]`}>
                 <span className="font-bold">G</span> Pay
               </span>
             </div>
@@ -397,7 +399,7 @@ export default function Footer() {
         {/* BOTTOM — apna store naam */}
         <div className="border-t border-user-line-soft mt-6 pt-4">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-2">
-            <p className="text-xs text-user-fg-muted text-center sm:text-left">
+            <p data-sf-part="copyright" className="text-xs text-user-fg-muted text-center sm:text-left">
               © {new Date().getFullYear()}{" "}
               <span className="text-user-fg-secondary font-medium">{storeName}</span>. {footerCfg.copyright || t("header.allRightsReserved")}
             </p>
