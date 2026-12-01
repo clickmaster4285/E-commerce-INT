@@ -336,7 +336,6 @@
   "checkout.payment.codDescription": "Siparişiniz geldiğinde ödeme yapın",
   "checkout.payment.codShort": "Nakit teslimat",
   "checkout.payment.debitCreditCard": "Debit / Kredi Kartı",
-  "checkout.payment.secureMessage": "Ödeme bilgileriniz şifrelenmiş ve güvenli",
   "checkout.payment.subtitle": "Nasıl ödemek istediğinizi seçin",
   "checkout.payment.title": "Ödeme Yöntemi",
   "checkout.phone.digitCount": "{max} haneden {current} hanesi",

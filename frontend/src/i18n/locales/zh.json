@@ -336,7 +336,6 @@
   "checkout.payment.codDescription": "当您的订单到达时付款",
   "checkout.payment.codShort": "现金交付",
   "checkout.payment.debitCreditCard": "信用卡 / 信用卡",
-  "checkout.payment.secureMessage": "您的付款信息是加密和安全的",
   "checkout.payment.subtitle": "选择你想付多少钱",
   "checkout.payment.title": "支付方式",
   "checkout.phone.digitCount": "已输入 {current} 位，共 {max} 位",

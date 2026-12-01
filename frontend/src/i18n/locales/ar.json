@@ -368,7 +368,6 @@
   "checkout.payment.codDescription": "الدفع عند وصول طلبك",
   "checkout.payment.codShort": "النقدية في التسليم",
   "checkout.payment.debitCreditCard": "بطاقة الخصم / بطاقة الخصم",
-  "checkout.payment.secureMessage": "معلومات الدفع الخاصة بك مشفرة وآمنة",
   "checkout.payment.subtitle": "اختر كيف تريد أن تدفع",
   "checkout.payment.title": "طريقة الدفع",
   "checkout.phone.digitCount": "{current} من أصل {max} أرقام",

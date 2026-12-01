@@ -336,7 +336,6 @@
   "checkout.payment.codDescription": "जब आपका आदेश आता है तो भुगतान करें",
   "checkout.payment.codShort": "डिलीवरी में पैसा",
   "checkout.payment.debitCreditCard": "डेबिट / क्रेडिट कार्ड",
-  "checkout.payment.secureMessage": "आपका भुगतान जानकारी एन्क्रिप्टेड और सुरक्षित है",
   "checkout.payment.subtitle": "चुनें कि आप कैसे भुगतान करना चाहते हैं",
   "checkout.payment.title": "भुगतान विधि",
   "checkout.phone.digitCount": "{current} में से {max} अंक",

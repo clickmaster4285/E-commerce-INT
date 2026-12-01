@@ -336,7 +336,6 @@
   "checkout.payment.codDescription": "Bezahlen Sie, wenn Ihre Bestellung ankommt",
   "checkout.payment.codShort": "Cash auf Lieferung",
   "checkout.payment.debitCreditCard": "Debit / Kreditkarte",
-  "checkout.payment.secureMessage": "Ihre Zahlungsinformationen sind verschlüsselt und sicher",
   "checkout.payment.subtitle": "Wählen Sie, wie Sie bezahlen möchten",
   "checkout.payment.title": "Zahlungsmethode",
   "checkout.phone.digitCount": "{current} von {max} Ziffern",

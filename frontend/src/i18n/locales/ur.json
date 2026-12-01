@@ -395,7 +395,6 @@
   "checkout.payment.codDescription": "جب آپ کا حکم آتا ہے تو ادائیگی کریں",
   "checkout.payment.codShort": "پیسہ کی ترسیل",
   "checkout.payment.debitCreditCard": "ادائیگی / کریڈٹ کارڈ",
-  "checkout.payment.secureMessage": "آپ کی ادائیگی کی معلومات کو خفیہ اور محفوظ ہے",
   "checkout.payment.subtitle": "منتخب کریں کہ آپ کس طرح ادا کرنا چاہتے ہیں",
   "checkout.payment.title": "ادائیگی کا طریقہ",
   "checkout.phone.digitCount": "{current} / {max} ہندسے",

@@ -336,7 +336,6 @@
   "checkout.payment.codDescription": "Pague cuando llegue tu pedido",
   "checkout.payment.codShort": "El dinero en entrega",
   "checkout.payment.debitCreditCard": "Tarjeta de débito / crédito",
-  "checkout.payment.secureMessage": "Su información de pago está cifrada y segura",
   "checkout.payment.subtitle": "Elige cómo te gustaría pagar",
   "checkout.payment.title": "Método de pago",
   "checkout.phone.digitCount": "{current} de {max} dígitos",
