@@ -33,7 +33,8 @@ export default function AnnouncementBar() {
       role="region"
       aria-label="Announcement"
       data-sf-part="bar"
-      className="relative z-[51] flex min-h-9 w-full items-center justify-center bg-user-accent px-10 py-2 text-center text-xs font-semibold text-user-accent-fg sm:text-[0.8125rem]"
+      // z-[49]: sticky nav (z-40) ke upar, lekin cart / "View options" / mobile menu drawers (z-50) ke NEECHE
+      className="relative z-[49] flex min-h-9 w-full items-center justify-center bg-user-accent px-10 py-2 text-center text-xs font-semibold text-user-accent-fg sm:text-[0.8125rem]"
     >
       {href ? (
         isExternalHref(href) ? (

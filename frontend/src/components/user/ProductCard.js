@@ -1,10 +1,12 @@
 "use client";
 
 import FallbackImage from "@/components/common/FallbackImage";
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import Link from "next/link";
 
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { productApi } from "@/apis/user/productApi";
 import { toast } from "sonner";
 import { smartImageLoader } from "@/utils/smartImageLoader";
 import { formatPrice } from "@/utils/homeCatalog";
@@ -106,11 +108,17 @@ function ProductCardInner({
   const { productNameOf, fieldOf } = useLocalized();
   const [added, setAdded] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [opening, setOpening] = useState(false); // "View options": poora product aa raha
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { addToCart, cart = [] } = useCart();
   const { isWishlisted, toggleWishlist } = useWishlist();
   const { calculateProductDiscount, getActiveDealForProduct } = useDiscounts();
-  const { openQuickBuy } = useQuickBuy() || {};
+  const { openQuickBuy, offerSample } = useQuickBuy() || {};
+  // Store editor preview ke "Options popup" ke liye sample product (QuickBuyContext — kai variants wala)
+  useEffect(() => {
+    if (product?.variants?.length > 1) offerSample?.(product);
+  }, [offerSample, product]);
 
   if (!product) return null;
 
@@ -303,16 +311,34 @@ function ProductCardInner({
     router.push("/checkout");
   };
 
-  // Multi-variant: options drawer — tiles DTO me variants nahi hote to PDP pe jao
-  const handleOpenOptions = (e) => {
+  // Multi-variant: options drawer. Tiles DTO me variants nahi aate (sirf variantCount) →
+  // poora product laa kar wahi drawer kholo (product page wali cache key — wahan jaye to dobara fetch nahi).
+  // Na mile to hi product page.
+  const handleOpenOptions = async (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (out) return;
-    if (!product.variants?.length) {
-      router.push(`/product/${productId}`);
+    if (out || opening) return;
+    if (product.variants?.length) {
+      openQuickBuy?.(product, buildDealInfo());
       return;
     }
-    openQuickBuy?.(product, buildDealInfo());
+    setOpening(true);
+    try {
+      const full = await queryClient.fetchQuery({
+        queryKey: ["product", productId],
+        queryFn: () => productApi.getById(productId),
+        staleTime: 60 * 1000,
+      });
+      if (full?.variants?.length && openQuickBuy) {
+        openQuickBuy({ ...product, ...full }, buildDealInfo());
+        return;
+      }
+    } catch {
+      // network / 404 → neeche product page
+    } finally {
+      setOpening(false);
+    }
+    router.push(`/product/${productId}`);
   };
 
   return (
@@ -416,6 +442,8 @@ function ProductCardInner({
                 type="button"
                 onClick={handleOpenOptions}
                 data-sf-part="cardButton"
+                disabled={opening}
+                aria-busy={opening}
                 aria-label={displayName ? `${t("admin.attributes.action.viewOptions")}: ${displayName}` : undefined}
                 className="flex min-h-8 min-w-0 w-full items-center justify-center gap-1 rounded-md bg-user-accent px-2 py-0.5 text-center text-[11.5px] font-semibold leading-5 tracking-[0.1px] text-user-accent-fg transition duration-150 hover:brightness-[0.92] active:scale-[0.98] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent"
               >
@@ -557,6 +585,8 @@ function ProductCardInner({
                 type="button"
                 onClick={handleOpenOptions}
                 data-sf-part="cardButton"
+                disabled={opening}
+                aria-busy={opening}
                 aria-label={displayName ? `${t("admin.attributes.action.viewOptions")}: ${displayName}` : undefined}
                 className="flex h-auto min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-user-accent px-2 py-1 text-center text-[13px] font-semibold leading-5 text-user-accent-fg transition duration-150 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent"
               >
