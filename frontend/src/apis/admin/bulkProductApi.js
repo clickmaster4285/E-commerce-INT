@@ -38,6 +38,12 @@ export const bulkProductApi = {
   confirmImport: (payload) =>
     adminHttp.post("/products/bulk/confirm", payload).then((response) => response.data),
 
+  saveCorrections: (id, corrections) =>
+    adminHttp.post(`/products/bulk/jobs/${id}/correct`, { corrections }).then((response) => response.data),
+
+  getJobRows: (id, params = {}) =>
+    adminHttp.get(`/products/bulk/jobs/${id}/rows`, { params }).then((response) => response.data),
+
   getJob: (id) => adminHttp.get(`/products/bulk/jobs/${id}`).then((response) => response.data),
 
   exportProducts: (params) =>

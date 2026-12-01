@@ -21,6 +21,10 @@ const bulkImportJobSchema = new mongoose.Schema(
     exportedPath: { type: String, default: "" },
 
     mapping: { type: mongoose.Schema.Types.Mixed, default: {} },
+    // Inline corrections: { "<rowNumber>": { "<fieldKey>": "<value>" } }. Array
+    // path me store hoti hain (Product/Variant par nahi) taake admin import se
+    // pehle hi galat cells theek kar sake aur worker wahi values use kare.
+    corrections: { type: mongoose.Schema.Types.Mixed, default: {} },
     filters: { type: mongoose.Schema.Types.Mixed, default: {} },
     columns: { type: [String], default: [] },
     settings: { type: mongoose.Schema.Types.Mixed, default: {} },
@@ -32,6 +36,8 @@ const bulkImportJobSchema = new mongoose.Schema(
     newProducts: { type: Number, default: 0 },
     existingProducts: { type: Number, default: 0 },
     duplicateRows: { type: Number, default: 0 },
+    totalErrors: { type: Number, default: 0 },
+    correctedRows: { type: Number, default: 0 },
     successCount: { type: Number, default: 0 },
     updatedCount: { type: Number, default: 0 },
     failedCount: { type: Number, default: 0 },

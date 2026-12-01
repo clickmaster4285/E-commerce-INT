@@ -28,6 +28,7 @@ import {
   History,
   Loader2,
   RefreshCw,
+  Save,
   Search,
   Trash2,
   Upload,
@@ -65,6 +66,16 @@ const statusTone = (status) => {
 };
 
 const errMessage = (error, fallback) => error?.userMessage || error?.response?.data?.message || fallback;
+
+const cellInputClass =
+  "h-8 w-full min-w-[110px] rounded-md border border-line bg-card px-2 text-[12px] text-fg outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
+const NUMERIC_FIELDS = new Set(["selling_price", "cost_price", "quantity", "tax"]);
+
+const formatCellValue = (value) => {
+  if (value === null || value === undefined || value === "") return "—";
+  if (Array.isArray(value)) return value.join(", ");
+  return String(value);
+};
 
 export default function BulkProductsPage() {
   const { t: __t, locale } = useTranslation();
@@ -142,6 +153,15 @@ function ImportPanel({ t }) {
   const [jobId, setJobId] = useState(null);
   const [localError, setLocalError] = useState("");
   const invalidatedRef = useRef(false);
+  const [rowsFilter, setRowsFilter] = useState("errors");
+  const [rowsSearch, setRowsSearch] = useState("");
+  const [rowsPage, setRowsPage] = useState(1);
+  const [draft, setDraft] = useState({});
+  const [selected, setSelected] = useState(() => new Set());
+  const [bulkCategory, setBulkCategory] = useState("");
+  const [bulkBrand, setBulkBrand] = useState("");
+
+  const previewJobId = preview?.job?.id || null;
 
   const jobQuery = useQuery({
     queryKey: ["bulk-job", jobId],
@@ -151,12 +171,27 @@ function ImportPanel({ t }) {
   });
   const currentJob = jobQuery.data?.job || null;
 
+  const rowsQuery = useQuery({
+    queryKey: ["bulk-rows", previewJobId, rowsFilter, rowsSearch, rowsPage],
+    queryFn: () => bulkProductApi.getJobRows(previewJobId, { filter: rowsFilter, search: rowsSearch, page: rowsPage, limit: 50 }),
+    enabled: step === 2 && Boolean(previewJobId),
+  });
+  const categories = useQuery({ queryKey: ["category-options"], queryFn: () => categoryApi.getOptions(), retry: false, enabled: step === 2 });
+  const brands = useQuery({ queryKey: ["brand-options"], queryFn: () => brandApi.getOptions({ limit: 200 }), retry: false, enabled: step === 2 });
+
   const previewMutation = useMutation({
-    mutationFn: ({ selected, settings }) => bulkProductApi.preview(selected, settings),
+    mutationFn: ({ selected: selectedFile, settings }) => bulkProductApi.preview(selectedFile, settings),
     onSuccess: (data) => {
       setPreview(data);
       setStep(2);
       setLocalError("");
+      setDraft({});
+      setSelected(new Set());
+      setRowsFilter("errors");
+      setRowsSearch("");
+      setRowsPage(1);
+      setBulkCategory("");
+      setBulkBrand("");
     },
     onError: (error) => toast.error(errMessage(error, t("error.failed"))),
   });
@@ -167,6 +202,22 @@ function ImportPanel({ t }) {
       setJobId(data.jobId);
       setStep(3);
       toast.success(t("confirm.start"));
+    },
+    onError: (error) => toast.error(errMessage(error, t("error.failed"))),
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: () => bulkProductApi.saveCorrections(previewJobId, draft),
+    onSuccess: (data) => {
+      setDraft({});
+      setSelected(new Set());
+      if (data?.summary || data?.job) {
+        setPreview((previous) => (previous
+          ? { ...previous, job: data.job || previous.job, summary: data.summary || previous.summary }
+          : previous));
+      }
+      toast.success(t("corrections.saved"));
+      queryClient.invalidateQueries({ queryKey: ["bulk-rows", previewJobId] });
     },
     onError: (error) => toast.error(errMessage(error, t("error.failed"))),
   });
@@ -203,23 +254,174 @@ function ImportPanel({ t }) {
     setPreview(null);
     setJobId(null);
     setLocalError("");
+    setDraft({});
+    setSelected(new Set());
+    setRowsFilter("errors");
+    setRowsSearch("");
+    setRowsPage(1);
+    setBulkCategory("");
+    setBulkBrand("");
     invalidatedRef.current = false;
     setStep(1);
   };
 
-  const fieldDefinitions = useMemo(() => preview?.fieldDefinitions || [], [preview]);
-  const mappedTargets = useMemo(() => new Set(Object.values(preview?.mapping || {}).filter(Boolean)), [preview]);
-  const mappedFields = useMemo(
-    () => fieldDefinitions.filter((field) => mappedTargets.has(field.key)),
-    [fieldDefinitions, mappedTargets]
+  const fieldDefinitions = useMemo(
+    () => preview?.fieldDefinitions || rowsQuery.data?.fieldDefinitions || [],
+    [preview, rowsQuery.data]
   );
+  const mappedTargets = useMemo(() => new Set(Object.values(preview?.mapping || {}).filter(Boolean)), [preview]);
   const fieldLabel = (key) => fieldDefinitions.find((field) => field.key === key)?.label || key;
   const missingRequired = preview?.missingRequiredFields || [];
   const unmatchedColumns = preview?.unmatchedColumns || [];
   const duplicateColumns = preview?.duplicateColumns || [];
   const summary = preview?.summary || {};
-  const busy = previewMutation.isPending || confirmMutation.isPending;
-  const canConfirm = Boolean(preview?.job?.id) && (summary.validRows || 0) > 0 && !missingRequired.length && !busy;
+  const rowItems = useMemo(() => rowsQuery.data?.items || [], [rowsQuery.data]);
+  const rowPagination = rowsQuery.data?.pagination || { page: 1, pages: 1, total: 0 };
+  const liveSummary = rowsQuery.data?.summary || summary;
+  const errorFieldKeys = useMemo(() => {
+    const keys = new Set();
+    rowItems.forEach((row) => (row.rowErrors || []).forEach((error) => keys.add(error.field)));
+    return keys;
+  }, [rowItems]);
+  const displayFields = useMemo(
+    () => fieldDefinitions.filter((field) => mappedTargets.has(field.key) || field.required || errorFieldKeys.has(field.key)),
+    [fieldDefinitions, mappedTargets, errorFieldKeys]
+  );
+  const dirty = Object.keys(draft).length > 0;
+  const busy = previewMutation.isPending || confirmMutation.isPending || saveMutation.isPending || rowsQuery.isFetching;
+  const jobProcessed = Boolean(currentJob) && ["processing", "completed", "completed_with_errors"].includes(currentJob.status);
+  const canConfirm = Boolean(previewJobId) && (liveSummary.validRows || 0) > 0 && !busy && !dirty && !jobProcessed;
+
+  const setCorrection = (rowNumber, key, value) => {
+    setDraft((previous) => ({
+      ...previous,
+      [String(rowNumber)]: { ...(previous[String(rowNumber)] || {}), [key]: value },
+    }));
+  };
+
+  const isEditable = (row, key) => Boolean(row.rowErrors?.some((error) => error.field === key));
+
+  const rawValueOf = (row, key) => {
+    const draftRow = draft[String(row.row)];
+    if (draftRow && draftRow[key] !== undefined) return String(draftRow[key]);
+    const raw = row.rawValues?.[key];
+    return raw === undefined || raw === null ? "" : String(raw);
+  };
+
+  const referenceValueOf = (row, key) => {
+    const draftRow = draft[String(row.row)];
+    if (draftRow && draftRow[key] !== undefined) return draftRow[key];
+    return row.values?.[`${key}_id`] || "";
+  };
+
+  const statusValueOf = (row) => {
+    const value = rawValueOf(row, "status").toLowerCase();
+    return ["active", "inactive"].includes(value) ? value : "";
+  };
+
+  // Corrected category/brand id se select hua ho to cell me us ka naam dikhao.
+  const displayFieldValue = (row, field) => {
+    if (field.key === "category" || field.key === "brand") {
+      const id = row.values?.[`${field.key}_id`];
+      if (id) {
+        const options = field.key === "category" ? categoryOptions : brandOptions;
+        const match = options.find((item) => String(item._id || item.value) === String(id));
+        if (match) return match.name || match.label;
+      }
+    }
+    return formatCellValue(row.values?.[field.key]);
+  };
+
+  const renderEditor = (row, field) => {
+    if (field.key === "category" || field.key === "brand") {
+      const options = (field.key === "category" ? categories.data : brands.data) || [];
+      const placeholder = row.rawValues?.[field.key];
+      return (
+        <select className={cellInputClass} value={referenceValueOf(row, field.key)} onChange={(event) => setCorrection(row.row, field.key, event.target.value)}>
+          <option value="" disabled>{placeholder || t("corrections.select")}</option>
+          {options.map((item) => {
+            const id = item._id || item.value;
+            return <option key={id} value={id}>{item.name || item.label}</option>;
+          })}
+        </select>
+      );
+    }
+    if (field.key === "status") {
+      return (
+        <select className={cellInputClass} value={statusValueOf(row)} onChange={(event) => setCorrection(row.row, field.key, event.target.value)}>
+          <option value="" disabled>{t("corrections.select")}</option>
+          <option value="active">{t("corrections.active")}</option>
+          <option value="inactive">{t("corrections.inactive")}</option>
+        </select>
+      );
+    }
+    if (NUMERIC_FIELDS.has(field.key)) {
+      return (
+        <input
+          type="number"
+          min="0"
+          step={field.key === "quantity" ? "1" : "any"}
+          className={cellInputClass}
+          value={rawValueOf(row, field.key)}
+          onChange={(event) => setCorrection(row.row, field.key, event.target.value)}
+        />
+      );
+    }
+    return (
+      <input
+        type="text"
+        className={cellInputClass}
+        value={rawValueOf(row, field.key)}
+        onChange={(event) => setCorrection(row.row, field.key, event.target.value)}
+      />
+    );
+  };
+
+  const rowStatus = (row) => {
+    if (row.rowErrors?.length) return { tone: "danger", label: t("corrections.needsFix") };
+    if (row.corrected) return { tone: "info", label: t("corrections.corrected") };
+    return { tone: "success", label: t("corrections.valid") };
+  };
+
+  const allSelected = rowItems.length > 0 && rowItems.every((row) => selected.has(row.row));
+  const toggleSelectAll = () => {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (rowItems.every((row) => next.has(row.row))) rowItems.forEach((row) => next.delete(row.row));
+      else rowItems.forEach((row) => next.add(row.row));
+      return next;
+    });
+  };
+  const toggleSelect = (rowNumber) => {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(rowNumber)) next.delete(rowNumber);
+      else next.add(rowNumber);
+      return next;
+    });
+  };
+
+  // Bulk apply sirf un selected rows par jin me us field ka error hai; valid
+  // values kabhi overwrite nahi hotin.
+  const applyBulk = (fieldKey, value) => {
+    if (!value) return;
+    const targets = rowItems.filter((row) => selected.has(row.row) && row.rowErrors?.some((error) => error.field === fieldKey));
+    if (!targets.length) {
+      toast.info(t("corrections.noTargets"));
+      return;
+    }
+    setDraft((previous) => {
+      const next = { ...previous };
+      targets.forEach((row) => {
+        const rowKey = String(row.row);
+        next[rowKey] = { ...(next[rowKey] || {}), [fieldKey]: value };
+      });
+      return next;
+    });
+  };
+
+  const categoryOptions = categories.data || [];
+  const brandOptions = brands.data || [];
 
   return (
     <Card>
@@ -333,7 +535,7 @@ function ImportPanel({ t }) {
       {step === 2 && preview ? (
         <div className="space-y-5 p-5">
           {missingRequired.length ? (
-            <div className="flex gap-2 rounded-lg border border-danger-soft bg-danger-soft p-3 text-[12px] text-danger-text">
+            <div className="flex gap-2 rounded-lg border border-warning-soft bg-warning-soft p-3 text-[12px] text-warning">
               <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
               <div>
                 <p className="font-semibold">{t("preview.missingRequired")}: {missingRequired.map((field) => field.label).join(", ")}</p>
@@ -366,85 +568,161 @@ function ImportPanel({ t }) {
             </div>
           ) : null}
 
-          {Object.keys(preview.mapping || {}).length ? (
-            <div className="rounded-lg border border-line bg-input p-3">
-              <p className="text-[12px] font-semibold text-fg-secondary">{t("preview.detected")}</p>
-              <div className="mt-2 flex flex-wrap gap-2 text-[12px] text-fg-muted">
-                {Object.entries(preview.mapping).map(([header, target]) => (
-                  <span key={header} className="rounded bg-card px-2 py-1">{header} → {fieldLabel(target)}</span>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {[
               ["total", "totalRows"], ["valid", "validRows"], ["invalid", "invalidRows"],
-              ["new", "newProducts"], ["update", "productsToUpdate"], ["duplicates", "duplicateRows"],
+              ["totalErrors", "totalErrors"], ["corrected", "correctedRows"],
             ].map(([label, key]) => (
               <div key={label} className="rounded-lg border border-line bg-input p-3">
                 <p className="text-[11px] uppercase tracking-wide text-fg-muted">{t(`preview.${label}`)}</p>
-                <p className="mt-1 text-[20px] font-semibold tabular-nums text-fg">{summary[key] ?? 0}</p>
+                <p className="mt-1 text-[20px] font-semibold tabular-nums text-fg">{liveSummary[key] ?? 0}</p>
               </div>
             ))}
           </div>
 
-          {preview.rowErrors?.length ? (
-            <div className="rounded-lg border border-danger-soft bg-danger-soft p-4">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[13px] font-semibold text-danger-text">{t("preview.errors")} ({preview.rowErrors.length})</p>
-                <Button variant="secondary" icon={Download} onClick={() => bulkProductApi.downloadErrorReport(preview.job?.id).catch(() => toast.error(t("error.failed")))}>
-                  {t("preview.downloadErrors")}
-                </Button>
-              </div>
-              <ul className="max-h-40 space-y-1 overflow-y-auto text-[12px] text-fg">
-                {preview.rowErrors.slice(0, 20).map((error, index) => (
-                  <li key={`${error.row}-${error.field}-${index}`}>#{error.row} · {error.field}: {error.message}</li>
-                ))}
-              </ul>
+          {(liveSummary.invalidRows || 0) > 0 ? (
+            <p className="rounded-lg border border-line bg-input p-3 text-[12px] text-fg-secondary">{t("preview.partialImportHint")}</p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2" role="group" aria-label={t("corrections.filterLabel")}>
+              {["errors", "valid", "corrected", "all"].map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => { setRowsFilter(key); setRowsPage(1); }}
+                  className={`h-8 rounded-lg px-3 text-[12px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    rowsFilter === key ? "bg-accent text-accent-fg" : "bg-input text-fg-secondary hover:bg-row-hover"
+                  }`}
+                >
+                  {t(`corrections.filter.${key}`)}
+                </button>
+              ))}
+            </div>
+            <div className="relative min-w-[180px] flex-1 sm:max-w-[280px]">
+              <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
+              <input
+                className={`${inputClass} ps-9`}
+                placeholder={t("corrections.search")}
+                value={rowsSearch}
+                onChange={(event) => { setRowsSearch(event.target.value); setRowsPage(1); }}
+              />
+            </div>
+          </div>
+
+          {selected.size > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-input p-3">
+              <span className="text-[12px] font-semibold text-fg-secondary">{t("corrections.bulkTitle")}:</span>
+              <select className={`${inputClass} max-w-[190px]`} value={bulkCategory} onChange={(event) => setBulkCategory(event.target.value)}>
+                <option value="">{t("corrections.categoryPlaceholder")}</option>
+                {categoryOptions.map((item) => {
+                  const id = item._id || item.value;
+                  return <option key={id} value={id}>{item.name || item.label}</option>;
+                })}
+              </select>
+              <Button variant="secondary" disabled={!bulkCategory} onClick={() => { applyBulk("category", bulkCategory); setBulkCategory(""); }}>
+                {t("corrections.applyCategory")}
+              </Button>
+              <select className={`${inputClass} max-w-[190px]`} value={bulkBrand} onChange={(event) => setBulkBrand(event.target.value)}>
+                <option value="">{t("corrections.brandPlaceholder")}</option>
+                {brandOptions.map((item) => {
+                  const id = item._id || item.value;
+                  return <option key={id} value={id}>{item.name || item.label}</option>;
+                })}
+              </select>
+              <Button variant="secondary" disabled={!bulkBrand} onClick={() => { applyBulk("brand", bulkBrand); setBulkBrand(""); }}>
+                {t("corrections.applyBrand")}
+              </Button>
             </div>
           ) : null}
 
-          {mappedFields.length ? (
+          {rowsQuery.isLoading ? (
+            <p className="flex items-center gap-2 rounded-lg border border-line bg-input p-4 text-[13px] text-fg-muted">
+              <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+              {t("corrections.loading")}
+            </p>
+          ) : rowItems.length ? (
             <TableScroll>
-              <table className="w-full min-w-[720px] border-collapse">
+              <table className="w-full min-w-[1080px] border-collapse">
                 <TableHead>
+                  <Th>
+                    <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} aria-label={t("corrections.selectAll")} />
+                  </Th>
                   <Th>#</Th>
-                  {mappedFields.map((field) => <Th key={field.key}>{field.label}</Th>)}
-                  <Th>{t("history.status")}</Th>
+                  {displayFields.map((field) => <Th key={field.key}>{field.label}</Th>)}
+                  <Th>{t("corrections.status")}</Th>
                 </TableHead>
                 <tbody>
-                  {(preview.rows || []).slice(0, 30).map((row) => (
-                    <Tr key={row.row}>
-                      <Td className="tabular-nums">{row.row}</Td>
-                      {mappedFields.map((field) => (
-                        <Td key={field.key} className="max-w-[220px] truncate">
-                          {Array.isArray(row.values?.[field.key]) ? row.values[field.key].join(", ") : (row.values?.[field.key] || "—")}
+                  {rowItems.map((row) => {
+                    const status = rowStatus(row);
+                    const rowDirty = Boolean(draft[String(row.row)]);
+                    return (
+                      <Tr key={row.row}>
+                        <Td>
+                          <input type="checkbox" checked={selected.has(row.row)} onChange={() => toggleSelect(row.row)} aria-label={`${t("corrections.selectRow")} ${row.row}`} />
                         </Td>
-                      ))}
-                      <Td>
-                        {row.rowErrors?.length ? (
-                          <StatusBadge tone="danger">{row.rowErrors[0].message}</StatusBadge>
-                        ) : (
-                          <StatusBadge tone="success">{row.action === "create" ? t("preview.new") : t("preview.update")}</StatusBadge>
-                        )}
-                      </Td>
-                    </Tr>
-                  ))}
+                        <Td className="tabular-nums">{row.row}</Td>
+                        {displayFields.map((field) => (
+                          <Td key={field.key} className={isEditable(row, field.key) ? "align-top" : "max-w-[220px] truncate"}>
+                            {isEditable(row, field.key) ? renderEditor(row, field) : displayFieldValue(row, field)}
+                          </Td>
+                        ))}
+                        <Td>
+                          <div className="flex flex-col gap-1">
+                            <StatusBadge tone={status.tone}>{rowDirty ? t("corrections.unsaved") : status.label}</StatusBadge>
+                            {row.rowErrors?.length ? <span className="text-[11px] text-danger-text">{row.rowErrors[0].message}</span> : null}
+                          </div>
+                        </Td>
+                      </Tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </TableScroll>
           ) : (
-            <p className="rounded-lg border border-line bg-input p-3 text-[12px] text-fg-muted">{t("preview.noColumns")}</p>
+            <p className="rounded-lg border border-line bg-input p-4 text-[13px] text-fg-muted">
+              {rowsFilter === "errors" ? t("corrections.emptyErrors") : t("corrections.empty")}
+            </p>
           )}
 
+          {rowItems.length ? (
+            <TableFooter
+              showingLabel={`${rowPagination.total} ${t("corrections.rowsLabel")}`}
+              page={rowPagination.page}
+              pages={rowPagination.pages}
+              onPage={setRowsPage}
+              prevLabel="Previous"
+              nextLabel="Next"
+            />
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-            <Button variant="secondary" onClick={() => setStep(1)}>{t("action.back")}</Button>
-            <div className="flex items-center gap-3">
-              {!canConfirm && !busy ? <span className="text-[12px] text-fg-muted">{t("confirm.blocked")}</span> : null}
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="secondary" onClick={() => setStep(1)}>{t("action.back")}</Button>
+              <Button
+                variant="secondary"
+                icon={Download}
+                disabled={!previewJobId}
+                onClick={() => bulkProductApi.downloadErrorReport(previewJobId).catch(() => toast.error(t("error.failed")))}
+              >
+                {t("preview.downloadErrors")}
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {dirty ? <span className="text-[12px] text-warning">{t("corrections.saveFirst")}</span> : null}
+              <Button
+                variant="secondary"
+                icon={Save}
+                disabled={!dirty || saveMutation.isPending || jobProcessed}
+                onClick={() => saveMutation.mutate()}
+              >
+                {saveMutation.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
+                {t("corrections.save")}
+              </Button>
+              {!canConfirm && !dirty && !busy ? <span className="text-[12px] text-fg-muted">{t("confirm.blocked")}</span> : null}
               <Button
                 disabled={!canConfirm}
-                onClick={() => confirmMutation.mutate({ jobId: preview.job?.id, importMode, matchField: "sku" })}
+                onClick={() => confirmMutation.mutate({ jobId: previewJobId, importMode, matchField: "sku" })}
               >
                 {confirmMutation.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
                 {t("confirm.start")}

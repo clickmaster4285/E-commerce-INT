@@ -168,6 +168,9 @@ const parseUploadedFile = (buffer, fileName = "") => {
 const toNumberValue = (value) => {
   if (value === "" || value === null || value === undefined) return NaN;
   const cleaned = String(value).replace(/,/g, "").replace(/[^\d.\-]/g, "");
+  // "abc" jaisi text pehle "" -> Number("") = 0 ban jati thi, jis se invalid
+  // price/stock silently valid ho jata tha. Ab koi digit na ho to NaN.
+  if (!cleaned || !/\d/.test(cleaned)) return NaN;
   const number = Number(cleaned);
   return Number.isFinite(number) ? number : NaN;
 };
@@ -189,6 +192,57 @@ const buildRecord = (row, mapping = {}) => {
   return record;
 };
 
+// Corrections row number (2-based, jaisa error report me hai) par keyed hoti
+// hain aur field key (target) par. buildRecord ke baad apply hoti hain, is liye
+// missing mapped columns bhi inline bhare ja sakte hain.
+const correctionsForRow = (corrections, rowNumber) => {
+  if (!corrections || typeof corrections !== "object") return {};
+  return corrections[String(rowNumber)] || corrections[rowNumber] || {};
+};
+
+const applyCorrections = (record, corrections = {}) => {
+  const applied = new Set();
+  Object.entries(corrections || {}).forEach(([key, value]) => {
+    if (!FIELD_DEFINITIONS.some((field) => field.key === key)) return;
+    if (key === "tag_names") record[key] = Array.isArray(value) ? value : splitTags(value);
+    else record[key] = typeof value === "string" ? value.trim() : value;
+    applied.add(key);
+  });
+  return applied;
+};
+
+// Frontend ko editable cells ke liye original (pre-number) strings chahiye.
+const buildRawValues = (row, mapping = {}, corrections = {}) => {
+  const values = {};
+  Object.entries(mapping || {}).forEach(([source, target]) => {
+    if (!target) return;
+    values[target] = row[source] ?? "";
+  });
+  Object.entries(corrections || {}).forEach(([key, value]) => {
+    if (!FIELD_DEFINITIONS.some((field) => field.key === key)) return;
+    values[key] = Array.isArray(value) ? value.join("|") : value;
+  });
+  return values;
+};
+
+// Merge (replace nahi) taake frontend sirf badli hui rows bhej sake. `null`
+// value us field ki correction hata deti hai (original cell wapas).
+const mergeCorrections = (existing = {}, incoming = {}) => {
+  const merged = { ...(existing || {}) };
+  Object.entries(incoming || {}).forEach(([rowKey, fields]) => {
+    if (!fields || typeof fields !== "object" || Array.isArray(fields)) return;
+    const current = { ...(merged[rowKey] || {}) };
+    Object.entries(fields).forEach(([field, value]) => {
+      if (!FIELD_DEFINITIONS.some((item) => item.key === field)) return;
+      if (value === null || value === undefined) delete current[field];
+      else current[field] = Array.isArray(value) ? value.join("|") : value;
+    });
+    if (Object.keys(current).length) merged[rowKey] = current;
+    else delete merged[rowKey];
+  });
+  return merged;
+};
+
 const buildLookups = async () => {
   const [categories, brands] = await Promise.all([
     Category.find({ is_deleted: { $ne: true } }).select("name category_code").lean(),
@@ -199,6 +253,7 @@ const buildLookups = async () => {
     list.forEach((item) => {
       if (item.name) map.set(String(item.name).trim().toLowerCase(), item._id);
       if (item[codeField]) map.set(String(item[codeField]).trim().toLowerCase(), item._id);
+      map.set(String(item._id).toLowerCase(), item._id);
     });
     return map;
   };
@@ -208,20 +263,36 @@ const buildLookups = async () => {
   };
 };
 
+// Sirf current store ke lookup map me maujood id hi valid hai. Pehle koi bhi
+// 24-hex string accept ho jati thi, jis se doosre store ka category/brand id
+// import ho sakta tha (tenant write scope stamp hote hue bhi cross-store ref).
 const resolveReference = (value, map) => {
   if (!value) return null;
-  const key = String(value).trim().toLowerCase();
-  if (/^[a-f\d]{24}$/i.test(key)) return key;
-  return map.get(key) || null;
+  return map.get(String(value).trim().toLowerCase()) || null;
 };
 
-const validateRows = async ({ rows = [], mapping = {}, importMode = "create_update" }) => {
+const validateRows = async ({ rows = [], mapping = {}, importMode = "create_update", corrections = {} }) => {
   const lookups = await buildLookups();
   const seenSkus = new Set();
   const results = [];
+  // Corrections pehle apply karo taake duplicate-SKU check bhi corrected
+  // values par ho, aur missing required fields inline fix ho sakein.
+  const prepared = rows.map((row, index) => {
+    const rowNumber = index + 2;
+    const record = buildRecord(row, mapping);
+    const rowCorrections = correctionsForRow(corrections, rowNumber);
+    const correctedFields = applyCorrections(record, rowCorrections);
+    return {
+      row,
+      rowNumber,
+      record,
+      correctedFields,
+      rawValues: buildRawValues(row, mapping, rowCorrections),
+    };
+  });
   const skuSet = new Set(
-    rows
-      .map((row) => normalizeSku(buildRecord(row, mapping).sku))
+    prepared
+      .map((item) => normalizeSku(item.record.sku))
       .filter(Boolean)
       .map((sku) => sku.toLowerCase())
   );
@@ -232,10 +303,8 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
     : [];
   const existingMap = new Map(existingDocs.map((variant) => [String(variant.sku).toLowerCase(), variant]));
 
-  rows.forEach((row, index) => {
-    const rowNumber = index + 2;
+  prepared.forEach(({ record, rawValues, rowNumber, correctedFields }) => {
     const rowErrors = [];
-    const record = buildRecord(row, mapping);
     const sku = normalizeSku(record.sku);
 
     if (!record.name) rowErrors.push({ row: rowNumber, field: "name", message: "Product name is required." });
@@ -286,6 +355,9 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
     results.push({
       row: rowNumber,
       record: { ...record, category_id: categoryId, brand_id: brandId, selling_price: sellingPrice, cost_price: costPrice, quantity, tax },
+      rawValues,
+      corrected: correctedFields.size > 0,
+      correctedFields: [...correctedFields],
       existing: Boolean(existing),
       existingProductId: existing ? String(existing.product_id) : null,
       action,
@@ -295,6 +367,8 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
 
   const valid = results.filter((item) => item.rowErrors.length === 0);
   const duplicateRows = results.filter((item) => item.rowErrors.some((error) => error.message.startsWith("Duplicate SKU"))).length;
+  const totalErrors = results.reduce((sum, item) => sum + item.rowErrors.length, 0);
+  const correctedRows = results.filter((item) => item.corrected && item.rowErrors.length === 0).length;
   return {
     rows: results,
     summary: {
@@ -304,6 +378,8 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
       newProducts: valid.filter((item) => item.action === "create").length,
       productsToUpdate: valid.filter((item) => item.action === "update").length,
       duplicateRows,
+      totalErrors,
+      correctedRows,
     },
     rowErrors: results.flatMap((item) => item.rowErrors).slice(0, MAX_ERRORS),
   };
@@ -329,6 +405,15 @@ const storeUploadedFile = (job, buffer) => {
   fs.writeFileSync(target, buffer);
   job.originalPath = target;
   return target;
+};
+
+// Preview/corrections/confirm sab stored source file dobara parse karte hain;
+// client par trust nahi. File missing ho to throw karta hai.
+const parseJobFile = (job) => {
+  if (!job || !job.originalPath || !fs.existsSync(job.originalPath)) {
+    throw new Error("Source file is no longer available.");
+  }
+  return parseUploadedFile(fs.readFileSync(job.originalPath), job.fileName);
 };
 
 const writeErrorReport = async (job, validation) => {
@@ -428,14 +513,20 @@ const processImportJob = async (jobId) => {
 
   const stats = { created: 0, updated: 0, failed: 0, skipped: 0, actorId: job.createdby, rowErrors: [] };
   try {
-    if (!job.originalPath || !fs.existsSync(job.originalPath)) throw new Error("Source file is no longer available.");
-    const buffer = fs.readFileSync(job.originalPath);
-    const parsed = parseUploadedFile(buffer, job.fileName);
-    const validation = await validateRows({ rows: parsed.rows, mapping: job.mapping, importMode: job.importMode });
+    const parsed = parseJobFile(job);
+    const validation = await validateRows({
+      rows: parsed.rows,
+      mapping: job.mapping,
+      importMode: job.importMode,
+      corrections: job.corrections,
+    });
     const validRows = validation.rows.filter((item) => item.rowErrors.length === 0);
     job.totalRows = validation.summary.totalRows;
+    job.validRows = validation.summary.validRows;
     job.invalidRows = validation.summary.invalidRows;
     job.duplicateRows = validation.summary.duplicateRows;
+    job.totalErrors = validation.summary.totalErrors;
+    job.correctedRows = validation.summary.correctedRows;
 
     for (let index = 0; index < validRows.length; index += BATCH_SIZE) {
       await processBatch(validRows.slice(index, index + BATCH_SIZE), stats);
@@ -604,6 +695,9 @@ module.exports = {
   parseUploadedFile,
   validateRows,
   buildRecord,
+  applyCorrections,
+  mergeCorrections,
+  parseJobFile,
   csvCell,
   storeUploadedFile,
   writeErrorReport,

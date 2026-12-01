@@ -12,7 +12,9 @@ const {
   analyzeMapping,
   missingRequiredFields,
   parseUploadedFile,
+  parseJobFile,
   validateRows,
+  mergeCorrections,
   storeUploadedFile,
   writeErrorReport,
   csvCell,
@@ -59,6 +61,46 @@ const assertRequiredColumns = (mapping) => {
   );
 };
 
+const rowPreviewDto = (item) => ({
+  row: item.row,
+  values: item.record,
+  rawValues: item.rawValues || {},
+  existing: item.existing,
+  action: item.action,
+  rowErrors: item.rowErrors,
+  corrected: Boolean(item.corrected),
+  correctedFields: item.correctedFields || [],
+});
+
+const applyValidationToJob = (job, validation) => {
+  job.totalRows = validation.summary.totalRows;
+  job.validRows = validation.summary.validRows;
+  job.invalidRows = validation.summary.invalidRows;
+  job.newProducts = validation.summary.newProducts;
+  job.existingProducts = validation.summary.productsToUpdate;
+  job.duplicateRows = validation.summary.duplicateRows;
+  job.totalErrors = validation.summary.totalErrors;
+  job.correctedRows = validation.summary.correctedRows;
+  job.rowErrors = validation.rowErrors;
+  job.previewRows = validation.rows.slice(0, 50).map(rowPreviewDto);
+};
+
+const findImportJob = async (id) => {
+  const job = await BulkImportJob.findById(id);
+  if (!job || job.operationType !== "import") {
+    throw new AppError("Import job not found.", { status: 404, code: "NOT_FOUND" });
+  }
+  return job;
+};
+
+const parseJobSource = (job) => {
+  try {
+    return parseJobFile(job);
+  } catch {
+    throw new AppError("The source file for this job is no longer available.", { status: 409, code: "SOURCE_FILE_MISSING" });
+  }
+};
+
 const jobDto = (job) => ({
   id: String(job._id),
   operationType: job.operationType,
@@ -76,6 +118,8 @@ const jobDto = (job) => ({
   newProducts: job.newProducts,
   existingProducts: job.existingProducts,
   duplicateRows: job.duplicateRows,
+  totalErrors: job.totalErrors || 0,
+  correctedRows: job.correctedRows || 0,
   successCount: job.successCount,
   updatedCount: job.updatedCount,
   failedCount: job.failedCount,
@@ -146,14 +190,10 @@ const createImportJob = asyncHandler(async (req, res) => {
     newProducts: validation.summary.newProducts,
     existingProducts: validation.summary.productsToUpdate,
     duplicateRows: validation.summary.duplicateRows,
+    totalErrors: validation.summary.totalErrors,
+    correctedRows: validation.summary.correctedRows,
     rowErrors: validation.rowErrors,
-    previewRows: validation.rows.slice(0, 50).map((item) => ({
-      row: item.row,
-      values: item.record,
-      existing: item.existing,
-      action: item.action,
-      rowErrors: item.rowErrors,
-    })),
+    previewRows: validation.rows.slice(0, 50).map(rowPreviewDto),
     createdby: req.user?._id || null,
   });
   storeUploadedFile(job, req.file.buffer);
@@ -173,20 +213,108 @@ const createImportJob = asyncHandler(async (req, res) => {
 });
 
 const confirmImport = asyncHandler(async (req, res) => {
-  const job = await BulkImportJob.findById(req.body.jobId);
-  if (!job || job.operationType !== "import") {
-    throw new AppError("Import job not found.", { status: 404, code: "NOT_FOUND" });
-  }
+  const job = await findImportJob(req.body.jobId);
   if (["processing", "completed", "completed_with_errors"].includes(job.status)) {
     throw new AppError("This import job has already been processed.", { status: 409, code: "JOB_ALREADY_PROCESSED" });
   }
   if (req.body.mapping) job.mapping = parseJsonParam(req.body.mapping, job.mapping);
   if (["create_only", "update_only", "create_update"].includes(req.body.importMode)) job.importMode = req.body.importMode;
-  assertRequiredColumns(job.mapping);
+
+  // Source file par independent revalidation (inline corrections ke saath).
+  // Missing mapped column ab block nahi karta agar corrections us field ko
+  // bhar rahi hon; sirf zero valid rows par import rokta hai.
+  const parsed = parseJobSource(job);
+  const validation = await validateRows({
+    rows: parsed.rows,
+    mapping: job.mapping,
+    importMode: job.importMode,
+    corrections: job.corrections,
+  });
+  if (validation.summary.validRows === 0) {
+    throw new AppError("There are no valid rows to import. Fix the validation errors and try again.", {
+      status: 400,
+      code: "NO_VALID_ROWS",
+      details: { summary: validation.summary },
+    });
+  }
+  applyValidationToJob(job, validation);
   await job.save();
 
   await add("bulkImport", { jobId: String(job._id) }, { jobId: `bulk-import-${job._id}`, attempts: 1 });
-  return res.status(202).json({ jobId: String(job._id), status: "pending" });
+  return res.status(202).json({ jobId: String(job._id), status: "pending", summary: validation.summary });
+});
+
+// Inline corrections save + revalidate. Yeh kabhi product/variant create nahi
+// karta; sirf job ke temp record par corrections merge karke summary refresh
+// karta hai taake admin ko turant naya valid/error count mile.
+const saveCorrections = asyncHandler(async (req, res) => {
+  const job = await findImportJob(req.params.id);
+  if (["processing", "completed", "completed_with_errors"].includes(job.status)) {
+    throw new AppError("This import job has already been processed.", { status: 409, code: "JOB_ALREADY_PROCESSED" });
+  }
+  const incoming = parseJsonParam(req.body.corrections, {});
+  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) {
+    throw new AppError("Invalid corrections payload.", { status: 400, code: "INVALID_CORRECTIONS" });
+  }
+
+  job.corrections = mergeCorrections(job.corrections, incoming);
+  const parsed = parseJobSource(job);
+  const validation = await validateRows({
+    rows: parsed.rows,
+    mapping: job.mapping,
+    importMode: job.importMode,
+    corrections: job.corrections,
+  });
+  applyValidationToJob(job, validation);
+  await job.save();
+
+  return res.status(200).json({
+    job: jobDto(job),
+    summary: validation.summary,
+    mapping: job.mapping,
+    fieldDefinitions: FIELD_DEFINITIONS,
+  });
+});
+
+// Paginated revalidated rows (filter/search server-side). Har call source file
+// dobara padh ke current corrections ke saath validate karta hai.
+const getJobRows = asyncHandler(async (req, res) => {
+  const job = await findImportJob(req.params.id);
+  const parsed = parseJobSource(job);
+  const validation = await validateRows({
+    rows: parsed.rows,
+    mapping: job.mapping,
+    importMode: job.importMode,
+    corrections: job.corrections,
+  });
+
+  const filter = ["all", "errors", "valid", "corrected"].includes(String(req.query.filter))
+    ? String(req.query.filter)
+    : "all";
+  const search = String(req.query.search || "").trim().toLowerCase();
+  let items = validation.rows;
+  if (filter === "errors") items = items.filter((item) => item.rowErrors.length > 0);
+  else if (filter === "valid") items = items.filter((item) => item.rowErrors.length === 0);
+  else if (filter === "corrected") items = items.filter((item) => item.corrected);
+  if (search) {
+    items = items.filter((item) => {
+      const name = String(item.record?.name || "").toLowerCase();
+      const sku = String(item.record?.sku || "").toLowerCase();
+      return name.includes(search) || sku.includes(search) || String(item.row) === search;
+    });
+  }
+
+  const page = Math.max(1, safeNumber(req.query.page, 1));
+  const limit = Math.min(200, Math.max(1, safeNumber(req.query.limit, 50)));
+  const total = items.length;
+  return res.status(200).json({
+    items: items.slice((page - 1) * limit, (page - 1) * limit + limit).map(rowPreviewDto),
+    summary: validation.summary,
+    mapping: job.mapping,
+    fieldDefinitions: FIELD_DEFINITIONS,
+    headers: parsed.headers,
+    pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+  });
 });
 
 const startImport = asyncHandler(async (req, res) => {
@@ -224,14 +352,10 @@ const createImportJobHandler = asyncHandler(async (req, res, internal = false) =
     newProducts: validation.summary.newProducts,
     existingProducts: validation.summary.productsToUpdate,
     duplicateRows: validation.summary.duplicateRows,
+    totalErrors: validation.summary.totalErrors,
+    correctedRows: validation.summary.correctedRows,
     rowErrors: validation.rowErrors,
-    previewRows: validation.rows.slice(0, 50).map((item) => ({
-      row: item.row,
-      values: item.record,
-      existing: item.existing,
-      action: item.action,
-      rowErrors: item.rowErrors,
-    })),
+    previewRows: validation.rows.slice(0, 50).map(rowPreviewDto),
     createdby: req.user?._id || null,
   });
   storeUploadedFile(job, req.file.buffer);
@@ -329,6 +453,8 @@ module.exports = {
   preview: createImportJob,
   confirmImport,
   startImport,
+  saveCorrections,
+  getJobRows,
   exportProducts,
   getJob,
   history,

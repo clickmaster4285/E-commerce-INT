@@ -7,8 +7,8 @@ Ye documentation admin dashboard ke **Bulk Product Import & Export** feature ke 
 ## 1. Nayi banayi gayi files
 
 ### Backend
-- `backend/models/BulkImportJob.js` — tenant-scoped job/history model. Isme operation type, status, import mode, file references, mapping/filters, counters, error samples, preview rows aur audit fields (`createdby`, `created_at`, `updated_at`, `completedAt`) store hote hain.
-- `backend/services/bulkImportService.js` — parsing (CSV/XLSX via `xlsx`), header auto-detection, row validation, batch import, export generation, template generation, CSV escaping aur error-report writer.
+- `backend/models/BulkImportJob.js` — tenant-scoped job/history model. Isme operation type, status, import mode, file references, mapping/filters, inline `corrections`, counters, error samples, preview rows aur audit fields (`createdby`, `created_at`, `updated_at`, `completedAt`) store hote hain.
+- `backend/services/bulkImportService.js` — parsing (CSV/XLSX via `xlsx`), header auto-detection, row validation, inline corrections + revalidation, batch import, export generation, template generation, CSV escaping aur error-report writer.
 - `backend/controllers/bulkProductController.js` — preview, import, confirm, export, job status, history, downloads aur templates ke saare HTTP handlers.
 - `backend/middleware/bulkFileUpload.js` — tenant-safe `tenantMulter` memory upload, extension/MIME validation aur 10 MB limit ke saath.
 - `backend/routes/bulkProductRoutes.js` — `/api/products/bulk` par routes, `requireAdmin` + `checkPermission("products")` ke saath.
@@ -57,7 +57,9 @@ Saare endpoints `/api/products/bulk` ke neeche hain, admin auth aur `products` p
 | GET | `/template?format=csv\|xlsx` | Real schema-backed columns ke saath template download. |
 | POST | `/preview` | Multipart file (`file`), optional `mapping`, `importMode`, `matchField`. Parse + auto-map + validate karta hai, uploaded file store karta hai aur pending job id + preview rows + errors deta hai. **Kuch bhi create/update nahi karta.** |
 | POST | `/import` | Preview jaisa hi, lekin turant job enqueue kar deta hai (one-step import). |
-| POST | `/confirm` | `{ jobId, mapping, importMode, matchField }`. Store ki hui same file par settings dobara validate karke `bulkImport` enqueue karta hai. |
+| POST | `/confirm` | `{ jobId, mapping, importMode, matchField }`. Store ki hui same file ko saved corrections ke saath dobara validate karta hai; `validRows > 0` par hi `bulkImport` enqueue karta hai, warna `400 NO_VALID_ROWS`. |
+| POST | `/jobs/:id/correct` | `{ corrections: { "<row>": { "<field>": "<value>" } } }`. Corrections ko job ke temp record me merge, source file dobara parse + revalidate, phir updated summary/job/rows DTO deta hai. **Kuch create/update nahi karta.** `null` value field ki correction hata deti hai. |
+| GET | `/jobs/:id/rows` | `filter=all\|errors\|valid\|corrected`, `search`, `page`, `limit` (max 200). Saved corrections ke saath revalidated, paginated rows + summary (`totalErrors`, `correctedRows`) deta hai. |
 | GET | `/jobs/:id` | Job status/progress/result poll karna. |
 | GET / POST | `/export` | `format`, `columns`, `filters` (JSON string/object). `bulkExport` enqueue karta hai. |
 | GET | `/history` | Paginated job list: `page`, `limit`, `search`, `operationType`, `status`. |
@@ -69,8 +71,9 @@ Saare endpoints `/api/products/bulk` ke neeche hain, admin auth aur `products` p
 - Supported formats: CSV aur XLSX; max 10 MB aur 5000 data rows.
 - **Column mapping automatic hai.** Upload ke foran baad backend headers normalize karke khud detect karta hai; admin ko koi dropdown ya alag mapping step nahi dikhta. Frontend seedha preview/validation show karta hai.
 - Required targets real schema se aate hain: `name`, `category`, `brand`, `sku`, `selling_price`, `quantity`. Product ke `category_id`/`brand_id` aur variant ke `selling_price`/`quantity` mapped values se bhare jate hain.
-- Validation: khali name, missing SKU, galat price/stock/tax/status, missing category/brand, file ke andar duplicate SKU, aur existing SKU conflicts. Import modes create-only / update-only / create+update rules enforce karte hain.
-- Sirf valid rows process hote hain; processing 50 rows ke batches me `bulkImport` worker karta hai. Stock, tags, translation sync aur product summary refresh existing services/helpers se hote hain.
+- Validation: khali name, missing SKU, galat price/stock/tax/status, missing category/brand, file ke andar duplicate SKU, aur existing SKU conflicts. Import modes create-only / update-only / create+update rules enforce karte hain. Non-numeric price/stock (`abc`) ab `NaN` treat hota hai, pehle galti se `0` ban jata tha.
+- **Inline error correction:** invalid cells preview table me hi editable hote hain. Corrections `BulkImportJob.corrections` me row number (2-based) → field key ke saath store hoti hain (Product/Variant par kabhi nahi). Save par backend source file dobara parse karke corrections apply karta hai aur summary/duplicate checks refresh karta hai. `category`/`brand` ke liye store options dropdown, `status` ke liye select, price/qty/tax ke liye numeric inputs, baaki ke liye text input. Bulk select se category/brand sirf unhi rows par apply hota hai jahan us field ka error ho — valid values overwrite nahi hotin.
+- Sirf valid rows process hote hain; invalid rows skip hote hain, error report me rehte hain, aur baaki valid rows import ho jate hain (partial import). Processing 50 rows ke batches me `bulkImport` worker karta hai. Worker bhi `job.corrections` ke saath independently revalidate karta hai. Stock, tags, translation sync aur product summary refresh existing services/helpers se hote hain.
 - Job status: `pending → processing → completed | completed_with_errors | failed`, progress percentage aur counters ke saath.
 
 ### Automatic mapping rules
@@ -78,7 +81,7 @@ Saare endpoints `/api/products/bulk` ke neeche hain, admin auth aur `products` p
 - Synonyms normalize hone ke baad match hote hain, is liye `Product Description`, `Product SKU`, `Stock Quantity` jaisi headings bhi kaam karti hain.
 - Ek target field ke liye sirf **pehla** matching column use hota hai. Baaki same-target columns `duplicateColumns` me report hote hain aur import nahi hote, taake ek column doosre ko ghalti se overwrite na kare.
 - Jo columns kisi field se match na hon wo `unmatchedColumns` me wapas aate hain aur preview par warning ke saath dikhte hain (ignore hote hain, silently drop nahi hote).
-- Agar koi required field detect na ho to `missingRequiredFields` return hota hai, frontend confirm button block kar deta hai, aur `/confirm` endpoint bhi `400 MISSING_REQUIRED_COLUMNS` deta hai.
+- Agar koi required field detect na ho to `missingRequiredFields` return hota hai aur preview warning dikhti hai. Admin ab inline corrections se wo value bhar sakta hai, is liye `/confirm` missing column par hard-block nahi karta; sirf `validRows === 0` par `400 NO_VALID_ROWS` deta hai. One-step `/import` path ab bhi `400 MISSING_REQUIRED_COLUMNS` deta hai kyunki wahan correction step nahi hota.
 
 | Excel column (examples) | Database field |
 |---|---|
@@ -106,6 +109,7 @@ Saare endpoints `/api/products/bulk` ke neeche hain, admin auth aur `products` p
 
 - Nayi collection `bulkimportjobs` — `BulkImportJob` model, `storeId` `tenantScope` inject karta hai.
 - Indexes: `{storeId, created_at:-1, _id:-1}` aur `{storeId, operationType, status}`.
+- `BulkImportJob` me naye fields: `corrections` (Mixed, `{ "<row>": { "<field>": "<value>" } }`), `correctedRows` aur `totalErrors` (Number). Ye sirf job ke temp record par rehte hain; Product/Variant documents par nahi likhe jate.
 - Product, Variant, Category, Brand ya Tag schemas me koi change nahi. Product/variant writes par bhi `tenantScope` hi `storeId` stamp karta hai.
 - Retained files `uploads/stores/<storeId>/bulk-products/<jobId>/` me rehte hain.
 
@@ -114,8 +118,10 @@ Saare endpoints `/api/products/bulk` ke neeche hain, admin auth aur `products` p
 ## 6. Frontend functionality
 
 - 3 tabs: Import Products, Export Products, Import/Export History.
-- Import wizard (manual mapping UI hata di gayi hai): upload (drag-drop, browse, replace/remove, template downloads, client-side extension/size check, import mode selection) → automatic column detection + preview/validation (detected columns, unmatched-column warnings, duplicate-column warnings, missing-required alert, summary cards, row errors, error-report download, preview table) → confirmation/progress → result (counters, failed-row/error downloads, details, "import another file").
-- Confirm button tab tak disabled rehta hai jab tak koi required field missing ho ya valid rows na hon; backend `/confirm` bhi missing required columns par 400 deta hai.
+- Import wizard (manual mapping UI hata di gayi hai): upload (drag-drop, browse, replace/remove, template downloads, client-side extension/size check, import mode selection) → automatic column detection + preview/corrections (detected columns, unmatched/duplicate-column warnings, missing-required alert, summary cards, **inline editable errors**, filters/search/bulk correction, error-report download) → confirmation/progress → result (counters, failed-row/error downloads, details, "import another file").
+- Preview summary cards: Total, Valid, Needs Fix, Total Errors, Corrected. Rows filters: All / Needs Fix / Valid / Corrected, plus name/SKU search aur server-side pagination (50 per page). Sirf jin fields par error hai wahi editable hote hain; baaki read-only rehte hain.
+- **Save Corrections** sirf changed rows backend ko bhejta hai; success par summary + duplicate checks refresh ho jate hain aur row ka status `Needs Fix → Corrected/Valid` ho jata hai.
+- Confirm button tab tak disabled rehta hai jab tak saved `validRows > 0`, koi unsaved correction pending na ho, ya background fetch na chal raha ho. Inline fixes ke baad missing mapped column bhi block nahi karta. Invalid rows skip hoti hain aur partial import ho jata hai.
 - Export form: filters, column checkboxes, CSV/XLSX selection, export job polling aur secure file download; empty result par message.
 - History: search/filter wali paginated table, status badges, detail dialog, original/error/export downloads.
 - Har action existing TanStack Query pattern se `["products"]` cache invalidate karta hai; errors `toUserMessage` + sonner toast se dikhte hain.
@@ -138,7 +144,7 @@ Saare endpoints `/api/products/bulk` ke neeche hain, admin auth aur `products` p
 
 ## 8. Kiye gaye tests (is change ke doran)
 
-- `node --test test/bulkProducts.test.js` (backend) → **13 tests pass**:
+- `node --test test/bulkProducts.test.js` (backend) → **19 tests pass**:
   - standard headers auto-map;
   - alternative/synonym headers (`Title`, `Sale Price`, `Inventory`, `Product Description`, `Product SKU`);
   - case + space/underscore/hyphen normalization;
@@ -148,7 +154,13 @@ Saare endpoints `/api/products/bulk` ke neeche hain, admin auth aur `products` p
   - supplied mapping validation warnings;
   - CSV/XLSX parsing, template, formula-injection escaping;
   - preview/validation path Product/Variant create nahi karta (MongoMemoryServer ke saath verify);
-  - `processImportJob` valid row import karke job ko `completed` karta hai (MongoMemoryServer ke saath verify).
+  - `processImportJob` valid row import karke job ko `completed` karta hai (MongoMemoryServer ke saath verify);
+  - missing name/SKU/category/brand + invalid price/stock → `totalErrors` count;
+  - inline correction error clear karke `correctedRows`/`correctedFields` set karta hai;
+  - corrections ke baad duplicate-SKU check dobara chalta hai;
+  - `mergeCorrections` merge + `null` delete behaviour;
+  - doosre store ka category id reject hota hai (cross-store reference);
+  - `processImportJob` saved corrections ke saath row import karta hai.
 - `npm run lint` (frontend) → 0 errors. Bulk page par koi warning nahi; 3 pre-existing warnings `ProductEditorPage.js` me hain (is feature se nahi).
 - `npm run build` (frontend) → successful; `/admin/products/bulk` route build hota hai.
 - Documentation ke mutabiq purane live smoke test ke results history me hain; is session me unhe dobara run nahi kiya gaya.
@@ -188,15 +200,19 @@ Har tab `role="tab"` + `aria-selected` rakhta hai; active tab blue (`bg-accent`)
 | Control | Kis kaam ke liye | Agla step / behaviour |
 |---|---|---|
 | Detected columns | Auto-mapping dikhata hai | Har mapped header → database field. Koi dropdown nahi. |
-| Missing required alert | `name/category/brand/sku/selling_price/quantity` me se jo detect na ho | Red alert + hint; confirm button disabled, `/confirm` bhi 400 deta hai. |
+| Missing required alert | `name/category/brand/sku/selling_price/quantity` me se jo detect na ho | Warning + hint. Ab confirm hard-block nahi hota: row inline bhar do. |
 | Unrecognized columns warning | Jo columns match nahi hue | List dikhti hai; wo import nahi hote, silently drop nahi hote. |
 | Duplicate columns warning | Ek hi target par do columns | Pehla match import hota hai, baaki ignore + report. |
-| Summary cards (Total/Valid/Invalid/New/To Update/Duplicates) | Count ek nazar me | Backend summary se. |
-| Error list | Row-level errors | `#row · field: message`. |
+| Summary cards (Total / Valid / Needs Fix / Total Errors / Corrected) | Count ek nazar me | Saved corrections ke baad `/jobs/:id/rows` ka fresh summary. |
+| **Filter buttons** (All / Needs Fix / Valid / Corrected) | Rows narrow karna | Server-side `filter` param; page 1 par reset. |
+| Search box | Name/SKU/row number search | Server-side `search` param. |
+| Checkbox + bulk category/brand | Kai rows ek saath fix karna | Sirf selected rows par apply, aur sirf jahan us field ka error hai; valid values overwrite nahi hotin. |
+| Editable error cells | Invalid value theek karna | Sirf error wale fields editable: category/brand dropdown (store options), status select, price/qty/tax numeric, baaki text. Row badge `Needs Fix → Unsaved → Corrected/Valid`. |
+| **Save Corrections** | Draft corrections persist karna | `POST /jobs/:id/correct` `{corrections}` → merge + revalidate + updated summary. Kuch import nahi hota. |
 | **Download Error Report** | Errors CSV | `GET /api/products/bulk/history/:jobId/errors` → CSV blob (`Row, Field, Message`), formula-injection escape. |
-| Preview table | Pehle 30 rows | Mapped fields ke columns, har row ka `create`/`update` ya pehli error badge. |
+| Table footer | Pagination | `GET /jobs/:id/rows?page=&limit=50`; total rows count. |
 | **Back** | Upload | Step 1; file/mode safe rehte hain. |
-| **Start Import** | Import shuru | Sirf tab enabled jab required fields mapped hon aur valid rows > 0. `POST /api/products/bulk/confirm` `{jobId, importMode, matchField}` → `202` → Step 3. Worker job ko `processing` karta hai. |
+| **Start Import** | Import shuru | Sirf tab enabled jab saved `validRows > 0`, koi unsaved draft na ho aur fetch na chal raha ho. `POST /api/products/bulk/confirm` `{jobId, importMode, matchField}` → `202` → Step 3. Worker saved corrections ke saath job ko `processing` karta hai. |
 
 ### 9.4 Import wizard — Step 3: Processing
 
@@ -204,7 +220,7 @@ Yahan extra button nahi hota — confirmation Step 2 ke **Start Import** par ho 
 
 | Element | Kya dikhta hai | Kya ho raha hai |
 |---|---|---|
-| Summary + mode | Final review | `bulkImport` worker stored file ko dobara parse + validate karta hai (frontend par bharosa nahi), 50 rows ke batches me Product + Variant create/update karta hai. |
+| Summary + mode | Final review | `bulkImport` worker stored file ko saved corrections ke saath dobara parse + validate karta hai (frontend par bharosa nahi), 50 rows ke batches me Product + Variant create/update karta hai. Invalid rows skip hoti hain. |
 | Progress bar | 0–100% | Frontend har 1.5s me `GET /jobs/:id` poll karta hai; `progress` update hota hai. |
 | Spinner + status | `pending`/`processing` | Job complete hote hi `["products"]` cache invalidate aur Step 4. |
 
@@ -259,9 +275,10 @@ Yahan extra button nahi hota — confirmation Step 2 ke **Start Import** par ho 
 ## 10. Limitations / notes
 
 - In-process queue (`jobs/queue.js`) memory-based hai; backend restart par jobs nahi bachti. Project ne BullMQ purposely hataaya tha. Agar durable jobs chahiye to same handlers persistent queue se register karne honge.
-- Preview me max 50 sample rows job document me rehti hain; errors 500 tak cap aur error report file me.
-- Category aur brand name/code se match hote hain; na ho to row reject hoti hai (galati se catalogue pollution se bachao).
+- Preview me max 50 sample rows job document me rehti hain; `/jobs/:id/rows` full file ko on-demand revalidate karke paginate karta hai. Har rows/correct call source file ko dobara parse + validate karta hai (frontend par bharosa nahi), is liye 5,000-row file par repeated calls thodi CPU lete hain.
+- Corrections `BulkImportJob` ke temp record me rehti hain; Product/Variant documents par kabhi nahi. `null` bhejne se us field ki correction hat jati hai.
+- Category aur brand name/code/`_id` se match hote hain, lekin sirf **current store** ke; doosre store ka id reject hota hai (cross-store reference se bachao). Na mile to row reject hoti hai (galati se catalogue pollution se bachao).
 - Excel me sirf pehla worksheet pada jata hai.
-- Manual column mapping UI jaan boojh kar hata di gayi hai. Agar header synonym list me na ho to woh column import nahi hoga; preview warning dikhti hai, aur zaroori field ho to confirm block ho jata hai. Naya synonym `FIELD_DEFINITIONS` me add karna hoga.
+- Manual column mapping UI jaan boojh kar hata di gayi hai. Agar header synonym list me na ho to woh column import nahi hoga; preview warning dikhti hai. Required field missing ho to inline correction se bhar sakte hain. Naya synonym `FIELD_DEFINITIONS` me add karna hoga.
 - Ek target field ke liye pehla matching column jeetta hai; duplicate columns warning ke saath ignore hote hain.
 - Baaki admin locale files me naye `admin.bulkProducts.*` keys abhi English fallback karte hain.
