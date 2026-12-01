@@ -183,8 +183,11 @@ function ImportPanel({ t }) {
   const jobQuery = useQuery({
     queryKey: ["bulk-job", jobId],
     queryFn: () => bulkProductApi.getJob(jobId),
-    enabled: Boolean(jobId) && ["pending", "processing"].includes(jobQuery.data?.job?.status || "pending"),
-    refetchInterval: 1500,
+    enabled: Boolean(jobId),
+    refetchInterval: (query) => {
+      const status = query.state.data?.job?.status;
+      return !status || ["pending", "processing"].includes(status) ? 1500 : false;
+    },
   });
   const currentJob = jobQuery.data?.job || null;
 
@@ -1101,8 +1104,11 @@ function ExportPanel({ t }) {
   const jobQuery = useQuery({
     queryKey: ["bulk-job", jobId],
     queryFn: () => bulkProductApi.getJob(jobId),
-    enabled: Boolean(jobId) && ["pending", "processing"].includes(jobQuery.data?.job?.status || "pending"),
-    refetchInterval: 1500,
+    enabled: Boolean(jobId),
+    refetchInterval: (query) => {
+      const status = query.state.data?.job?.status;
+      return !status || ["pending", "processing"].includes(status) ? 1500 : false;
+    },
   });
   const currentJob = jobQuery.data?.job || null;
 
