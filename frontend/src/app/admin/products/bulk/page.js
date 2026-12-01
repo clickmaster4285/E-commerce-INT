@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useTranslation } from "@/i18n/LanguageProvider";
@@ -22,16 +22,20 @@ import {
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronUp,
   Download,
   FileSpreadsheet,
   FileText,
   History,
+  Info,
   Loader2,
+  PlusCircle,
   RefreshCw,
   Save,
   Search,
   Trash2,
   Upload,
+  Wrench,
   X,
 } from "lucide-react";
 
@@ -68,14 +72,9 @@ const statusTone = (status) => {
 const errMessage = (error, fallback) => error?.userMessage || error?.response?.data?.message || fallback;
 
 const cellInputClass =
-  "h-8 w-full min-w-[110px] rounded-md border border-line bg-card px-2 text-[12px] text-fg outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
-const NUMERIC_FIELDS = new Set(["selling_price", "cost_price", "quantity", "tax"]);
-
-const formatCellValue = (value) => {
-  if (value === null || value === undefined || value === "") return "—";
-  if (Array.isArray(value)) return value.join(", ");
-  return String(value);
-};
+  "h-9 w-full rounded-lg border border-line bg-input px-3 text-[13px] text-fg outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
+const NUMERIC_FIELDS = new Set(["selling_price", "cost_price", "compare_at_price", "quantity", "tax", "weight"]);
+const INTEGER_FIELDS = new Set(["quantity"]);
 
 export default function BulkProductsPage() {
   const { t: __t, locale } = useTranslation();
@@ -143,6 +142,14 @@ function Stepper({ t, step }) {
   );
 }
 
+function NewBadge({ label }) {
+  return (
+    <span className="ms-1.5 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
+      {label}
+    </span>
+  );
+}
+
 function ImportPanel({ t }) {
   const queryClient = useQueryClient();
   const [step, setStep] = useState(1);
@@ -156,10 +163,20 @@ function ImportPanel({ t }) {
   const [rowsFilter, setRowsFilter] = useState("errors");
   const [rowsSearch, setRowsSearch] = useState("");
   const [rowsPage, setRowsPage] = useState(1);
+  const [rowsSort, setRowsSort] = useState("row");
+  const [rowsOrder, setRowsOrder] = useState("asc");
+  const [rowsLimit, setRowsLimit] = useState(20);
   const [draft, setDraft] = useState({});
+  const [expanded, setExpanded] = useState(() => new Set());
   const [selected, setSelected] = useState(() => new Set());
   const [bulkCategory, setBulkCategory] = useState("");
   const [bulkBrand, setBulkBrand] = useState("");
+
+  // Filter/page/sort badalne par purani expanded rows collapse ho jayein taake
+  // table hamesha compact rahe.
+  useEffect(() => {
+    setExpanded(new Set());
+  }, [rowsFilter, rowsSearch, rowsPage, rowsSort, rowsOrder, rowsLimit]);
 
   const previewJobId = preview?.job?.id || null;
 
@@ -172,8 +189,15 @@ function ImportPanel({ t }) {
   const currentJob = jobQuery.data?.job || null;
 
   const rowsQuery = useQuery({
-    queryKey: ["bulk-rows", previewJobId, rowsFilter, rowsSearch, rowsPage],
-    queryFn: () => bulkProductApi.getJobRows(previewJobId, { filter: rowsFilter, search: rowsSearch, page: rowsPage, limit: 50 }),
+    queryKey: ["bulk-rows", previewJobId, rowsFilter, rowsSearch, rowsPage, rowsSort, rowsOrder, rowsLimit],
+    queryFn: () => bulkProductApi.getJobRows(previewJobId, {
+      filter: rowsFilter,
+      search: rowsSearch,
+      page: rowsPage,
+      limit: rowsLimit,
+      sort: rowsSort,
+      order: rowsOrder,
+    }),
     enabled: step === 2 && Boolean(previewJobId),
   });
   const categories = useQuery({ queryKey: ["category-options"], queryFn: () => categoryApi.getOptions(), retry: false, enabled: step === 2 });
@@ -186,10 +210,14 @@ function ImportPanel({ t }) {
       setStep(2);
       setLocalError("");
       setDraft({});
+      setExpanded(new Set());
       setSelected(new Set());
       setRowsFilter("errors");
       setRowsSearch("");
       setRowsPage(1);
+      setRowsSort("row");
+      setRowsOrder("asc");
+      setRowsLimit(20);
       setBulkCategory("");
       setBulkBrand("");
     },
@@ -211,9 +239,16 @@ function ImportPanel({ t }) {
     onSuccess: (data) => {
       setDraft({});
       setSelected(new Set());
+      setExpanded(new Set());
       if (data?.summary || data?.job) {
         setPreview((previous) => (previous
-          ? { ...previous, job: data.job || previous.job, summary: data.summary || previous.summary }
+          ? {
+              ...previous,
+              job: data.job || previous.job,
+              summary: data.summary || previous.summary,
+              missingColumns: data.missingColumns || previous.missingColumns,
+              autoCreateSummary: data.autoCreateSummary || previous.autoCreateSummary,
+            }
           : previous));
       }
       toast.success(t("corrections.saved"));
@@ -255,10 +290,14 @@ function ImportPanel({ t }) {
     setJobId(null);
     setLocalError("");
     setDraft({});
+    setExpanded(new Set());
     setSelected(new Set());
     setRowsFilter("errors");
     setRowsSearch("");
     setRowsPage(1);
+    setRowsSort("row");
+    setRowsOrder("asc");
+    setRowsLimit(20);
     setBulkCategory("");
     setBulkBrand("");
     invalidatedRef.current = false;
@@ -269,28 +308,27 @@ function ImportPanel({ t }) {
     () => preview?.fieldDefinitions || rowsQuery.data?.fieldDefinitions || [],
     [preview, rowsQuery.data]
   );
-  const mappedTargets = useMemo(() => new Set(Object.values(preview?.mapping || {}).filter(Boolean)), [preview]);
   const fieldLabel = (key) => fieldDefinitions.find((field) => field.key === key)?.label || key;
-  const missingRequired = preview?.missingRequiredFields || [];
+  const missingColumns = rowsQuery.data?.missingColumns || preview?.missingColumns || [];
+  const autoCreateSummary = rowsQuery.data?.autoCreateSummary || preview?.autoCreateSummary || {};
   const unmatchedColumns = preview?.unmatchedColumns || [];
   const duplicateColumns = preview?.duplicateColumns || [];
   const summary = preview?.summary || {};
   const rowItems = useMemo(() => rowsQuery.data?.items || [], [rowsQuery.data]);
   const rowPagination = rowsQuery.data?.pagination || { page: 1, pages: 1, total: 0 };
   const liveSummary = rowsQuery.data?.summary || summary;
-  const errorFieldKeys = useMemo(() => {
-    const keys = new Set();
-    rowItems.forEach((row) => (row.rowErrors || []).forEach((error) => keys.add(error.field)));
-    return keys;
-  }, [rowItems]);
-  const displayFields = useMemo(
-    () => fieldDefinitions.filter((field) => mappedTargets.has(field.key) || field.required || errorFieldKeys.has(field.key)),
-    [fieldDefinitions, mappedTargets, errorFieldKeys]
-  );
   const dirty = Object.keys(draft).length > 0;
+  const dirtyCount = Object.keys(draft).length;
   const busy = previewMutation.isPending || confirmMutation.isPending || saveMutation.isPending || rowsQuery.isFetching;
   const jobProcessed = Boolean(currentJob) && ["processing", "completed", "completed_with_errors"].includes(currentJob.status);
   const canConfirm = Boolean(previewJobId) && (liveSummary.validRows || 0) > 0 && !busy && !dirty && !jobProcessed;
+  const categoryOptions = categories.data || [];
+  const brandOptions = brands.data || [];
+  const modeLabel = t(`settings.${importMode === "create_only" ? "createOnly" : importMode === "update_only" ? "updateOnly" : "createUpdate"}`);
+  const needsFix = liveSummary.invalidRows || 0;
+  const totalErrors = liveSummary.totalErrors || 0;
+  const newCategoryCount = autoCreateSummary.categories || 0;
+  const newBrandCount = autoCreateSummary.brands || 0;
 
   const setCorrection = (rowNumber, key, value) => {
     setDraft((previous) => ({
@@ -299,7 +337,42 @@ function ImportPanel({ t }) {
     }));
   };
 
-  const isEditable = (row, key) => Boolean(row.rowErrors?.some((error) => error.field === key));
+  const toggleExpanded = (rowNumber) => {
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(rowNumber)) next.delete(rowNumber);
+      else next.add(rowNumber);
+      return next;
+    });
+  };
+
+  // Sirf woh fields jin me error hai; valid fields ko expand panel me bhi nahi
+  // dikhate taake non-technical user confuse na ho.
+  const errorFieldsFor = (row) => {
+    const keys = new Set((row.rowErrors || []).map((error) => error.field));
+    const fields = fieldDefinitions.filter((field) => keys.has(field.key));
+    keys.forEach((key) => {
+      if (!fields.some((field) => field.key === key)) {
+        fields.push({ key, label: fieldLabel(key), required: false, example: "" });
+      }
+    });
+    return fields;
+  };
+
+  const errorsForField = (row, key) => (row.rowErrors || []).filter((error) => error.field === key);
+
+  const editorValueOf = (row, key) => {
+    const draftRow = draft[String(row.row)];
+    let value = draftRow && draftRow[key] !== undefined ? draftRow[key] : row.rawValues?.[key];
+    if (value === undefined || value === null) value = row.values?.[key] ?? "";
+    // Purani corrections id store kar sakti hain; input me readable name dikhao.
+    if ((key === "category" || key === "brand") && /^[a-f\d]{24}$/i.test(String(value))) {
+      const options = key === "category" ? categoryOptions : brandOptions;
+      const match = options.find((item) => String(item._id || item.value) === String(value));
+      if (match) value = match.name || match.label || "";
+    }
+    return String(value ?? "");
+  };
 
   const rawValueOf = (row, key) => {
     const draftRow = draft[String(row.row)];
@@ -308,42 +381,40 @@ function ImportPanel({ t }) {
     return raw === undefined || raw === null ? "" : String(raw);
   };
 
-  const referenceValueOf = (row, key) => {
-    const draftRow = draft[String(row.row)];
-    if (draftRow && draftRow[key] !== undefined) return draftRow[key];
-    return row.values?.[`${key}_id`] || "";
-  };
-
   const statusValueOf = (row) => {
-    const value = rawValueOf(row, "status").toLowerCase();
+    const value = editorValueOf(row, "status").toLowerCase();
     return ["active", "inactive"].includes(value) ? value : "";
   };
 
-  // Corrected category/brand id se select hua ho to cell me us ka naam dikhao.
-  const displayFieldValue = (row, field) => {
-    if (field.key === "category" || field.key === "brand") {
-      const id = row.values?.[`${field.key}_id`];
+  // Compact table cell value: draft → original raw → resolved reference name.
+  const displayTextOf = (row, key) => {
+    const draftRow = draft[String(row.row)];
+    if (draftRow && draftRow[key] !== undefined) return String(draftRow[key] ?? "");
+    const raw = row.rawValues?.[key];
+    if (raw !== undefined && raw !== null && String(raw).trim() !== "") return String(raw);
+    if (key === "category" || key === "brand") {
+      const id = row.values?.[`${key}_id`];
       if (id) {
-        const options = field.key === "category" ? categoryOptions : brandOptions;
+        const options = key === "category" ? categoryOptions : brandOptions;
         const match = options.find((item) => String(item._id || item.value) === String(id));
         if (match) return match.name || match.label;
       }
     }
-    return formatCellValue(row.values?.[field.key]);
+    const value = row.values?.[key];
+    return value === undefined || value === null || value === "" ? "" : String(value);
   };
 
   const renderEditor = (row, field) => {
     if (field.key === "category" || field.key === "brand") {
-      const options = (field.key === "category" ? categories.data : brands.data) || [];
-      const placeholder = row.rawValues?.[field.key];
       return (
-        <select className={cellInputClass} value={referenceValueOf(row, field.key)} onChange={(event) => setCorrection(row.row, field.key, event.target.value)}>
-          <option value="" disabled>{placeholder || t("corrections.select")}</option>
-          {options.map((item) => {
-            const id = item._id || item.value;
-            return <option key={id} value={id}>{item.name || item.label}</option>;
-          })}
-        </select>
+        <input
+          type="text"
+          list={field.key === "category" ? "bulk-category-options" : "bulk-brand-options"}
+          className={cellInputClass}
+          placeholder={field.example || t("corrections.typeName")}
+          value={editorValueOf(row, field.key)}
+          onChange={(event) => setCorrection(row.row, field.key, event.target.value)}
+        />
       );
     }
     if (field.key === "status") {
@@ -360,18 +431,21 @@ function ImportPanel({ t }) {
         <input
           type="number"
           min="0"
-          step={field.key === "quantity" ? "1" : "any"}
+          step={INTEGER_FIELDS.has(field.key) ? "1" : "any"}
+          inputMode={INTEGER_FIELDS.has(field.key) ? "numeric" : "decimal"}
           className={cellInputClass}
-          value={rawValueOf(row, field.key)}
+          placeholder={field.example || ""}
+          value={editorValueOf(row, field.key)}
           onChange={(event) => setCorrection(row.row, field.key, event.target.value)}
         />
       );
     }
     return (
       <input
-        type="text"
+        type={field.key === "image_url" ? "url" : "text"}
         className={cellInputClass}
-        value={rawValueOf(row, field.key)}
+        placeholder={field.example || ""}
+        value={editorValueOf(row, field.key)}
         onChange={(event) => setCorrection(row.row, field.key, event.target.value)}
       />
     );
@@ -404,7 +478,8 @@ function ImportPanel({ t }) {
   // Bulk apply sirf un selected rows par jin me us field ka error hai; valid
   // values kabhi overwrite nahi hotin.
   const applyBulk = (fieldKey, value) => {
-    if (!value) return;
+    const clean = String(value || "").trim();
+    if (!clean) return;
     const targets = rowItems.filter((row) => selected.has(row.row) && row.rowErrors?.some((error) => error.field === fieldKey));
     if (!targets.length) {
       toast.info(t("corrections.noTargets"));
@@ -414,14 +489,11 @@ function ImportPanel({ t }) {
       const next = { ...previous };
       targets.forEach((row) => {
         const rowKey = String(row.row);
-        next[rowKey] = { ...(next[rowKey] || {}), [fieldKey]: value };
+        next[rowKey] = { ...(next[rowKey] || {}), [fieldKey]: clean };
       });
       return next;
     });
   };
-
-  const categoryOptions = categories.data || [];
-  const brandOptions = brands.data || [];
 
   return (
     <Card>
@@ -534,57 +606,105 @@ function ImportPanel({ t }) {
 
       {step === 2 && preview ? (
         <div className="space-y-5 p-5">
-          {missingRequired.length ? (
-            <div className="flex gap-2 rounded-lg border border-warning-soft bg-warning-soft p-3 text-[12px] text-warning">
+          <datalist id="bulk-category-options">
+            {categoryOptions.map((item) => {
+              const id = item._id || item.value;
+              return <option key={id} value={item.name || item.label || ""} />;
+            })}
+          </datalist>
+          <datalist id="bulk-brand-options">
+            {brandOptions.map((item) => {
+              const id = item._id || item.value;
+              return <option key={id} value={item.name || item.label || ""} />;
+            })}
+          </datalist>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {[
+              ["dashboard.total", liveSummary.totalRows],
+              ["dashboard.valid", liveSummary.validRows],
+              ["dashboard.needsFix", liveSummary.invalidRows],
+              ["dashboard.totalErrors", liveSummary.totalErrors],
+              ["dashboard.corrected", liveSummary.correctedRows],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-xl border border-line bg-input p-3">
+                <p className="text-[11px] uppercase tracking-wide text-fg-muted">{t(label)}</p>
+                <p className="mt-1 text-[22px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
+              </div>
+            ))}
+          </div>
+
+          {needsFix > 0 ? (
+            <p className="text-[12px] text-fg-secondary">{t("dashboard.attention", { rows: needsFix, errors: totalErrors })}</p>
+          ) : (
+            <p className="flex items-center gap-1.5 text-[12px] text-success">
+              <CheckCircle2 size={14} aria-hidden="true" />
+              {t("dashboard.allGood")}
+            </p>
+          )}
+
+          {missingColumns.length ? (
+            <div className="flex gap-2 rounded-xl border border-warning-soft bg-warning-soft p-3 text-[12px] text-warning">
               <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <div>
-                <p className="font-semibold">{t("preview.missingRequired")}: {missingRequired.map((field) => field.label).join(", ")}</p>
-                <p className="mt-1">{t("preview.missingRequiredHint")}</p>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold">{t("validation.missingColumnsTitle")}</p>
+                <ul className="mt-1 space-y-1">
+                  {missingColumns.map((field) => (
+                    <li key={field.key}>
+                      <span className="font-semibold">{field.label}</span>
+                      {" — "}
+                      {t("validation.missingColumnRow", { count: field.affectedRows })}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1">{t("validation.missingColumnsHint")}</p>
               </div>
             </div>
           ) : null}
 
           {unmatchedColumns.length ? (
-            <div className="flex gap-2 rounded-lg border border-warning-soft bg-warning-soft p-3 text-[12px] text-warning">
-              <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <div>
-                <p className="font-semibold">{t("preview.unmatched")}: {unmatchedColumns.join(", ")}</p>
-                <p className="mt-1">{t("preview.unmatchedHint")}</p>
+            <div className="flex gap-2 rounded-xl border border-line bg-input p-3 text-[12px] text-fg-secondary">
+              <Info size={15} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-semibold text-fg">{t("validation.unmatchedTitle")}</p>
+                <p className="mt-1 break-words">{unmatchedColumns.join(", ")}</p>
+                <p className="mt-1 text-fg-muted">{t("validation.unmatchedHint")}</p>
               </div>
             </div>
           ) : null}
 
           {duplicateColumns.length ? (
-            <div className="flex gap-2 rounded-lg border border-warning-soft bg-warning-soft p-3 text-[12px] text-warning">
-              <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <div>
-                <p className="font-semibold">{t("preview.duplicatesIgnored")}</p>
+            <div className="flex gap-2 rounded-xl border border-line bg-input p-3 text-[12px] text-fg-secondary">
+              <Info size={15} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-semibold text-fg">{t("validation.duplicateTitle")}</p>
                 <ul className="mt-1 space-y-0.5">
                   {duplicateColumns.map((item) => (
                     <li key={`${item.column}-${item.target}`}>{item.column} → {fieldLabel(item.target)} ({t("preview.duplicateFrom")}: {item.mappedFrom})</li>
                   ))}
                 </ul>
+                <p className="mt-1 text-fg-muted">{t("validation.duplicateHint")}</p>
               </div>
             </div>
           ) : null}
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {[
-              ["total", "totalRows"], ["valid", "validRows"], ["invalid", "invalidRows"],
-              ["totalErrors", "totalErrors"], ["corrected", "correctedRows"],
-            ].map(([label, key]) => (
-              <div key={label} className="rounded-lg border border-line bg-input p-3">
-                <p className="text-[11px] uppercase tracking-wide text-fg-muted">{t(`preview.${label}`)}</p>
-                <p className="mt-1 text-[20px] font-semibold tabular-nums text-fg">{liveSummary[key] ?? 0}</p>
+          {newCategoryCount || newBrandCount ? (
+            <div className="flex gap-2 rounded-xl border border-line bg-input p-3 text-[12px] text-fg-secondary">
+              <PlusCircle size={15} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-semibold text-fg">{t("validation.autoCreateTitle")}</p>
+                <p className="mt-1">{t("validation.autoCreateHint", { categories: newCategoryCount, brands: newBrandCount })}</p>
+                {[...(autoCreateSummary.categoryNames || []), ...(autoCreateSummary.brandNames || [])].length ? (
+                  <p className="mt-1 text-fg-muted">
+                    {[...(autoCreateSummary.categoryNames || []), ...(autoCreateSummary.brandNames || [])].slice(0, 8).join(", ")}
+                    {[...(autoCreateSummary.categoryNames || []), ...(autoCreateSummary.brandNames || [])].length > 8 ? "…" : ""}
+                  </p>
+                ) : null}
               </div>
-            ))}
-          </div>
-
-          {(liveSummary.invalidRows || 0) > 0 ? (
-            <p className="rounded-lg border border-line bg-input p-3 text-[12px] text-fg-secondary">{t("preview.partialImportHint")}</p>
+            </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col gap-3 border-t border-line pt-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap gap-2" role="group" aria-label={t("corrections.filterLabel")}>
               {["errors", "valid", "corrected", "all"].map((key) => (
                 <button
@@ -599,38 +719,64 @@ function ImportPanel({ t }) {
                 </button>
               ))}
             </div>
-            <div className="relative min-w-[180px] flex-1 sm:max-w-[280px]">
-              <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
-              <input
-                className={`${inputClass} ps-9`}
-                placeholder={t("corrections.search")}
-                value={rowsSearch}
-                onChange={(event) => { setRowsSearch(event.target.value); setRowsPage(1); }}
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[170px] flex-1 sm:max-w-[260px]">
+                <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
+                <input
+                  className={`${inputClass} ps-9`}
+                  placeholder={t("corrections.search")}
+                  value={rowsSearch}
+                  onChange={(event) => { setRowsSearch(event.target.value); setRowsPage(1); }}
+                />
+              </div>
+              <select
+                className={`${inputClass} w-auto`}
+                value={`${rowsSort}:${rowsOrder}`}
+                onChange={(event) => {
+                  const [sort, order] = event.target.value.split(":");
+                  setRowsSort(sort);
+                  setRowsOrder(order);
+                  setRowsPage(1);
+                }}
+                aria-label={t("table.sort")}
+              >
+                <option value="row:asc">{t("table.rowAsc")}</option>
+                <option value="row:desc">{t("table.rowDesc")}</option>
+                <option value="status:asc">{t("table.statusAsc")}</option>
+                <option value="status:desc">{t("table.statusDesc")}</option>
+              </select>
+              <select
+                className={`${inputClass} w-auto`}
+                value={rowsLimit}
+                onChange={(event) => { setRowsLimit(Number(event.target.value)); setRowsPage(1); }}
+                aria-label={t("table.rowsPerPage")}
+              >
+                {[20, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
             </div>
           </div>
 
           {selected.size > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-input p-3">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-input p-3">
               <span className="text-[12px] font-semibold text-fg-secondary">{t("corrections.bulkTitle")}:</span>
-              <select className={`${inputClass} max-w-[190px]`} value={bulkCategory} onChange={(event) => setBulkCategory(event.target.value)}>
-                <option value="">{t("corrections.categoryPlaceholder")}</option>
-                {categoryOptions.map((item) => {
-                  const id = item._id || item.value;
-                  return <option key={id} value={id}>{item.name || item.label}</option>;
-                })}
-              </select>
-              <Button variant="secondary" disabled={!bulkCategory} onClick={() => { applyBulk("category", bulkCategory); setBulkCategory(""); }}>
+              <input
+                list="bulk-category-options"
+                className={`${inputClass} max-w-[200px]`}
+                placeholder={t("corrections.categoryNamePlaceholder")}
+                value={bulkCategory}
+                onChange={(event) => setBulkCategory(event.target.value)}
+              />
+              <Button variant="secondary" disabled={!bulkCategory.trim()} onClick={() => { applyBulk("category", bulkCategory); setBulkCategory(""); }}>
                 {t("corrections.applyCategory")}
               </Button>
-              <select className={`${inputClass} max-w-[190px]`} value={bulkBrand} onChange={(event) => setBulkBrand(event.target.value)}>
-                <option value="">{t("corrections.brandPlaceholder")}</option>
-                {brandOptions.map((item) => {
-                  const id = item._id || item.value;
-                  return <option key={id} value={id}>{item.name || item.label}</option>;
-                })}
-              </select>
-              <Button variant="secondary" disabled={!bulkBrand} onClick={() => { applyBulk("brand", bulkBrand); setBulkBrand(""); }}>
+              <input
+                list="bulk-brand-options"
+                className={`${inputClass} max-w-[200px]`}
+                placeholder={t("corrections.brandNamePlaceholder")}
+                value={bulkBrand}
+                onChange={(event) => setBulkBrand(event.target.value)}
+              />
+              <Button variant="secondary" disabled={!bulkBrand.trim()} onClick={() => { applyBulk("brand", bulkBrand); setBulkBrand(""); }}>
                 {t("corrections.applyBrand")}
               </Button>
             </div>
@@ -643,58 +789,164 @@ function ImportPanel({ t }) {
             </p>
           ) : rowItems.length ? (
             <TableScroll>
-              <table className="w-full min-w-[1080px] border-collapse">
+              <table className="w-full min-w-[900px] border-collapse">
                 <TableHead>
                   <Th>
                     <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} aria-label={t("corrections.selectAll")} />
                   </Th>
                   <Th>#</Th>
-                  {displayFields.map((field) => <Th key={field.key}>{field.label}</Th>)}
-                  <Th>{t("corrections.status")}</Th>
+                  <Th>{t("table.productName")}</Th>
+                  <Th>{t("table.sku")}</Th>
+                  <Th>{t("table.category")}</Th>
+                  <Th>{t("table.brand")}</Th>
+                  <Th>{t("table.errorSummary")}</Th>
+                  <Th>{t("table.status")}</Th>
+                  <Th>{t("table.action")}</Th>
                 </TableHead>
                 <tbody>
                   {rowItems.map((row) => {
                     const status = rowStatus(row);
                     const rowDirty = Boolean(draft[String(row.row)]);
+                    const isExpanded = expanded.has(row.row);
+                    const errors = row.rowErrors || [];
+                    const fields = isExpanded ? errorFieldsFor(row) : [];
+                    const name = displayTextOf(row, "name");
+                    const sku = displayTextOf(row, "sku");
                     return (
-                      <Tr key={row.row}>
-                        <Td>
-                          <input type="checkbox" checked={selected.has(row.row)} onChange={() => toggleSelect(row.row)} aria-label={`${t("corrections.selectRow")} ${row.row}`} />
-                        </Td>
-                        <Td className="tabular-nums">{row.row}</Td>
-                        {displayFields.map((field) => (
-                          <Td key={field.key} className={isEditable(row, field.key) ? "align-top" : "max-w-[220px] truncate"}>
-                            {isEditable(row, field.key) ? renderEditor(row, field) : displayFieldValue(row, field)}
+                      <Fragment key={row.row}>
+                        <Tr>
+                          <Td>
+                            <input type="checkbox" checked={selected.has(row.row)} onChange={() => toggleSelect(row.row)} aria-label={`${t("corrections.selectRow")} ${row.row}`} />
                           </Td>
-                        ))}
-                        <Td>
-                          <div className="flex flex-col gap-1">
-                            <StatusBadge tone={status.tone}>{rowDirty ? t("corrections.unsaved") : status.label}</StatusBadge>
-                            {row.rowErrors?.length ? <span className="text-[11px] text-danger-text">{row.rowErrors[0].message}</span> : null}
-                          </div>
-                        </Td>
-                      </Tr>
+                          <Td className="tabular-nums text-fg-muted">{row.row}</Td>
+                          <Td className="max-w-[200px] truncate font-medium">{name || "—"}</Td>
+                          <Td className="max-w-[150px] truncate">{sku || "—"}</Td>
+                          <Td className="max-w-[170px] truncate">
+                            {displayTextOf(row, "category") || "—"}
+                            {row.autoCreate?.category ? <NewBadge label={t("table.willCreate")} /> : null}
+                          </Td>
+                          <Td className="max-w-[170px] truncate">
+                            {displayTextOf(row, "brand") || "—"}
+                            {row.autoCreate?.brand ? <NewBadge label={t("table.willCreate")} /> : null}
+                          </Td>
+                          <Td className="max-w-[260px]">
+                            {errors.length ? (
+                              <div className="space-y-0.5">
+                                {errors.slice(0, 2).map((error, index) => (
+                                  <p key={`${error.field}-${index}`} className="truncate text-[11px] text-danger-text" title={error.message}>
+                                    <span className="font-semibold">{error.fieldLabel || fieldLabel(error.field)}:</span> {error.message}
+                                  </p>
+                                ))}
+                                {errors.length > 2 ? <p className="text-[11px] text-fg-muted">{t("table.moreErrors", { count: errors.length - 2 })}</p> : null}
+                              </div>
+                            ) : (
+                              <span className="text-[12px] text-fg-muted">—</span>
+                            )}
+                          </Td>
+                          <Td>
+                            <StatusBadge tone={rowDirty ? "warning" : status.tone}>
+                              {rowDirty ? t("corrections.unsaved") : status.label}
+                            </StatusBadge>
+                          </Td>
+                          <Td>
+                            {errors.length ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpanded(row.row)}
+                                className="inline-flex items-center gap-1 text-[12px] font-semibold text-accent transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                aria-expanded={isExpanded}
+                              >
+                                {isExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <Wrench size={14} aria-hidden="true" />}
+                                {isExpanded ? t("table.collapse") : t("table.fixErrors")}
+                              </button>
+                            ) : (
+                              <span className="text-[12px] text-fg-muted">—</span>
+                            )}
+                          </Td>
+                        </Tr>
+                        {isExpanded ? (
+                          <Tr>
+                            <Td colSpan={9} className="bg-input">
+                              <div className="space-y-4 rounded-xl border border-line bg-card p-4">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div>
+                                    <p className="text-[13px] font-semibold text-fg">{t("editor.title", { row: row.row })}</p>
+                                    <p className="mt-0.5 text-[12px] text-fg-muted">{t("editor.hint")}</p>
+                                  </div>
+                                  <Button variant="secondary" onClick={() => toggleExpanded(row.row)}>{t("editor.done")}</Button>
+                                </div>
+                                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                                  {fields.map((field) => {
+                                    const fieldErrors = errorsForField(row, field.key);
+                                    return (
+                                      <div key={field.key}>
+                                        <label className={`${labelClass} flex items-center gap-1`}>
+                                          {field.label}
+                                          {field.required ? <span className="text-danger-text" aria-hidden="true">*</span> : null}
+                                        </label>
+                                        {renderEditor(row, field)}
+                                        {fieldErrors[0] ? <p className="mt-1 text-[11px] text-danger-text">{fieldErrors[0].message}</p> : null}
+                                        {fieldErrors[0]?.suggested ? <p className="mt-0.5 text-[11px] text-fg-muted">{t("editor.suggestion", { text: fieldErrors[0].suggested })}</p> : null}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                                <p className="text-[11px] text-fg-muted">{t("editor.saveHint")}</p>
+                              </div>
+                            </Td>
+                          </Tr>
+                        ) : null}
+                      </Fragment>
                     );
                   })}
                 </tbody>
               </table>
             </TableScroll>
           ) : (
-            <p className="rounded-lg border border-line bg-input p-4 text-[13px] text-fg-muted">
-              {rowsFilter === "errors" ? t("corrections.emptyErrors") : t("corrections.empty")}
-            </p>
+            <div className="rounded-xl border border-line bg-input p-5 text-center">
+              <p className="text-[13px] font-semibold text-fg">{rowsFilter === "errors" ? t("corrections.emptyErrors") : t("corrections.empty")}</p>
+              <p className="mt-1 text-[12px] text-fg-muted">{t("corrections.emptyHint")}</p>
+            </div>
           )}
 
           {rowItems.length ? (
-            <TableFooter
-              showingLabel={`${rowPagination.total} ${t("corrections.rowsLabel")}`}
-              page={rowPagination.page}
-              pages={rowPagination.pages}
-              onPage={setRowsPage}
-              prevLabel="Previous"
-              nextLabel="Next"
-            />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-[12px] text-fg-muted">{t("corrections.showing", { shown: rowItems.length, total: rowPagination.total })}</p>
+              <TableFooter
+                showingLabel={`${rowPagination.total} ${t("corrections.rowsLabel")}`}
+                page={rowPagination.page}
+                pages={rowPagination.pages}
+                onPage={setRowsPage}
+                prevLabel="Previous"
+                nextLabel="Next"
+              />
+            </div>
           ) : null}
+
+          <div className="rounded-xl border border-line bg-input p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-[13px] font-semibold text-fg">{t("confirm.title")}</p>
+                <p className="mt-0.5 text-[12px] text-fg-muted">{t("confirm.summary")}</p>
+              </div>
+              <span className="rounded-md bg-card px-2 py-1 text-[11px] font-semibold text-fg-secondary">{modeLabel}</span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+              {[
+                ["confirm.totalRows", liveSummary.totalRows],
+                ["confirm.newProducts", liveSummary.newProducts],
+                ["confirm.toUpdate", liveSummary.productsToUpdate],
+                ["confirm.validProducts", liveSummary.validRows],
+                ["confirm.invalidRows", liveSummary.invalidRows],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-lg border border-line bg-card p-2.5">
+                  <p className="text-[11px] text-fg-muted">{t(label)}</p>
+                  <p className="mt-0.5 text-[16px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
+                </div>
+              ))}
+            </div>
+            {needsFix > 0 ? <p className="mt-2 text-[12px] text-fg-secondary">{t("confirm.partialHint", { count: needsFix })}</p> : null}
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
             <div className="flex flex-wrap items-center gap-3">
@@ -709,7 +961,7 @@ function ImportPanel({ t }) {
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              {dirty ? <span className="text-[12px] text-warning">{t("corrections.saveFirst")}</span> : null}
+              {dirty ? <span className="text-[12px] text-warning">{t("corrections.unsavedCount", { count: dirtyCount })}</span> : null}
               <Button
                 variant="secondary"
                 icon={Save}
@@ -717,9 +969,13 @@ function ImportPanel({ t }) {
                 onClick={() => saveMutation.mutate()}
               >
                 {saveMutation.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
-                {t("corrections.save")}
+                {t("corrections.saveValidate")}
               </Button>
-              {!canConfirm && !dirty && !busy ? <span className="text-[12px] text-fg-muted">{t("confirm.blocked")}</span> : null}
+              {!canConfirm && !busy ? (
+                <span className="text-[12px] text-fg-muted">
+                  {dirty ? t("confirm.blockedDirty") : jobProcessed ? t("confirm.blockedProcessed") : t("confirm.blockedNoValid")}
+                </span>
+              ) : null}
               <Button
                 disabled={!canConfirm}
                 onClick={() => confirmMutation.mutate({ jobId: previewJobId, importMode, matchField: "sku" })}

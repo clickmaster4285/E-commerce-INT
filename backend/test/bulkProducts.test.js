@@ -225,7 +225,7 @@ test("processImportJob imports valid rows and marks the job completed", async (t
   fs.rmSync(path.dirname(job.originalPath), { recursive: true, force: true });
 });
 
-test("validateRows flags missing values, invalid numbers and counts total errors", async (t) => {
+test("validateRows flags missing values and invalid numbers, and marks new references", async (t) => {
   if (!connected) return t.skip("MongoMemoryServer unavailable");
   const storeId = new mongoose.Types.ObjectId();
   await runWithStore(storeId, async () => {
@@ -237,12 +237,53 @@ test("validateRows flags missing values, invalid numbers and counts total errors
   const mapping = service.autoDetectMapping(Object.keys(rows[0]));
   const validation = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
   const fields = validation.rows[0].rowErrors.map((error) => error.field);
-  for (const field of ["name", "sku", "category", "brand", "selling_price", "quantity"]) {
+  for (const field of ["name", "sku", "selling_price", "quantity"]) {
     assert.ok(fields.includes(field), `expected error for ${field}`);
   }
+  // Category/brand name mile nahi to error nahi — import par auto-create honge.
+  assert.deepEqual(validation.rows[0].autoCreate, { category: "Nope", brand: "Nope" });
+  assert.equal(validation.summary.autoCreateCategories, 1);
+  assert.equal(validation.summary.autoCreateBrands, 1);
   assert.equal(validation.summary.validRows, 0);
   assert.equal(validation.summary.totalErrors, validation.rows[0].rowErrors.length);
   assert.equal(validation.summary.correctedRows, 0);
+  const priceError = validation.rows[0].rowErrors.find((error) => error.field === "selling_price");
+  assert.equal(priceError.kind, "invalid");
+  assert.equal(priceError.fieldLabel, "Price");
+  assert.ok(priceError.suggested);
+});
+
+test("validateRows distinguishes missing column, empty cell and invalid value", async (t) => {
+  if (!connected) return t.skip("MongoMemoryServer unavailable");
+  const storeId = new mongoose.Types.ObjectId();
+  await runWithStore(storeId, async () => {
+    await Category.create({ name: "Cat", category_code: "CAT" });
+    await Brand.create({ name: "Brand", brand_code: "BR" });
+  });
+
+  const base = { "Product Name": "A", SKU: "A-1", Stock: "1", Category: "Cat", Brand: "Brand" };
+  const missingPrice = await runWithStore(storeId, () => service.validateRows({
+    rows: [base],
+    mapping: service.autoDetectMapping(Object.keys(base)),
+  }));
+  const missingError = missingPrice.rows[0].rowErrors.find((error) => error.field === "selling_price");
+  assert.equal(missingError.kind, "missing_column");
+
+  const emptyRow = { ...base, Price: "" };
+  const emptyPrice = await runWithStore(storeId, () => service.validateRows({
+    rows: [emptyRow],
+    mapping: service.autoDetectMapping(Object.keys(emptyRow)),
+  }));
+  const emptyError = emptyPrice.rows[0].rowErrors.find((error) => error.field === "selling_price");
+  assert.equal(emptyError.kind, "empty");
+
+  const invalidRow = { ...base, Price: "not-a-number" };
+  const invalidPrice = await runWithStore(storeId, () => service.validateRows({
+    rows: [invalidRow],
+    mapping: service.autoDetectMapping(Object.keys(invalidRow)),
+  }));
+  const invalidError = invalidPrice.rows[0].rowErrors.find((error) => error.field === "selling_price");
+  assert.equal(invalidError.kind, "invalid");
 });
 
 test("validateRows applies inline corrections, clears errors and marks corrected", async (t) => {
@@ -371,3 +412,157 @@ test("processImportJob imports rows using saved corrections", async (t) => {
 
   fs.rmSync(path.dirname(job.originalPath), { recursive: true, force: true });
 });
+
+test("autoDetectMapping recognizes new product and variant columns", () => {
+  const mapping = service.autoDetectMapping([
+    "Product Name", "SKU", "Product Price", "Compare-at Price", "Cost Price", "Barcode",
+    "Variant Description", "Variant Option 1 Name", "Variant Option 1 Value",
+    "Variant Option 2 Name", "Variant Option 2 Value", "Weight", "Image URL",
+    "Stock", "Category", "Brand",
+  ]);
+  assert.equal(mapping["Product Name"], "name");
+  assert.equal(mapping["Product Price"], "selling_price");
+  assert.equal(mapping["Compare-at Price"], "compare_at_price");
+  assert.equal(mapping["Cost Price"], "cost_price");
+  assert.equal(mapping.Barcode, "barcode");
+  assert.equal(mapping["Variant Description"], "variant_description");
+  assert.equal(mapping["Variant Option 1 Name"], "variant_option1_name");
+  assert.equal(mapping["Variant Option 1 Value"], "variant_option1_value");
+  assert.equal(mapping["Variant Option 2 Name"], "variant_option2_name");
+  assert.equal(mapping["Variant Option 2 Value"], "variant_option2_value");
+  assert.equal(mapping.Weight, "weight");
+  assert.equal(mapping["Image URL"], "image_url");
+  assert.equal(service.autoDetectMapping(["Price (PKR)"])["Price (PKR)"], "selling_price");
+  assert.equal(service.autoDetectMapping(["Selling Price"])["Selling Price"], "selling_price");
+});
+
+test("processImportJob auto-creates categories/brands and stores new variant fields", async (t) => {
+  if (!connected) return t.skip("MongoMemoryServer unavailable");
+  const storeId = new mongoose.Types.ObjectId();
+  const rows = [
+    ["Product Name", "SKU", "Price", "Stock", "Category", "Brand", "Barcode", "Weight", "Compare-at Price", "Variant Description", "Variant Option 1 Name", "Variant Option 1 Value", "Image URL"],
+    ["Auto Product", "AUTO-1", "99", "5", "Fresh Category", "Fresh Brand", "1234567890", "0.4", "129", "Variant desc", "Colour", "Black", "https://example.com/a.jpg"],
+    ["Auto Product 2", "AUTO-2", "50", "2", "Fresh Category", "Fresh Brand", "", "", "", "", "", "", ""],
+  ];
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Products");
+  const buffer = XLSX.write(workbook, { type: "buffer", bookType: "csv" });
+  const mapping = service.autoDetectMapping(rows[0]);
+
+  const job = await runWithStore(storeId, async () => BulkImportJob.create({
+    operationType: "import",
+    status: "pending",
+    importMode: "create_update",
+    fileName: "auto-create.csv",
+    format: "csv",
+    mapping,
+  }));
+  service.storeUploadedFile(job, buffer);
+  await job.save();
+
+  const result = await runWithStore(storeId, () => service.processImportJob(job._id));
+  assert.equal(result.status, "completed");
+  assert.equal(result.successCount, 2);
+
+  const categories = await runWithStore(storeId, async () => Category.find({ name: "Fresh Category" }).lean());
+  assert.equal(categories.length, 1);
+  const brands = await runWithStore(storeId, async () => Brand.find({ name: "Fresh Brand" }).lean());
+  assert.equal(brands.length, 1);
+
+  const product = await runWithStore(storeId, async () => Product.findOne({ name: "Auto Product" }).lean());
+  assert.ok(product);
+  const variant = await runWithStore(storeId, async () => Variant.findOne({ sku: "AUTO-1" }).lean());
+  assert.equal(variant.description, "Variant desc");
+  assert.equal(variant.attributes.barcode, "1234567890");
+  assert.equal(variant.attributes.weight, 0.4);
+  assert.equal(variant.attributes.compare_at_price, 129);
+  assert.equal(variant.attributes.option1_name, "Colour");
+  assert.equal(variant.attributes.option1_value, "Black");
+  assert.equal(variant.attributes.image_url, "https://example.com/a.jpg");
+
+  fs.rmSync(path.dirname(job.originalPath), { recursive: true, force: true });
+});
+
+test("processImportJob skips invalid rows and imports the rest (partial import)", async (t) => {
+  if (!connected) return t.skip("MongoMemoryServer unavailable");
+  const storeId = new mongoose.Types.ObjectId();
+  await runWithStore(storeId, async () => {
+    await Category.create({ name: "Cat", category_code: "CAT" });
+    await Brand.create({ name: "Brand", brand_code: "BR" });
+  });
+
+  const rows = [
+    ["Product Name", "SKU", "Price", "Stock", "Category", "Brand"],
+    ["Good Product", "PART-1", "10", "1", "Cat", "Brand"],
+    ["Bad Product", "PART-2", "not-a-number", "1", "Cat", "Brand"],
+  ];
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Products");
+  const buffer = XLSX.write(workbook, { type: "buffer", bookType: "csv" });
+  const mapping = service.autoDetectMapping(rows[0]);
+
+  const job = await runWithStore(storeId, async () => BulkImportJob.create({
+    operationType: "import",
+    status: "pending",
+    importMode: "create_update",
+    fileName: "partial.csv",
+    format: "csv",
+    mapping,
+  }));
+  service.storeUploadedFile(job, buffer);
+  await job.save();
+
+  const result = await runWithStore(storeId, () => service.processImportJob(job._id));
+  assert.equal(result.status, "completed_with_errors");
+  assert.equal(result.successCount, 1);
+  assert.equal(result.skippedCount, 1);
+  assert.ok(result.totalErrors >= 1);
+  assert.ok(await runWithStore(storeId, async () => Product.findOne({ name: "Good Product" }).lean()));
+
+  fs.rmSync(path.dirname(job.originalPath), { recursive: true, force: true });
+});
+
+test("validateRows handles a 1000-row file without dropping rows", async (t) => {
+  if (!connected) return t.skip("MongoMemoryServer unavailable");
+  const storeId = new mongoose.Types.ObjectId();
+  await runWithStore(storeId, async () => {
+    await Category.create({ name: "Cat", category_code: "CAT" });
+    await Brand.create({ name: "Brand", brand_code: "BR" });
+  });
+
+  const rows = Array.from({ length: 1000 }, (_, index) => ({
+    "Product Name": `Product ${index}`,
+    SKU: `BULK-${index}`,
+    Price: "10",
+    Stock: "1",
+    Category: "Cat",
+    Brand: "Brand",
+  }));
+  const mapping = service.autoDetectMapping(Object.keys(rows[0]));
+  const validation = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
+  assert.equal(validation.summary.totalRows, 1000);
+  assert.equal(validation.summary.validRows, 1000);
+  assert.equal(validation.summary.totalErrors, 0);
+});
+
+test("buildErrorReportRows includes row, name, SKU, field and suggestion", async (t) => {
+  if (!connected) return t.skip("MongoMemoryServer unavailable");
+  const storeId = new mongoose.Types.ObjectId();
+  await runWithStore(storeId, async () => {
+    await Category.create({ name: "Cat", category_code: "CAT" });
+    await Brand.create({ name: "Brand", brand_code: "BR" });
+  });
+
+  const rows = [{ "Product Name": "Bad Price", SKU: "BAD-1", Price: "abc", Stock: "1", Category: "Cat", Brand: "Brand" }];
+  const mapping = service.autoDetectMapping(Object.keys(rows[0]));
+  const validation = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
+  const matrix = service.buildErrorReportRows({ rows: validation.rows, rowErrors: validation.rowErrors });
+  assert.deepEqual(matrix[0], ["Row", "Product Name", "SKU", "Field", "Error", "Suggested Correction"]);
+  const priceRow = matrix.find((row) => row[3] === "Price");
+  assert.equal(priceRow[1], "Bad Price");
+  assert.equal(priceRow[2], "BAD-1");
+  assert.ok(priceRow[4]);
+  assert.ok(priceRow[5]);
+});
+
+

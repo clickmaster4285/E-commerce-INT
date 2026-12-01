@@ -16,7 +16,7 @@ const {
   validateRows,
   mergeCorrections,
   storeUploadedFile,
-  writeErrorReport,
+  buildErrorReportRows,
   csvCell,
   buildTemplate,
 } = require("../services/bulkImportService");
@@ -52,6 +52,33 @@ const mappingAnalysisPayload = (analysis) => ({
   missingRequiredFields: analysis.missingRequiredFields,
 });
 
+// Missing required column, empty cell aur invalid value ko alag dikhana zaroori
+// hai. missingColumns sirf woh columns batata hai jo file me hain hi nahi; baqi
+// farq row-level `kind` (empty/invalid/duplicate/conflict) se aata hai.
+const buildValidationMeta = (validation, mapping = {}) => {
+  const rows = validation?.rows || [];
+  const missingColumns = missingRequiredFields(mapping)
+    .map((field) => ({
+      ...field,
+      affectedRows: rows.filter((item) => item.rowErrors.some((error) => error.field === field.key)).length,
+      canFixInline: true,
+      autoCreate: false,
+    }))
+    .filter((field) => field.affectedRows > 0);
+  const summary = validation?.summary || {};
+  return {
+    missingColumns,
+    autoCreateSummary: {
+      categories: summary.autoCreateCategories || 0,
+      brands: summary.autoCreateBrands || 0,
+      categoryRows: summary.autoCreateCategoryRows || 0,
+      brandRows: summary.autoCreateBrandRows || 0,
+      categoryNames: (summary.autoCreateCategoryNames || []).slice(0, 50),
+      brandNames: (summary.autoCreateBrandNames || []).slice(0, 50),
+    },
+  };
+};
+
 const assertRequiredColumns = (mapping) => {
   const missing = missingRequiredFields(mapping);
   if (!missing.length) return;
@@ -67,6 +94,7 @@ const rowPreviewDto = (item) => ({
   rawValues: item.rawValues || {},
   existing: item.existing,
   action: item.action,
+  autoCreate: item.autoCreate || {},
   rowErrors: item.rowErrors,
   corrected: Boolean(item.corrected),
   correctedFields: item.correctedFields || [],
@@ -173,6 +201,7 @@ const createImportJob = asyncHandler(async (req, res) => {
     ? req.body.importMode
     : "create_update";
   const validation = await validateRows({ rows: parsed.rows, mapping, importMode });
+  const meta = buildValidationMeta(validation, mapping);
 
   const job = await BulkImportJob.create({
     operationType: "import",
@@ -203,6 +232,7 @@ const createImportJob = asyncHandler(async (req, res) => {
     jobId: String(job._id),
     headers: parsed.headers,
     ...mappingAnalysisPayload(analysis),
+    ...meta,
     fieldDefinitions: FIELD_DEFINITIONS,
     summary: validation.summary,
     rows: job.previewRows,
@@ -241,7 +271,12 @@ const confirmImport = asyncHandler(async (req, res) => {
   await job.save();
 
   await add("bulkImport", { jobId: String(job._id) }, { jobId: `bulk-import-${job._id}`, attempts: 1 });
-  return res.status(202).json({ jobId: String(job._id), status: "pending", summary: validation.summary });
+  return res.status(202).json({
+    jobId: String(job._id),
+    status: "pending",
+    summary: validation.summary,
+    ...buildValidationMeta(validation, job.mapping),
+  });
 });
 
 // Inline corrections save + revalidate. Yeh kabhi product/variant create nahi
@@ -273,6 +308,7 @@ const saveCorrections = asyncHandler(async (req, res) => {
     summary: validation.summary,
     mapping: job.mapping,
     fieldDefinitions: FIELD_DEFINITIONS,
+    ...buildValidationMeta(validation, job.mapping),
   });
 });
 
@@ -300,9 +336,22 @@ const getJobRows = asyncHandler(async (req, res) => {
     items = items.filter((item) => {
       const name = String(item.record?.name || "").toLowerCase();
       const sku = String(item.record?.sku || "").toLowerCase();
-      return name.includes(search) || sku.includes(search) || String(item.row) === search;
+      const category = String(item.record?.category || "").toLowerCase();
+      const brand = String(item.record?.brand || "").toLowerCase();
+      return name.includes(search) || sku.includes(search) || category.includes(search) || brand.includes(search) || String(item.row) === search;
     });
   }
+
+  const sort = ["row", "status"].includes(String(req.query.sort)) ? String(req.query.sort) : "row";
+  const direction = String(req.query.order) === "desc" ? -1 : 1;
+  const statusRank = (item) => (item.rowErrors.length ? 0 : item.corrected ? 1 : 2);
+  items = [...items].sort((a, b) => {
+    if (sort === "status") {
+      const diff = statusRank(a) - statusRank(b);
+      if (diff !== 0) return diff * direction;
+    }
+    return (a.row - b.row) * direction;
+  });
 
   const page = Math.max(1, safeNumber(req.query.page, 1));
   const limit = Math.min(200, Math.max(1, safeNumber(req.query.limit, 50)));
@@ -313,6 +362,7 @@ const getJobRows = asyncHandler(async (req, res) => {
     mapping: job.mapping,
     fieldDefinitions: FIELD_DEFINITIONS,
     headers: parsed.headers,
+    ...buildValidationMeta(validation, job.mapping),
     pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
   });
 });
@@ -336,6 +386,7 @@ const createImportJobHandler = asyncHandler(async (req, res, internal = false) =
     ? req.body.importMode
     : "create_update";
   const validation = await validateRows({ rows: parsed.rows, mapping, importMode });
+  const meta = buildValidationMeta(validation, mapping);
   const job = await BulkImportJob.create({
     operationType: "import",
     status: "pending",
@@ -361,7 +412,13 @@ const createImportJobHandler = asyncHandler(async (req, res, internal = false) =
   storeUploadedFile(job, req.file.buffer);
   await job.save();
   await add("bulkImport", { jobId: String(job._id) }, { jobId: `bulk-import-${job._id}`, attempts: 1 });
-  return res.status(202).json({ jobId: String(job._id), status: "pending", job: jobDto(job) });
+  return res.status(202).json({
+    jobId: String(job._id),
+    status: "pending",
+    job: jobDto(job),
+    summary: validation.summary,
+    ...meta,
+  });
 });
 
 const exportProducts = asyncHandler(async (req, res) => {
@@ -417,19 +474,28 @@ const historyDetail = asyncHandler(async (req, res) => {
 const downloadErrorReport = asyncHandler(async (req, res) => {
   const job = await BulkImportJob.findById(req.params.id);
   if (!job) throw new AppError("Job not found.", { status: 404, code: "NOT_FOUND" });
-  let target;
-  if (job.errorReportPath && fs.existsSync(job.errorReportPath)) {
-    target = resolveJobFilePath(job, "rowErrors");
-  } else {
-    const rows = [["Row", "Field", "Message"]];
-    (job.rowErrors || []).forEach((error) => rows.push([error.row, error.field, error.message]));
-    const dir = path.resolve(uploadDirFor({ store: { _id: job.storeId } }, "bulk-products", String(job._id)));
-    fs.mkdirSync(dir, { recursive: true });
-    target = path.join(dir, `rowErrors-${job._id}.csv`);
-    fs.writeFileSync(target, `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}`, "utf8");
-    job.errorReportPath = target;
-    await job.save();
+  // Report ko current corrections ke saath dobara validate karke banao taake
+  // row, product name, SKU, field, error aur suggested correction sab aayein.
+  let matrix;
+  try {
+    const parsed = parseJobFile(job);
+    const validation = await validateRows({
+      rows: parsed.rows,
+      mapping: job.mapping,
+      importMode: job.importMode,
+      corrections: job.corrections,
+    });
+    const rowErrors = job.rowErrors?.length ? job.rowErrors : validation.rowErrors;
+    matrix = buildErrorReportRows({ rows: validation.rows, rowErrors });
+  } catch {
+    matrix = buildErrorReportRows({ rowErrors: job.rowErrors || [] });
   }
+  const dir = path.resolve(uploadDirFor({ store: { _id: job.storeId } }, "bulk-products", String(job._id)));
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, `rowErrors-${job._id}.csv`);
+  fs.writeFileSync(target, `\uFEFF${matrix.map((row) => row.map(csvCell).join(",")).join("\r\n")}`, "utf8");
+  job.errorReportPath = target;
+  await job.save();
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="import-rowErrors-${job._id}.csv"`);
   return res.status(200).send(fs.readFileSync(target));
