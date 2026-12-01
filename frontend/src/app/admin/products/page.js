@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Copy,
   Eye,
+  FileSpreadsheet,
   Grid3x3,
   List,
   MoreVertical,
@@ -630,11 +631,8 @@ const [viewMode, setViewMode] = useState(() => {
   const openProductDetails = (p) => router.push(`/admin/products/${p._id}`);
   const handleToggleStatus = (p) => { if (p?._id) toggleStatusMutation.mutate(p._id); };
 
-  const openNewProduct = async () => {
-    setFormData({ category_id: "", brand_id: "", name: "", description: "", tax: "0", status: "active", tag_names: [], variants: [] });
-    setCategoryAttributes([]);
-    setEditingProduct(null); setCurrentStep(1); setExpandedVariant(0);
-    setShowModal(true);
+  const openNewProduct = () => {
+    router.push("/admin/products/new");
   };
 
   const getNextLocalSku = async () => {
@@ -719,29 +717,9 @@ const [viewMode, setViewMode] = useState(() => {
     });
   };
 
-  const handleEdit = async (product) => {
+  const handleEdit = (product) => {
     if (!product?._id) return;
-    setEditLoading(true);
-    try {
-      // Keep list rows compact; fetch the complete product only when editing.
-      const fullProduct = await productApi.getById(product._id);
-      product = fullProduct?.product || fullProduct;
-    } catch (error) {
-      toast.error(localizedErrorMessage(error, t("table.loadFailed"), locale));
-      return;
-    } finally {
-      setEditLoading(false);
-    }
-    const currentTagNames = (product.tag_ids || []).map(t => typeof t === 'object' ? t.name : t).filter(Boolean);
-    
-    setFormData({
-      category_id: normalizeId(product?.category_id), brand_id: normalizeId(product?.brand_id),
-      name: product?.name || "", description: product?.description || "", tax: String(product?.tax ?? 0),
-      status: product?.status || "active", tag_names: currentTagNames, variants: [],
-    });
-    setTagInput("");
-    setEditingProduct(product); setCurrentStep(1); setExpandedVariant(0);
-    setShowModal(true);
+    router.push(`/admin/products/${product._id}/edit`);
   };
 
   const handleDelete = (p) => { setProductToDelete(p); setShowDeleteModal(true); };
@@ -940,6 +918,7 @@ const [viewMode, setViewMode] = useState(() => {
               <button type="button" onClick={() => setViewMode("list")} aria-label={ts("action.listView")} title={ts("action.listView")} className="flex h-9 w-9 items-center justify-center rounded-lg transition" style={viewMode === "list" ? { backgroundColor: "var(--accent)", color: "var(--accent-text)" } : cardStyle}><List className="h-4 w-4" /></button>
               <button type="button" onClick={() => setViewMode("grid")} aria-label={ts("action.gridView")} title={ts("action.gridView")} className="flex h-9 w-9 items-center justify-center rounded-lg transition" style={viewMode === "grid" ? { backgroundColor: "var(--accent)", color: "var(--accent-text)" } : cardStyle}><Grid3x3 className="h-4 w-4" /></button>
             </div>
+            <button type="button" onClick={() => router.push("/admin/products/bulk")} className="flex h-9 items-center gap-2 rounded-lg border px-4 text-[13px] font-semibold transition hover:bg-row-hover" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}><FileSpreadsheet className="h-4 w-4" /> {t("page.bulk")}</button>
             <button type="button" onClick={openNewProduct} className="flex h-9 items-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition hover:opacity-90" style={{ backgroundColor: "var(--accent)", color: "var(--accent-text)" }}><Plus className="h-4 w-4" /> {t("page.addProduct")}</button>
           </>
         }

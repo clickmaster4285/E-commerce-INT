@@ -13,6 +13,7 @@ const router = express.Router();
 // ── Catalog ──
 router.use("/categories", require("./categoryRoutes"));
 router.use("/brands", require("./brandRoutes"));
+router.use("/products/bulk", require("./bulkProductRoutes"));
 router.use("/products", require("./productRoutes"));
 router.use("/variants", require("./variantRoutes"));
 router.use("/attributes", require("./attributeRoutes"));

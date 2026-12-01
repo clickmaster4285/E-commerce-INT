@@ -5,5 +5,6 @@ require("./email");
 require("./audit");
 require("./stats");
 require("./productSummary");
+require("./bulkProducts");
 
 module.exports = require("./queue");
