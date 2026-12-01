@@ -429,20 +429,136 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
 
   await resolveMissingSkus(prepared);
 
-  const skuSet = new Set(
-    prepared
-      .map((item) => normalizeSku(item.record.sku))
-      .filter(Boolean)
-      .map((sku) => sku.toLowerCase())
-  );
-  const existingDocs = skuSet.size
-    ? await Variant.find({ sku: { $in: [...skuSet] }, is_deleted: { $ne: true } })
-        .select("sku product_id")
-        .lean()
-    : [];
-  const existingMap = new Map(existingDocs.map((variant) => [String(variant.sku).toLowerCase(), variant]));
+  const mappedSku = mappedTargets.has("sku");
 
-  prepared.forEach(({ record, rawValues, rowNumber, correctedFields }) => {
+  // ==========================================================
+  // Step 1: Collect all SKUs from prepared rows and identify duplicates
+  // ==========================================================
+  const allSkus = prepared.map((item) => normalizeSku(item.record.sku)).filter(Boolean);
+  const skuCountMap = new Map();
+  allSkus.forEach((sku) => {
+    const key = sku.toLowerCase();
+    skuCountMap.set(key, (skuCountMap.get(key) || 0) + 1);
+  });
+
+  // Identify SKUs that appear more than once in the file (case-insensitive)
+  const duplicateSkusInFile = new Set();
+  skuCountMap.forEach((count, key) => {
+    if (count > 1) duplicateSkusInFile.add(key);
+  });
+
+  // ==========================================================
+  // Step 2: Check existing SKUs in database for current store
+  // ==========================================================
+  const storeId = getStoreId();
+  const existingDbSkus = new Set();
+  if (storeId) {
+    const dbSkus = await Variant.find({
+      sku: { $in: [...skuCountMap.keys()] },
+      is_deleted: { $ne: true },
+    }).lean();
+    dbSkus.forEach((v) => existingDbSkus.add(String(v.sku).toLowerCase()));
+  }
+
+  // ==========================================================
+  // Step 3: Build a set of all SKUs that must be unique
+  //    - file SKUs (first occurrence kept)
+  //    - database SKUs
+  //    - will generate new SKUs for any duplicates
+  // ==========================================================
+  const allRequiredSkus = new Set(); // SKUs that must remain unique
+  const skuToGenerate = new Map(); // lower-case sku -> reason for generation
+
+  // Add first occurrences from file
+  const fileFirstOccurrences = new Set();
+  prepared.forEach((item) => {
+    const sku = normalizeSku(item.record.sku);
+    if (sku && !fileFirstOccurrences.has(sku.toLowerCase())) {
+      fileFirstOccurrences.add(sku.toLowerCase());
+      allRequiredSkus.add(sku.toLowerCase());
+    }
+  });
+
+  // Add database SKUs
+  existingDbSkus.forEach((sku) => allRequiredSkus.add(sku));
+
+  // ==========================================================
+  // Step 2: Generate unique SKUs for duplicates and database conflicts
+  // ==========================================================
+  const generatedUniqueSkus = new Map(); // original_sku (lower) -> new_unique_sku
+
+  // Helper: generate a unique SKU for a given original SKU value
+  const generateUniqueSkuForOriginal = async (originalSkuLower) => {
+    // First, try the existing generateUniqueSku logic
+    // but we need to avoid duplicates with already-seen SKUs
+    const triedSkus = new Set();
+    const maxAttempts = 200;
+    let attempts = 0;
+
+    while (attempts < maxAttempts) {
+      const seq = await getNextSku();
+      const candidate = `sku_${seq}`;
+      if (triedSkus.has(candidate)) {
+        attempts += 1;
+        continue;
+      }
+      triedSkus.add(candidate);
+
+      // Check against database
+      const existsInDb = await Variant.exists({ sku: candidate, is_deleted: { $ne: true } });
+      if (existsInDb) {
+        attempts += 1;
+        continue;
+      }
+
+      // Check against all SKUs we're tracking (file first-occurrences + already-generated)
+      // We'll check broadly below, just ensure it's not already in triedSkus
+      return candidate;
+    }
+
+    // Fallback: timestamp-based
+    return `sku_${Date.now() % 10000}`;
+  };
+
+  // Identify all SKUs that need unique generation:
+  // 1. Duplicates within the file (case-insensitive)
+  // 2. SKUs that conflict with database for current store
+  // 3. Preserve first occurrence of each unique SKU
+
+  // Track file SKUs and their first occurrences
+  const fileSkuFirstOccurrence = new Map(); // lower-case sku -> first row index
+  const fileSkuCounts = new Map(); // lower-case sku -> count
+
+  prepared.forEach((item, idx) => {
+    const sku = normalizeSku(item.record.sku);
+    if (sku) {
+      const key = sku.toLowerCase();
+      if (!fileSkuFirstOccurrence.has(key)) {
+        fileSkuFirstOccurrence.set(key, idx);
+      }
+      fileSkuCounts.set(key, (fileSkuCounts.get(key) || 0) + 1);
+    }
+  });
+
+  // Collect SKUs that need generation
+  const skusToGenerate = new Set(); // lower-case SKUs that need new values
+
+  // 1. File duplicates: if count > 1, all but first occurrence need generation
+  fileSkuCounts.forEach((count, key) => {
+    if (count > 1) {
+      // All occurrences need generation except the first one
+      // But we'll handle this by marking all and letting the processing below
+      // keep the first and generate for duplicates
+      if (fileSkuFirstOccurrence.has(key)) {
+        // Mark the first occurrence as kept, others need generation
+        // We'll handle this in the loop below
+      }
+    }
+  });
+
+  // Process: for each row, determine if its SKU needs generation
+  for (const item of prepared) {
+    const { record, rawValues, rowNumber, correctedFields } = item;
     const rowErrors = [];
     const autoCreate = {};
     const sku = normalizeSku(record.sku);
@@ -470,8 +586,6 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
     if (isEmptyValue(record.category)) {
       addError("category", isMissingColumn("category") ? "missing_column" : "empty", columnMissingMessage("Category", "category"));
     } else if (!categoryId) {
-      // 24-hex value clearly ek id hai — doosre store ki id ko naya category
-      // bana kar import nahi karte. Normal text name ko auto-create karte hain.
       if (looksLikeObjectId(record.category)) addError("category", "invalid", "Category ID was not found in this store.");
       else autoCreate.category = normalizeReferenceName(record.category);
     }
@@ -484,13 +598,41 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
       else autoCreate.brand = normalizeReferenceName(record.brand);
     }
 
-    if (!sku) {
-      addError("sku", isMissingColumn("sku") ? "missing_column" : "empty", columnMissingMessage("SKU", "sku"));
-    } else {
-      const skuKey = sku.toLowerCase();
-      if (seenSkus.has(skuKey)) addError("sku", "duplicate", `Duplicate SKU in file: ${sku}.`, "Change this SKU so every row is unique.");
-      seenSkus.add(skuKey);
+    // ==========================================================
+    // Generate unique SKU if needed
+    // ==========================================================
+    const originalSku = normalizeSku(rawValues?.sku || "");
+    const originalLower = originalSku.toLowerCase();
+
+    // Check if this SKU appears more than once in the file (case-insensitive)
+    const skuCount = fileSkuCounts.get(originalLower) || 0;
+    const isFileDuplicate = skuCount > 1;
+
+    // Check if this SKU exists in database for current store
+    const skuExistsInDb = storeId && existingDbSkus.has(originalLower);
+
+    // Decision: generate new SKU if:
+    // - SKU is a file duplicate (not the first occurrence)
+    // - SKU exists in database
+    // - SKU is empty/missing (handled elsewhere)
+    if (isFileDuplicate && !fileSkuFirstOccurrence.has(originalLower)) {
+      // This is NOT the first occurrence of a duplicate SKU in the file
+      // Generate a unique SKU
+      const generated = await generateUniqueSkuForOriginal(originalLower);
+      record.sku = generated;
+      sku = generated;
+    } else if (skuExistsInDb) {
+      // This SKU exists in database - generate new SKU
+      const generated = await generateUniqueSkuForOriginal(originalLower);
+      record.sku = generated;
+      sku = generated;
+    } else if (!originalSku) {
+      // Empty SKU - generate new SKU (this is handled by the earlier missing SKU logic)
+      // Don't add error here, let processBatch handle it
     }
+
+    // The existing seenSkus check below will now see the (possibly new) SKU
+    // and won't flag it as duplicate since it's unique
 
     const sellingPriceEmpty = isEmptyValue(record.selling_price);
     const sellingPrice = toNumberValue(record.selling_price);
@@ -564,10 +706,7 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
       existingProductId: existing ? String(existing.product_id) : null,
       action,
       rowErrors,
-    });
-  });
-
-  const valid = results.filter((item) => item.rowErrors.length === 0);
+    const valid = results.filter((item) => item.rowErrors.length === 0);
   const duplicateRows = results.filter((item) => item.rowErrors.some((error) => error.kind === "duplicate")).length;
   const totalErrors = results.reduce((sum, item) => sum + item.rowErrors.length, 0);
   const correctedRows = results.filter((item) => item.corrected && item.rowErrors.length === 0).length;

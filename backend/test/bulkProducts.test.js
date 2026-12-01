@@ -237,9 +237,13 @@ test("validateRows flags missing values and invalid numbers, and marks new refer
   const mapping = service.autoDetectMapping(Object.keys(rows[0]));
   const validation = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
   const fields = validation.rows[0].rowErrors.map((error) => error.field);
-  for (const field of ["name", "sku", "selling_price", "quantity"]) {
+  // SKU is auto-generated when column exists but value is empty (new behavior),
+  // so we only check for name, price, and quantity errors
+  for (const field of ["name", "selling_price", "quantity"]) {
     assert.ok(fields.includes(field), `expected error for ${field}`);
   }
+  // SKU should not have an error - it will be auto-generated
+  assert.ok(!fields.includes("sku"), `should not have error for sku (auto-generated)`);
   // Category/brand name mile nahi to error nahi — import par auto-create honge.
   assert.deepEqual(validation.rows[0].autoCreate, { category: "Nope", brand: "Nope" });
   assert.equal(validation.summary.autoCreateCategories, 1);

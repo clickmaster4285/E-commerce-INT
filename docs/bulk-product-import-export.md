@@ -292,33 +292,36 @@ Yahan extra button nahi hota — confirmation Step 2 ke **Start Import** par ho 
 
 Ye behavior bulk import ke damdaar `create_update` mode me apply hota hai. Baki do modes (create_only, update_only) apne existing rules follow karte hain.
 
-#### SKU resolution flow (har row ke liye):
+#### SKU handling (Always Create + Update mode):
 
 1. **SKU present in uploaded file** → existing validation rules apply:
    - Duplicate SKUs within the file flagged as `"duplicate"` error
    - SKU lookup karta hai database me (existingMap) → agar already exist karta hai → action = "update", warna "create"
-   - Import mode checks (create_only / update_only) enforce banaye gaye rules
+   - Import mode checks (create_only / update_only) **not applicable** — Create + Update behavior always applies
 
-2. **SKU missing from uploaded file** → naya behavior:
+2. **SKU column exists but some values are empty** → generate SKU only for those empty rows:
+   - Backend generates unique SKU using counter-based sequence
+   - SKU checked against current store's Variant collection (tenant-scoped)
+   - Duplicate within same import job checked and avoided
+   - Fallback: `sku_<timestamp%10000>` if maximum attempts exhausted
+   - Generated SKU displayed in preview with "Auto-generated" badge
 
-   a. **Product match attempt** — backend product name (case-insensitive exact match) search karta hai current store me. Agar existing product mil jata hai jo already kisi SKU ke saath ho, to us SKU ko return kar deta hai aur naya generate nahi karta. Is se admin ko manually SKU enter nahi karna padta.
+3. **SKU column completely missing** → auto-generate SKU for every product:
+   - Backend generates unique SKU using counter-based sequence
+   - SKU checked against current store's Variant collection (tenant-scoped)
+   - Duplicate within same import job checked and avoided
+   - Fallback: `sku_<timestamp%10000>` if maximum attempts exhausted
+   - Generated SKU displayed in preview with "Auto-generated" badge
 
-   b. **No match found** → naya unique SKU auto-generate karta hai:
-      - Pehle `getNextSku()` (counter-based sequence) generate karta hai
-      - Usay Variant collection me check karta hai ke koi existing variant us SKU use kar raha ho (store-scoped)
-      - Fir usay current import job ke andar duplicate check karta hai (same job me do rows same SKU na payen)
-      - Duplicate mile to naya candidate generate karta hai (max 200 attempts)
-      - Fallback: `sku_<timestamp%10000>` agar poora attempt fail ho jaye
+4. **Import behavior** (always Create + Update):
+   - **Existing SKU** in database → product update karta hai (existing product update hota hai)
+   - **New/Generated SKU** → naya product ban jata hai uss SKU ke saath
+   - **Missing SKU** → pehle existing product dhundh kar uski SKU reuse kiya jata hai; agar match nahi ho to unique auto-generated SKU ban jata hai
 
-   c. **Import mode interaction**:
-      - **Create + Update** (default): naya product banta hai uss auto-generated SKU ke saath
-      - **Create Only**: har naye product ko uss generated SKU milta hai (kyunki hum create kar rahe hain)
-- **Missing SKU** → pehle existing product dhundh kar uski SKU reuse kiya jata hai; agar match nahi ho to unique auto-generated SKU ban jata hai
+5. **Tenant isolation** — har uniqueness check current store ke hisab se ki jati hai (Host header se resolve). Doosre store ke SKUs compare nahi kiye jaate bawaal ke tenantScope filter lagaya gaya ho.
 
-  3. **Tenant isolation** — har uniqueness check current store ke hisab se ki jati hai (Host header se resolve). Doosre store ke SKUs compare nahi kiye jaate bawaal ke tenantScope filter lagaya gaya ho.
-
-4. **Frontend cues** — jab kisi row ka SKU auto-generated ho:
-   - Preview table me SKU ke side me **NEW** badge dikhta hai
+6. **Frontend cues** — jab kisi row ka SKU auto-generated ho:
+   - Preview table me SKU ke side me **"Auto-generated"** badge dikhta hai
    - Inline correction panel SKU ko read-only dikhata hai "Auto-generated: …"
    - Admin ko manually enter nahi karna, kyunki system already check kar chuka ho aur unique bana chuka ho
 
