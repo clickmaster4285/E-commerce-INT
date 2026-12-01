@@ -133,12 +133,18 @@ function anchorBar(anchor) {
 /* ── Move limits ("Move left / right" % · "Move up / down" px) ──
    Surface = jiske andar element rehna chahiye: product card › section › area ka bar.
    Room = element ki asli jagah (translate hata kar) se surface ke kinaron tak. */
+const BOX_SURFACES = ["panel", "sidebar", "lineItem", "toolbar", "deal", "emptyState", "gallery"].map((p) => `[data-sf-part="${p}"]`).join(",");
+
 function surfaceOf(el) {
   const card = el.parentElement?.closest("[data-sf-part=\"card\"]");
   if (card) return card;
   const anchor = el.closest("[data-sf-section],[data-sf-anchor]");
   if (!anchor || anchor === el) return null;
+  // Page parts (product / cart / checkout …): sabse qareeb box part (panel, sidebar, row …), warna poora page
+  const box = el.parentElement?.closest(BOX_SURFACES);
+  if (box && anchor.contains(box) && box.closest("[data-sf-section],[data-sf-anchor]") === anchor) return box;
   if (anchor.hasAttribute("data-sf-section")) return anchor;
+  if (anchor.dataset.sfAnchor === "main") return anchor;
   const bar = anchorBar(anchor);
   return bar && bar !== el && bar.contains(el) ? bar : null;
 }
@@ -191,6 +197,23 @@ function computePartsIndex() {
     out[id] = ids.slice(0, 24);
   }
   return out;
+}
+
+/** Page ke apne parts (product / cart / checkout … — <main> me, kisi section ke bahar) + kaun se areas page par hain */
+function computePageIndex() {
+  const main = document.querySelector("[data-sf-anchor=\"main\"]");
+  const ids = [];
+  if (main) {
+    for (const p of main.querySelectorAll("[data-sf-part]")) {
+      // Product page ke blocks (description, reviews …) bhi page ke parts — main ki CSS unhe bhi pakadti hai
+      const owner = p.closest("[data-sf-section],[data-sf-anchor]");
+      if (owner !== main && !owner?.dataset.sfSection?.startsWith("product:")) continue;
+      const name = p.dataset.sfPart;
+      if (/^[a-z][a-zA-Z0-9]{0,30}$/.test(name) && !ids.includes(name)) ids.push(name);
+    }
+  }
+  const anchors = ["filters"].filter((a) => document.querySelector(`[data-sf-anchor="${a}"]`));
+  return { main: ids.slice(0, 60), anchors };
 }
 
 function InlineTextEditor({ el, field, onDone }) {
@@ -506,8 +529,9 @@ export default function VisualEditor() {
 
   // Editor list ke liye: har section ke parts (theme badle / data aaye to dobara)
   useEffect(() => {
-    const send = () => sendToEditor("parts:index", { sections: computePartsIndex() });
-    const timers = [setTimeout(send, 80), setTimeout(send, 1500)];
+    const send = () => sendToEditor("parts:index", { sections: computePartsIndex(), ...computePageIndex() });
+    // Product / cart jaise pages ka data der se aata hai → 4s par bhi
+    const timers = [setTimeout(send, 80), setTimeout(send, 1500), setTimeout(send, 4000)];
     return () => timers.forEach(clearTimeout);
   }, [theme, pathname]);
 

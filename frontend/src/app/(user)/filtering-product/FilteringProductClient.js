@@ -488,6 +488,7 @@ function FilteringContent() {
         {tpl.showBreadcrumb !== false && (
         <nav
           aria-label="Breadcrumb"
+          data-sf-part="breadcrumb"
           className="mb-3 flex items-center gap-1.5 pl-3 text-[0.6875rem] text-user-fg-muted lg:mb-4 lg:text-xs"
         >
           <Link href="/" className="transition hover:text-user-accent">
@@ -502,17 +503,17 @@ function FilteringContent() {
 
         {/* STORE EDITOR BANNER (template) */}
         {tpl.showBanner && (tpl.bannerImage || tpl.bannerHeading) ? (
-          <div className="relative mb-4 overflow-hidden rounded-2xl border border-user-line bg-user-card lg:ms-3">
+          <div data-sf-part="panel" className="relative mb-4 overflow-hidden rounded-2xl border border-user-line bg-user-card lg:ms-3">
             {tpl.bannerImage ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={assetSrc(tpl.bannerImage)} alt="" className="h-36 w-full object-cover sm:h-48 lg:h-56" />
+              <img data-sf-part="image" src={assetSrc(tpl.bannerImage)} alt="" className="h-36 w-full object-cover sm:h-48 lg:h-56" />
             ) : (
               <div className="h-28 w-full bg-user-accent-soft sm:h-32" />
             )}
             {tpl.bannerHeading || tpl.bannerText ? (
               <div className={`absolute inset-0 flex flex-col justify-center px-5 sm:px-8 ${tpl.bannerImage ? "bg-gradient-to-r from-black/55 to-transparent text-white" : "text-user-fg"}`}>
-                {tpl.bannerHeading ? <h2 className="text-xl font-black sm:text-3xl">{tpl.bannerHeading}</h2> : null}
-                {tpl.bannerText ? <p className="mt-1.5 max-w-xl text-sm opacity-90">{tpl.bannerText}</p> : null}
+                {tpl.bannerHeading ? <h2 data-sf-part="sectionTitle" className="text-xl font-black sm:text-3xl">{tpl.bannerHeading}</h2> : null}
+                {tpl.bannerText ? <p data-sf-part="pageText" className="mt-1.5 max-w-xl text-sm opacity-90">{tpl.bannerText}</p> : null}
               </div>
             ) : null}
           </div>
@@ -538,6 +539,7 @@ function FilteringContent() {
               value={sortBy}
               onChange={(e) => changeSort(e.target.value)}
               aria-label="Sort products"
+              data-sf-part="input"
               className="h-9 cursor-pointer rounded-full border border-user-line bg-user-card px-3 text-[0.6875rem] font-bold text-user-fg-secondary outline-none transition hover:border-user-accent/50 focus:border-user-accent lg:text-xs"
             >
               <option value="featured">Featured</option>
@@ -563,6 +565,7 @@ function FilteringContent() {
           <div dir={dir} className="w-full min-w-0 flex-1">
             {/* MOBILE FILTER TRIGGER */}
             <div
+              data-sf-part="toolbar"
               className={`mb-4 flex items-center justify-between gap-3 ${
                 desktopSidebar ? "lg:hidden" : ""
               }`}
@@ -570,6 +573,7 @@ function FilteringContent() {
               <button
                 type="button"
                 onClick={() => setFiltersOpen(true)}
+                data-sf-part="secondaryButton"
                 className="inline-flex items-center gap-2 rounded-xl border border-user-line bg-user-card px-3.5 py-2 text-[0.75rem] font-bold text-user-fg"
               >
                 <SlidersHorizontal size={14} className="text-user-accent" />
@@ -580,7 +584,7 @@ function FilteringContent() {
                   </span>
                 ) : null}
               </button>
-              <span className="text-[0.6875rem] font-semibold text-user-fg-subtle">
+              <span data-sf-part="pageText" className="text-[0.6875rem] font-semibold text-user-fg-subtle">
                 {showingViews
                   ? showAllCategoriesView
                     ? `${categories.length} categories`

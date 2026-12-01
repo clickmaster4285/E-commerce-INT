@@ -38,6 +38,12 @@ export const useThemeEditorStore = create((set, get) => ({
   // Preview se: har section me kaun se parts hain { [sectionId]: ["heading", "card", …] } (draft / undo ka hissa nahi)
   partsIndex: {},
   setPartsIndex: (partsIndex) => set({ partsIndex }),
+  // Preview ke current page ke apne parts (<main>, section ke bahar) + page par maujood areas (filters …)
+  pageParts: { main: [], anchors: [] },
+  setPageParts: (pageParts) => set({ pageParts }),
+  // Preview abhi kis page type par hai ("product", "cart", "category" …) — page parts ki keys isi scope me
+  previewScope: "home",
+  setPreviewScope: (previewScope) => set({ previewScope }),
   // Preview ne naapa: selected element kitna khisak sakta hai (surface ke andar) — { key, x: [min%, max%], y: [minPx, maxPx] }
   moveRoom: null,
   setMoveRoom: (moveRoom) => set({ moveRoom }),

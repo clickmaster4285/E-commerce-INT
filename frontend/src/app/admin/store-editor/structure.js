@@ -280,6 +280,81 @@ const PART_ITEM = Object.fromEntries(
   ["footer", "filters"].map((area) => [area, Object.fromEntries(AREAS[area].children.flatMap((c) => c.parts.map((p) => [p, c.id])))]),
 );
 
+// ── Page parts (product / category / cart / checkout … — <main> ke andar, section ke bahar) ──
+// Ek part badlo → us page type ke HAR page par (har product page, har category page …)
+const TEXTX = (part, size, range) => [...TEXT(part, size, range), S(part, "textAlign", "Alignment"), ...MOVE(part), HIDE(part)];
+const BUTTON = (part, size = 14) => [
+  S(part, "background", "Button color"),
+  S(part, "color", "Text color"),
+  S(part, "fontSize", "Text size", { fallback: size, range: [10, 24] }),
+  S(part, "fontWeight", "Thickness"),
+  S(part, "radius", "Rounded corners", { fallback: 8, range: [0, 40] }),
+  S(part, "borderColor", "Border color"),
+  S(part, "height", "Height", { fallback: 44, range: [28, 72] }),
+  ...MOVE(part),
+  HIDE(part),
+];
+const BOX = (part) => [
+  S(part, "background", "Background color"),
+  S(part, "radius", "Rounded corners", { fallback: 12, range: [0, 40] }),
+  S(part, "borderColor", "Border color"),
+  S(part, "shadow", "Shadow"),
+  { part, prop: "padding", sides: ["t", "r", "b", "l"], label: "Inner space", range: [0, 64] },
+  HIDE(part),
+];
+const PICTURE = (part, height) => [
+  ...(height ? [S(part, "height", "Height", { fallback: height, range: [60, 900] })] : []),
+  S(part, "radius", "Rounded corners", { fallback: 8, range: [0, 40] }),
+  S(part, "borderColor", "Border color"),
+  S(part, "background", "Background color"),
+  HIDE(part),
+];
+
+export const PAGE_PARTS = {
+  breadcrumb: { label: "Breadcrumb", controls: [S("breadcrumb", "fontSize", "Text size", { fallback: 12, range: [9, 20] }), S("breadcrumb", "color", "Color"), ...MOVE("breadcrumb"), HIDE("breadcrumb")] },
+  pageTitle: { label: "Page title", controls: TEXTX("pageTitle", 24, [14, 64]) },
+  brand: { label: "Brand name", controls: TEXTX("brand", 12, [9, 28]) },
+  rating: { label: "Rating", controls: [S("rating", "scale", "Size"), S("rating", "color", "Text color"), ...MOVE("rating"), HIDE("rating")] },
+  price: { label: "Price", controls: TEXTX("price", 20, [10, 48]) },
+  oldPrice: { label: "Old price", controls: TEXTX("oldPrice", 14, [9, 32]) },
+  discount: { label: "Discount", controls: [...TEXT("discount", 12, [9, 28]), S("discount", "background", "Background color"), ...MOVE("discount"), HIDE("discount")] },
+  stock: { label: "Stock status", controls: [...TEXT("stock", 12, [9, 24]), S("stock", "background", "Background color"), ...MOVE("stock"), HIDE("stock")] },
+  gallery: { label: "Main image", controls: PICTURE("gallery", 480) },
+  thumb: { label: "Thumbnails", controls: [S("thumb", "scale", "Size"), ...PICTURE("thumb")] },
+  label: { label: "Field labels", controls: TEXTX("label", 13, [9, 24]) },
+  optionButton: { label: "Option buttons", controls: BUTTON("optionButton", 13) },
+  quantity: { label: "Quantity box", controls: [S("quantity", "background", "Background color"), S("quantity", "color", "Text color"), S("quantity", "radius", "Rounded corners", { fallback: 8, range: [0, 30] }), S("quantity", "borderColor", "Border color"), S("quantity", "scale", "Size"), HIDE("quantity")] },
+  primaryButton: { label: "Main button", controls: BUTTON("primaryButton") },
+  secondaryButton: { label: "Second button", controls: BUTTON("secondaryButton") },
+  iconButton: { label: "Icon buttons", controls: [S("iconButton", "scale", "Size"), S("iconButton", "color", "Icon color"), S("iconButton", "background", "Background color"), S("iconButton", "radius", "Rounded corners", { fallback: 999, range: [0, 30] }), HIDE("iconButton")] },
+  deal: { label: "Deal boxes", controls: BOX("deal") },
+  tabs: { label: "Tabs", controls: [S("tabs", "fontSize", "Text size", { fallback: 14, range: [10, 24] }), S("tabs", "color", "Text color"), S("tabs", "gapX", "Gap between tabs", { fallback: 12, range: [0, 48] }), HIDE("tabs")] },
+  sectionTitle: { label: "Box titles", controls: TEXTX("sectionTitle", 16, [11, 40]) },
+  pageText: { label: "Text", controls: TEXTX("pageText", 14, [10, 28]) },
+  link: { label: "Links", controls: [...TEXT("link", 13, [10, 24]), HIDE("link")] },
+  badge: { label: "Badges", controls: [...TEXT("badge", 11, [8, 20]), S("badge", "background", "Background color"), S("badge", "radius", "Rounded corners", { fallback: 999, range: [0, 20] }), HIDE("badge")] },
+  toolbar: { label: "Toolbar", controls: BOX("toolbar") },
+  input: { label: "Form fields", controls: [S("input", "background", "Background color"), S("input", "color", "Text color"), S("input", "borderColor", "Border color"), S("input", "radius", "Rounded corners", { fallback: 8, range: [0, 30] }), S("input", "height", "Height", { fallback: 40, range: [28, 64] }), S("input", "fontSize", "Text size", { fallback: 14, range: [10, 22] })] },
+  lineItem: { label: "Item rows", controls: BOX("lineItem") },
+  lineImage: { label: "Item images", controls: [S("lineImage", "scale", "Size"), ...PICTURE("lineImage")] },
+  lineName: { label: "Item names", controls: TEXTX("lineName", 14, [10, 28]) },
+  summaryRow: { label: "Summary rows", controls: [...TEXT("summaryRow", 14, [10, 24]), HIDE("summaryRow")] },
+  total: { label: "Total", controls: [...TEXT("total", 16, [11, 36]), S("total", "background", "Background color")] },
+  image: { label: "Images", controls: PICTURE("image") },
+  panel: { label: "Boxes", controls: BOX("panel") },
+  sidebar: { label: "Sidebar", controls: BOX("sidebar") },
+  emptyState: { label: "Empty message", controls: BOX("emptyState") },
+  pagination: { label: "Pagination", controls: [S("pagination", "fontSize", "Text size", { fallback: 13, range: [10, 22] }), S("pagination", "color", "Text color"), ...MOVE("pagination"), HIDE("pagination")] },
+  // Shared components (SectionHeading, ProductCard) page par bhi
+  heading: { label: "Heading", controls: TEXTX("heading", 22, [12, 64]) },
+  text: { label: "Heading subtitle", controls: TEXTX("text", 14, [10, 32]) },
+  button: { label: "“View all” links", controls: SECTION_PARTS.button.controls },
+  card: SECTION_PARTS.card,
+  ...Object.fromEntries(CARD_PARTS.map((p) => [p, SECTION_PARTS[p]])),
+};
+// List ka order (sirf jo page par milein); cards ke hisse "Product cards ▸" ke andar
+export const PAGE_PART_ORDER = Object.keys(PAGE_PARTS).filter((p) => !CARD_PARTS.includes(p));
+
 /* ── Selection ──
    { kind: "area", area }            (Header, Footer, Announcement bar, Navigation bar)
    { kind: "areaItem", area, item }  (Header › Logo, Footer › Columns)
@@ -297,6 +372,7 @@ export function selectionKey(sel, pageScope = "home") {
     return partKey("*", AREAS[sel.area].anchor, item?.parts?.[0] || sel.item);
   }
   if (sel.kind === "sectionPart") return partKey(pageScope, `s:${sel.id}`, sel.part);
+  if (sel.kind === "pagePart") return partKey(sel.scope, "a:main", sel.part);
   // Apna tab (block) → preview me tabs highlight (jin sections me tabs nahi, wahan kuch nahi milta)
   if (sel.kind === "block") return partKey(pageScope, `s:${sel.id}`, "tab");
   return null;
@@ -304,8 +380,10 @@ export function selectionKey(sel, pageScope = "home") {
 
 /** Preview click (element key) → list selection (ya null) */
 export function selectionFromKey(key) {
-  const [, anchor, path = ""] = String(key || "").split("~");
+  const [scope, anchor, path = ""] = String(key || "").split("~");
   const part = path.startsWith("@") ? path.slice(1) : null;
+  // Page ka apna part (product / cart / checkout … page)
+  if (anchor === "a:main") return part && PAGE_PARTS[part] && scope && scope !== "*" ? { kind: "pagePart", scope, part } : null;
   const area = ANCHOR_AREA[anchor];
   if (area) {
     if (!part || part === AREAS[area].root) return { kind: "area", area };
@@ -316,6 +394,8 @@ export function selectionFromKey(key) {
   if (anchor?.startsWith("s:")) {
     const id = anchor.slice(2);
     const m = /^product:(info|below):([a-z0-9_-]+)$/.exec(id);
+    // Block ke andar page part (box title, text …) → wahi page part; warna poora block
+    if (m && part && PAGE_PARTS[part]) return { kind: "pagePart", scope, part };
     if (m) return { kind: "productBlock", zone: m[1], id: m[2] };
     if (TAB_PARTS.includes(part)) return { kind: "sectionPart", id, part: "tabs" };
     return part && SECTION_PARTS[part] ? { kind: "sectionPart", id, part } : { kind: "section", id };
@@ -325,4 +405,6 @@ export function selectionFromKey(key) {
 
 /** Control ki element key */
 export const controlKey = (sel, part, pageScope = "home") =>
-  sel.kind === "sectionPart" || sel.kind === "section" ? partKey(pageScope, `s:${sel.id}`, part) : partKey("*", AREAS[sel.area].anchor, part);
+  sel.kind === "pagePart"
+    ? partKey(sel.scope, "a:main", part)
+    : sel.kind === "sectionPart" || sel.kind === "section" ? partKey(pageScope, `s:${sel.id}`, part) : partKey("*", AREAS[sel.area].anchor, part);

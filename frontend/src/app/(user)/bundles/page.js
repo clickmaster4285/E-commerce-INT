@@ -22,10 +22,10 @@ export default function BundlesPage() {
             <Layers size={18} className="text-white" />
           </span>
           <div>
-            <h1 className="text-lg sm:text-xl font-black uppercase tracking-wider">
+            <h1 data-sf-part="pageTitle" className="text-lg sm:text-xl font-black uppercase tracking-wider">
               Bundle Deals
             </h1>
-            <p className="text-[0.6875rem] sm:text-xs text-user-fg-subtle font-semibold">
+            <p data-sf-part="pageText" className="text-[0.6875rem] sm:text-xs text-user-fg-subtle font-semibold">
               Combo packs — buy together and save
             </p>
           </div>
@@ -46,20 +46,21 @@ export default function BundlesPage() {
             ))}
           </div>
         ) : bundles.length === 0 ? (
-          <div className="rounded-2xl border-2 border-dashed border-user-line bg-user-card p-10 sm:p-14 flex flex-col items-center text-center">
+          <div data-sf-part="emptyState" className="rounded-2xl border-2 border-dashed border-user-line bg-user-card p-10 sm:p-14 flex flex-col items-center text-center">
             <span className="w-14 h-14 rounded-2xl bg-user-hover flex items-center justify-center mb-4">
               <PackageOpen size={26} className="text-user-accent" />
             </span>
-            <h2 className="text-sm sm:text-base font-black uppercase tracking-wider mb-1">
+            <h2 data-sf-part="sectionTitle" className="text-sm sm:text-base font-black uppercase tracking-wider mb-1">
               {isError ? "Could not load bundles" : "No bundle deals yet"}
             </h2>
-            <p className="text-xs sm:text-[0.8125rem] text-user-fg-subtle max-w-sm">
+            <p data-sf-part="pageText" className="text-xs sm:text-[0.8125rem] text-user-fg-subtle max-w-sm">
               {isError
                 ? "Something went wrong. Please try again later."
                 : "New combo deals will appear here as soon as they go live."}
             </p>
             <Link
               href="/"
+              data-sf-part="primaryButton"
               className="mt-5 px-5 h-10 rounded-xl bg-user-accent text-user-accent-fg text-xs font-black uppercase tracking-wider flex items-center justify-center hover:brightness-110 transition"
             >
               Continue Shopping

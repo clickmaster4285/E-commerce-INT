@@ -80,6 +80,7 @@ export default function AllDealsResults({ deals = [], isLoading = false, onClear
         <button
           type="button"
           onClick={onClear}
+          data-sf-part="secondaryButton"
           className="inline-flex items-center gap-1.5 rounded-xl border border-user-line px-3 py-1.5 text-[0.6875rem] font-bold uppercase tracking-wider text-user-fg-muted transition-colors hover:border-user-accent hover:text-user-accent"
         >
           <RotateCcw size={12} />
@@ -88,10 +89,10 @@ export default function AllDealsResults({ deals = [], isLoading = false, onClear
       </SectionHeading>
 
       {deals.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-user-line bg-user-card px-4 py-12 text-center">
+        <div data-sf-part="emptyState" className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-user-line bg-user-card px-4 py-12 text-center">
           <Tag size={30} className="text-user-fg-subtle" />
-          <p className="text-sm font-bold text-user-fg">No active deals</p>
-          <p className="text-[0.6875rem] text-user-fg-muted">Check back soon for exciting offers!</p>
+          <p data-sf-part="sectionTitle" className="text-sm font-bold text-user-fg">No active deals</p>
+          <p data-sf-part="pageText" className="text-[0.6875rem] text-user-fg-muted">Check back soon for exciting offers!</p>
         </div>
       ) : (
         <>
@@ -104,6 +105,7 @@ export default function AllDealsResults({ deals = [], isLoading = false, onClear
                   type="button"
                   onClick={() => onSelectDeal?.(deal)}
                   title={deal.name || "Deal"}
+                  data-sf-part="panel"
                   className="group relative rounded-2xl border-2 border-user-line bg-user-card p-4 text-left hover:border-orange-500/50 hover:shadow-2xl hover:-translate-y-1 transition-all duration-300"
                 >
                   <div className="absolute top-2 right-2 bg-gradient-to-r from-red-500 to-orange-600 text-white px-2 py-1 rounded-lg font-black text-[0.625rem] uppercase shadow-lg">
@@ -112,7 +114,7 @@ export default function AllDealsResults({ deals = [], isLoading = false, onClear
                   <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-orange-500/10 to-red-500/10 flex items-center justify-center mb-3">
                     <Flame size={24} className="text-orange-500" />
                   </div>
-                  <h3 className="text-sm font-black text-user-fg mb-1.5 pr-16">
+                  <h3 data-sf-part="lineName" className="text-sm font-black text-user-fg mb-1.5 pr-16">
                     {deal.name}
                   </h3>
                   <p className="text-xs text-user-fg-muted mb-3 line-clamp-2">

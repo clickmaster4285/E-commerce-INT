@@ -12,7 +12,7 @@ import { useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
 import { ArrowDown, ArrowUp, ChevronRight, Eye, EyeOff, GripVertical, Plus } from "lucide-react";
 import { useThemeEditorStore, defaultsOf, randomId } from "../useThemeEditorStore";
-import { AREAS, CARD_PARTS, SECTION_PARTS, SECTION_PART_ORDER, TOP_AREAS } from "../structure";
+import { AREAS, CARD_PARTS, PAGE_PARTS, PAGE_PART_ORDER, SECTION_PARTS, SECTION_PART_ORDER, TOP_AREAS } from "../structure";
 import { blockTitle, catalogOf, sectionLabel } from "./sectionCatalog";
 import { isVisible, useHeaderLayout } from "./PartPanel";
 import { zoneOf } from "@/storefront/headerLayout";
@@ -288,6 +288,68 @@ function SectionNode({ id, section, label, schema, selected, open, onToggle, isF
         </Children>
       ) : null}
     </Reorder.Item>
+  );
+}
+
+/* ── Product / category / cart / checkout … page ke apne parts (preview me jo mile) ──
+   Click → right side controls; badlav us page type ke HAR page par lagta hai. */
+export function PagePartsList() {
+  const select = useThemeEditorStore((s) => s.select);
+  const selected = useThemeEditorStore((s) => s.selected);
+  const pageParts = useThemeEditorStore((s) => s.pageParts);
+  const scope = useThemeEditorStore((s) => s.previewScope);
+  const [cardsOpen, setCardsOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const found = pageParts?.main || [];
+  const parts = PAGE_PART_ORDER.filter((p) => found.includes(p));
+  const cardParts = CARD_PARTS.filter((p) => found.includes(p));
+  const isActive = (part) => selected?.kind === "pagePart" && selected.scope === scope && selected.part === part;
+  const pick = (part) => select({ kind: "pagePart", scope, part });
+  const cardsShown = cardsOpen || (selected?.kind === "pagePart" && cardParts.includes(selected.part));
+  const hasFilters = pageParts?.anchors?.includes("filters");
+  const filtersShown = filtersOpen || (selected?.kind === "areaItem" && selected.area === "filters");
+  return (
+    <div className="space-y-0.5">
+      {hasFilters ? (
+        <ul className="mb-0.5 space-y-0.5">
+          <AreaNode area="filters" selected={selected} open={filtersShown} onToggle={() => setFiltersOpen((o) => !o)} />
+        </ul>
+      ) : null}
+      {parts.length ? (
+        <ul className="space-y-0.5">
+          {parts.map((part) =>
+            part === "card" && cardParts.length ? (
+              <li key={part}>
+                <div className={rowCls(isActive(part))}>
+                  <Caret open={cardsShown} onClick={() => setCardsOpen((o) => !o)} label="Product cards" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      pick(part);
+                      setCardsOpen(true);
+                    }}
+                    className="flex min-w-0 flex-1 items-center py-1 text-start"
+                  >
+                    <span className={`truncate text-[13px] ${isActive(part) ? "font-semibold text-accent" : "text-fg-secondary"}`}>Product cards</span>
+                  </button>
+                </div>
+                {cardsShown ? (
+                  <Children>
+                    {cardParts.map((cp) => (
+                      <ChildRow key={cp} label={PAGE_PARTS[cp].label} active={isActive(cp)} onClick={() => pick(cp)} />
+                    ))}
+                  </Children>
+                ) : null}
+              </li>
+            ) : (
+              <ChildRow key={part} label={PAGE_PARTS[part].label} active={isActive(part)} onClick={() => pick(part)} />
+            ),
+          )}
+        </ul>
+      ) : (
+        <p className="px-1 py-2 text-[11px] text-fg-muted">Nothing to edit found on this page yet. Wait for the preview to load, or click something in the preview.</p>
+      )}
+    </div>
   );
 }
 

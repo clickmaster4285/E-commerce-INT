@@ -201,7 +201,7 @@ function useStickyBar() {
 const Breadcrumb = memo(({ categoryId, categoryName, productName }) => {
   const { t } = useTranslation();
   return (
-    <nav className="flex items-center gap-1 text-xs text-user-fg-muted flex-wrap py-3">
+    <nav data-sf-part="breadcrumb" className="flex items-center gap-1 text-xs text-user-fg-muted flex-wrap py-3">
       <Link href="/" className="text-user-accent hover:underline">{t("mobileNav.home")}</Link>
       {categoryName && (
         <>
@@ -235,8 +235,8 @@ function ReviewComment({ comment }) {
   if (!comment) return null;
   return (
     <div>
-      <p className={`whitespace-pre-line break-words text-sm leading-[1.6] text-user-fg-secondary ${expanded ? "" : "line-clamp-4"}`}>{comment}</p>
-      {comment.length > 220 && <button type="button" onClick={() => setExpanded((value) => !value)} className="mt-1 min-h-9 text-xs font-semibold text-user-accent hover:underline">{expanded ? t("admin.reviews.ui.readLess") : t("admin.reviews.ui.readMore")}</button>}
+      <p data-sf-part="pageText" className={`whitespace-pre-line break-words text-sm leading-[1.6] text-user-fg-secondary ${expanded ? "" : "line-clamp-4"}`}>{comment}</p>
+      {comment.length > 220 && <button type="button" data-sf-part="link" onClick={() => setExpanded((value) => !value)} className="mt-1 min-h-9 text-xs font-semibold text-user-accent hover:underline">{expanded ? t("admin.reviews.ui.readLess") : t("admin.reviews.ui.readMore")}</button>}
     </div>
   );
 }
@@ -394,6 +394,7 @@ const Gallery = memo(({ productName, mainImage, images, onImageSelect, stock, on
       <div className="product-gallery-main relative">
       <div
         ref={imageFrameRef}
+        data-sf-part="gallery"
         className="group relative aspect-square cursor-crosshair overflow-hidden border border-user-line bg-white"
         onClick={() => mainImage && onZoom(mainImage)}
         onMouseEnter={handleMouseEnter}
@@ -411,10 +412,10 @@ const Gallery = memo(({ productName, mainImage, images, onImageSelect, stock, on
           className="object-contain"
         />
         {stock === 0 && (
-          <span className="absolute top-3 left-3 bg-user-danger text-white text-[11px] font-bold px-2.5 py-1">{t("admin.productDetail.page.outOfStock")}</span>
+          <span data-sf-part="stock" className="absolute top-3 left-3 bg-user-danger text-white text-[11px] font-bold px-2.5 py-1">{t("admin.productDetail.page.outOfStock")}</span>
         )}
         {stock > 0 && stock < 5 && (
-          <span className="absolute top-3 left-3 bg-user-danger text-white text-[11px] font-bold px-2.5 py-1">Only {stock} left</span>
+          <span data-sf-part="stock" className="absolute top-3 left-3 bg-user-danger text-white text-[11px] font-bold px-2.5 py-1">Only {stock} left</span>
         )}
         <div
           ref={lensRef}
@@ -446,6 +447,7 @@ const Gallery = memo(({ productName, mainImage, images, onImageSelect, stock, on
         <div className="relative mt-2 flex items-center gap-1">
           <button
             type="button"
+            data-sf-part="iconButton"
             onClick={() => stepImage(-1)}
             aria-label={t("admin.productDetail.page.previousImage")}
             className="flex h-12 w-6 shrink-0 items-center justify-center text-user-fg-muted hover:text-user-accent"
@@ -458,6 +460,7 @@ const Gallery = memo(({ productName, mainImage, images, onImageSelect, stock, on
                 key={i}
                 type="button"
                 data-img-url={url}
+                data-sf-part="thumb"
                 onClick={() => onImageSelect(url)}
                 aria-label={t("admin.productDetail.page.productImageNumber", { number: i + 1 })}
                 aria-current={url === mainImage}
@@ -469,6 +472,7 @@ const Gallery = memo(({ productName, mainImage, images, onImageSelect, stock, on
           </div>
           <button
             type="button"
+            data-sf-part="iconButton"
             onClick={() => stepImage(1)}
             aria-label={t("admin.productDetail.page.nextImage")}
             className="flex h-12 w-6 shrink-0 items-center justify-center text-user-fg-muted hover:text-user-accent"
@@ -534,14 +538,15 @@ const StickyBar = memo(({ show, name, price, qty, stock, onAdd, isAdded }) => {
   const { t } = useTranslation();
   if (!show) return null;
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-user-line bg-user-card shadow-2xl md:hidden" style={{ animation: "slideUp .25s ease" }}>
+    <div data-sf-part="panel" className="fixed bottom-0 left-0 right-0 z-40 border-t border-user-line bg-user-card shadow-2xl md:hidden" style={{ animation: "slideUp .25s ease" }}>
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-3">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[11px] text-user-fg-muted">{name}</p>
-          <p className="text-base font-bold text-user-accent">Rs. {(price * qty).toLocaleString()}</p>
+          <p data-sf-part="pageText" className="truncate text-[11px] text-user-fg-muted">{name}</p>
+          <p data-sf-part="price" className="text-base font-bold text-user-accent">Rs. {(price * qty).toLocaleString()}</p>
         </div>
         <button
           type="button"
+          data-sf-part="primaryButton"
           onClick={onAdd}
           disabled={stock < 1}
           className={`flex h-10 flex-1 items-center justify-center gap-1.5 text-xs font-bold disabled:opacity-40 ${isAdded ? "bg-user-success text-white" : "bg-user-accent text-user-accent-fg"}`}
@@ -873,15 +878,15 @@ function ProductDetailContent({ params }) {
           <>
         {/* ===== Product details — real description ===== */}
         {(shortDescription || fullDescription || productDescriptionOf(currentVariant)) && (
-          <section className="mt-3 bg-user-card">
-            <h2 className="border-b border-user-line px-3 sm:px-4 py-3 text-sm font-bold text-user-fg">
+          <section data-sf-part="panel" className="mt-3 bg-user-card">
+            <h2 data-sf-part="sectionTitle" className="border-b border-user-line px-3 sm:px-4 py-3 text-sm font-bold text-user-fg">
               {t("admin.productDetail.page.productDetails")}: {shortDescription || productName}
             </h2>
             <div className="space-y-3 px-3 sm:px-4 py-4 text-sm leading-7 text-user-fg">
-              {shortDescription && <p className="font-medium">{shortDescription}</p>}
-              {fullDescription && <p className="whitespace-pre-line break-words text-user-fg-secondary">{fullDescription}</p>}
+              {shortDescription && <p data-sf-part="pageText" className="font-medium">{shortDescription}</p>}
+              {fullDescription && <p data-sf-part="pageText" className="whitespace-pre-line break-words text-user-fg-secondary">{fullDescription}</p>}
               {productDescriptionOf(currentVariant) && (
-                <p className="whitespace-pre-line break-words text-user-fg-secondary">
+                <p data-sf-part="pageText" className="whitespace-pre-line break-words text-user-fg-secondary">
                   <span className="font-semibold text-user-fg">{fieldOf(currentVariant, "title") || t("admin.productDetail.page.selectOption")}: </span>
                   {productDescriptionOf(currentVariant)}
                 </p>
@@ -895,27 +900,27 @@ function ProductDetailContent({ params }) {
         return (
           <>
         {/* ===== Specifications — sirf real fields ===== */}
-        <section className="mt-3 bg-user-card">
-          <h2 className="border-b border-user-line px-3 sm:px-4 py-3 text-sm font-bold text-user-fg">
+        <section data-sf-part="panel" className="mt-3 bg-user-card">
+          <h2 data-sf-part="sectionTitle" className="border-b border-user-line px-3 sm:px-4 py-3 text-sm font-bold text-user-fg">
             {t("admin.productDetail.page.attributes")}: {productName}
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 px-3 sm:px-4 py-2">
             {brandName && (
               <div className="border-b border-user-line py-3">
-                <p className="text-xs text-user-fg-muted">{t("admin.productDetail.page.brand")}</p>
-                <p className="mt-0.5 text-sm text-user-fg">{brandName}</p>
+                <p data-sf-part="label" className="text-xs text-user-fg-muted">{t("admin.productDetail.page.brand")}</p>
+                <p data-sf-part="pageText" className="mt-0.5 text-sm text-user-fg">{brandName}</p>
               </div>
             )}
             {currentVariant?.sku && (
               <div className="border-b border-user-line py-3">
-                <p className="text-xs text-user-fg-muted">SKU</p>
-                <p className="mt-0.5 text-sm text-user-fg break-all">{currentVariant.sku}</p>
+                <p data-sf-part="label" className="text-xs text-user-fg-muted">SKU</p>
+                <p data-sf-part="pageText" className="mt-0.5 text-sm text-user-fg break-all">{currentVariant.sku}</p>
               </div>
             )}
             {specEntries.map(([k, v]) => (
               <div key={k} className="border-b border-user-line py-3">
-                <p className="text-xs capitalize text-user-fg-muted">{k}</p>
-                <p className="mt-0.5 text-sm text-user-fg break-words">{v}</p>
+                <p data-sf-part="label" className="text-xs capitalize text-user-fg-muted">{k}</p>
+                <p data-sf-part="pageText" className="mt-0.5 text-sm text-user-fg break-words">{v}</p>
               </div>
             ))}
           </div>
@@ -926,8 +931,8 @@ function ProductDetailContent({ params }) {
         return (
           <>
         {/* ===== Ratings & Reviews — real summary + real reviews ===== */}
-        <section className="mt-3 bg-user-card">
-          <h2 className="border-b border-user-line px-3 sm:px-4 py-3 text-sm font-bold text-user-fg">
+        <section data-sf-part="panel" className="mt-3 bg-user-card">
+          <h2 data-sf-part="sectionTitle" className="border-b border-user-line px-3 sm:px-4 py-3 text-sm font-bold text-user-fg">
             {t("admin.reviews.page.rating")} &amp; {t("admin.nav.item.reviews")}: {productName}
           </h2>
           <div className="grid grid-cols-1 gap-6 px-3 sm:px-4 py-5 md:grid-cols-[12rem_1fr]">
@@ -981,7 +986,7 @@ function ProductDetailContent({ params }) {
                           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                               <p className="text-sm font-semibold text-user-fg">{reviewerName}</p>
-                              {r.verifiedPurchase && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-user-success"><Check size={12} strokeWidth={2.5} /> {t("admin.reviews.ui.customer")}</span>}
+                              {r.verifiedPurchase && <span data-sf-part="badge" className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-user-success"><Check size={12} strokeWidth={2.5} /> {t("admin.reviews.ui.customer")}</span>}
                             </div>
                             {reviewDate && <time className="text-xs text-user-fg-muted">{reviewDate}</time>}
                           </div>
@@ -998,7 +1003,7 @@ function ProductDetailContent({ params }) {
               </ul>
             ) : !myReview ? (
               <div className="py-6 text-center">
-                <p className="text-sm text-user-fg-muted">{t("admin.reviews.ui.noReviews")}</p>
+                <p data-sf-part="pageText" className="text-sm text-user-fg-muted">{t("admin.reviews.ui.noReviews")}</p>
               </div>
             ) : null}
           </div>
@@ -1010,8 +1015,8 @@ function ProductDetailContent({ params }) {
           <>
         {/* ===== Product images — Ratings & Reviews ke neeche, "View More" se saari images ===== */}
         {allImages.length > 0 && (
-          <section className="mt-3 bg-user-card">
-            <h2 className="border-b border-user-line px-3 sm:px-4 py-3 text-sm font-bold text-user-fg">
+          <section data-sf-part="panel" className="mt-3 bg-user-card">
+            <h2 data-sf-part="sectionTitle" className="border-b border-user-line px-3 sm:px-4 py-3 text-sm font-bold text-user-fg">
               {t("admin.productDetail.page.productImages")}: {productName}
             </h2>
             <div className="px-3 sm:px-4 py-4">
@@ -1027,7 +1032,7 @@ function ProductDetailContent({ params }) {
         {/* ===== You may also like — real related ===== */}
         {related.length > 0 && (
           <section className="mt-6">
-            <h2 className="mb-3 text-base font-bold text-user-fg">{block.settings?.heading || t("admin.brands.detail.relatedProducts")}</h2>
+            <h2 data-sf-part="sectionTitle" className="mb-3 text-base font-bold text-user-fg">{block.settings?.heading || t("admin.brands.detail.relatedProducts")}</h2>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
               {related.slice(0, Math.min(MAX_RELATED, Number(block.settings?.limit) || 10)).map((p) => {
                 const image = getImageUrl(p?.variants?.[0]?.images?.[0] || p?.images?.[0]);
@@ -1059,7 +1064,7 @@ function ProductDetailContent({ params }) {
         );
       case "trust_badges":
         return (
-          <section className="mt-3 bg-user-card p-3 sm:p-4">
+          <section data-sf-part="panel" className="mt-3 bg-user-card p-3 sm:p-4">
             <TrustBadges settings={block.settings} />
           </section>
         );
@@ -1079,7 +1084,7 @@ function ProductDetailContent({ params }) {
 
         {/* ===== Top card: gallery + info + sold-by (Daraz 3-col) ===== */}
         <div dir={dir} className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          <section className={`bg-user-card p-3 sm:p-4 ${showSidebar ? "lg:col-span-9 xl:col-span-10" : "lg:col-span-12"}`}>
+          <section data-sf-part="panel" className={`bg-user-card p-3 sm:p-4 ${showSidebar ? "lg:col-span-9 xl:col-span-10" : "lg:col-span-12"}`}>
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
               <Gallery
                 productName={productName}
@@ -1094,7 +1099,7 @@ function ProductDetailContent({ params }) {
               <div className="min-w-0" ref={sentinelRef}>
                 {/* Flash sale — sirf real deal par */}
                 {isDealMode && matchedDeal && (
-                  <div className="mb-2 flex items-stretch justify-between border border-user-accent/30">
+                  <div data-sf-part="deal" className="mb-2 flex items-stretch justify-between border border-user-accent/30">
                     <div className="flex items-center gap-2 bg-user-accent px-3 py-1.5">
                       <Zap size={14} className="fill-user-accent-fg text-user-accent-fg" />
                       <span className="text-xs font-black italic tracking-wide text-user-accent-fg">{t("admin.deals.page.offer")}</span>
@@ -1109,11 +1114,11 @@ function ProductDetailContent({ params }) {
                   </div>
                 )}
 
-                <h1 className="text-lg sm:text-xl font-normal leading-snug text-user-fg break-words">{productName}</h1>
+                <h1 data-sf-part="pageTitle" className="text-lg sm:text-xl font-normal leading-snug text-user-fg break-words">{productName}</h1>
 
                 {/* Rating + wishlist */}
                 <div className="mt-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div data-sf-part="rating" className="flex items-center gap-1.5">
                     <Stars value={ratingAvg} />
                     <span className="text-xs text-user-accent">
                       {ratingCount > 0 ? `${ratingAvg}/5 (${ratingCount} ${t("admin.reviews.page.rating")})` : t("admin.reviews.ui.noReviews")}
@@ -1125,6 +1130,7 @@ function ProductDetailContent({ params }) {
                   <div className="flex items-center gap-3 text-user-fg-muted">
                     <button
                       type="button"
+                      data-sf-part="iconButton"
                       onClick={() => productId && toggleWishlist(productId)}
                       aria-label={liked ? t("header.wishlist") : t("header.wishlist")}
                       className={`${liked ? "text-user-accent" : ""} hover:text-user-accent transition-colors`}
@@ -1138,11 +1144,11 @@ function ProductDetailContent({ params }) {
                 {(brandName || categoryName) && (
                   <p className="mt-2 text-xs text-user-fg-muted">
                     {brandName && (
-                      <>{t("admin.productDetail.page.brand")}: <Link href={`/?brand=${brandId}`} className="text-user-accent hover:underline">{brandName}</Link></>
+                      <>{t("admin.productDetail.page.brand")}: <Link data-sf-part="brand" href={`/?brand=${brandId}`} className="text-user-accent hover:underline">{brandName}</Link></>
                     )}
                     {brandName && categoryName && <span className="mx-1.5 text-user-fg-subtle">|</span>}
                     {categoryName && (
-                      <>{t("admin.productDetail.page.category")}: {categoryName} · <Link href={`/?brand=${brandId}`} className="text-user-accent hover:underline">{brandName || storeName}</Link></>
+                      <>{t("admin.productDetail.page.category")}: {categoryName} · <Link data-sf-part="link" href={`/?brand=${brandId}`} className="text-user-accent hover:underline">{brandName || storeName}</Link></>
                     )}
                   </p>
                 )}
@@ -1151,11 +1157,11 @@ function ProductDetailContent({ params }) {
 
                 {/* Price — real */}
                 <div>
-                  <p className="text-3xl font-medium text-user-accent">Rs. {activePrice.toLocaleString()}</p>
+                  <p data-sf-part="price" className="text-3xl font-medium text-user-accent">Rs. {activePrice.toLocaleString()}</p>
                   {activeHasDiscount && activeOriginalPrice > activePrice && (
                     <p className="mt-1 text-xs text-user-fg-muted">
-                      <span className="line-through">Rs. {activeOriginalPrice.toLocaleString()}</span>
-                      <span className="ml-1.5 font-semibold text-user-fg">-{discountPct}%</span>
+                      <span data-sf-part="oldPrice" className="line-through">Rs. {activeOriginalPrice.toLocaleString()}</span>
+                      <span data-sf-part="discount" className="ml-1.5 font-semibold text-user-fg">-{discountPct}%</span>
                     </p>
                   )}
                 </div>
@@ -1163,7 +1169,7 @@ function ProductDetailContent({ params }) {
 
                 {/* Purchase options — 1) Regular (original + admin discount)  2) Deals dropdown */}
                 {hasDeal && (
-                  <div className="mt-3 border border-user-line">
+                  <div data-sf-part="deal" className="mt-3 border border-user-line">
                     {/* Option 1 — Regular */}
                     <button
                       type="button"
@@ -1210,7 +1216,7 @@ function ProductDetailContent({ params }) {
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5 text-xs font-bold text-user-fg">
                           <Sparkles size={12} className="text-user-accent" /> {t("admin.deals.page.offer")}
-                          <span className="bg-user-accent/10 px-1.5 py-0.5 text-[10px] font-bold text-user-accent tabular-nums">{allDeals.length}</span>
+                          <span data-sf-part="badge" className="bg-user-accent/10 px-1.5 py-0.5 text-[10px] font-bold text-user-accent tabular-nums">{allDeals.length}</span>
                         </span>
                         <span className="block text-[11px] text-user-fg-muted">
                           {isDealMode && matchedDeal ? (fieldOf(matchedDeal, "name") || getDealBadgeText(matchedDeal, t) || t("admin.deals.page.deal")) : t("admin.deals.page.deal")}
@@ -1259,7 +1265,7 @@ function ProductDetailContent({ params }) {
                 {/* Variant selector — real variants */}
                 {variants.length > 1 && (
                   <div className="mt-4">
-                    <p className="text-xs text-user-fg-muted">
+                    <p data-sf-part="label" className="text-xs text-user-fg-muted">
                       {variantAttrName || t("admin.productDetail.page.selectOption")}: <span className="text-user-fg">{fieldOf(currentVariant, "title") || currentVariant?.sku || `${t("admin.productDetail.page.selectOption")} ${variantIndex + 1}`}</span>
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
@@ -1271,6 +1277,7 @@ function ProductDetailContent({ params }) {
                           <button
                             key={variant._id || index}
                             type="button"
+                            data-sf-part="optionButton"
                             onClick={() => selectVariant(index)}
                             disabled={unavailable}
                             title={fieldOf(variant, "title") || variant.sku || `${t("admin.productDetail.page.selectOption")} ${index + 1}`}
@@ -1303,8 +1310,8 @@ function ProductDetailContent({ params }) {
                         <Clock3 size={17} aria-hidden="true" />
                       </span>
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-user-fg">{t("admin.productDetail.page.expiryAfterDelivery")}</p>
-                        <p className="mt-1 text-sm font-medium text-user-fg">
+                        <p data-sf-part="label" className="text-xs font-semibold text-user-fg">{t("admin.productDetail.page.expiryAfterDelivery")}</p>
+                        <p data-sf-part="pageText" className="mt-1 text-sm font-medium text-user-fg">
                           {t("admin.productDetail.page.expiryAfterDeliveryNotice", { duration: expiryDuration, unit: expiryUnitLabel })}
                         </p>
                       </div>
@@ -1314,8 +1321,8 @@ function ProductDetailContent({ params }) {
 
                 {/* Quantity — real stock */}
                 <div className="mt-4 flex items-center gap-4">
-                  <span className="text-xs text-user-fg-muted">{t("admin.productDetail.page.quantity")}</span>
-                  <div className="flex items-center">
+                  <span data-sf-part="label" className="text-xs text-user-fg-muted">{t("admin.productDetail.page.quantity")}</span>
+                  <div data-sf-part="quantity" className="flex items-center">
                     <button
                       onClick={decrement}
                       disabled={quantity <= 1}
@@ -1335,9 +1342,9 @@ function ProductDetailContent({ params }) {
                     </button>
                   </div>
                   {stock < 1 ? (
-                    <span className="text-xs font-semibold text-user-accent">{t("admin.productDetail.page.outOfStock")}</span>
+                    <span data-sf-part="stock" className="text-xs font-semibold text-user-accent">{t("admin.productDetail.page.outOfStock")}</span>
                   ) : stock <= lowStockLimit ? (
-                    <span className="rounded-full bg-user-danger/10 px-2 py-0.5 text-xs font-semibold text-user-danger">
+                    <span data-sf-part="stock" className="rounded-full bg-user-danger/10 px-2 py-0.5 text-xs font-semibold text-user-danger">
                       {t("storefront.product.onlyLeft", { count: stock })}
                     </span>
                   ) : null}
@@ -1346,6 +1353,7 @@ function ProductDetailContent({ params }) {
                 {/* CTA — Daraz cyan/orange */}
                 <div className="mt-4 grid grid-cols-2 gap-2.5">
                   <button
+                    data-sf-part="secondaryButton"
                     onClick={handleBuy}
                     disabled={stock < 1}
                     className="flex h-11 items-center justify-center gap-1.5 border-2 border-user-accent text-sm font-medium text-user-accent hover:bg-user-accent hover:text-user-accent-fg active:scale-[0.99] transition disabled:opacity-40"
@@ -1353,6 +1361,7 @@ function ProductDetailContent({ params }) {
                     {t("product.buyNow")}
                   </button>
                   <button
+                    data-sf-part="primaryButton"
                     onClick={handleAdd}
                     disabled={stock < 1}
                     className={`flex h-11 items-center justify-center gap-1.5 text-sm font-medium active:scale-[0.99] transition disabled:opacity-40 ${isAdded ? "bg-user-success text-white" : "bg-user-accent text-user-accent-fg hover:opacity-90"}`}
@@ -1371,33 +1380,33 @@ function ProductDetailContent({ params }) {
 
           {/* ===== Right sidebar — sirf real data (no fake fees/location) ===== */}
           {showSidebar && (
-          <aside className="space-y-3 lg:col-span-3 xl:col-span-2">
-            <div className="bg-user-card">
-              <p className="border-b border-user-line px-3 py-2.5 text-xs font-semibold text-user-fg-muted">{t("common.brand")}</p>
+          <aside data-sf-part="sidebar" className="space-y-3 lg:col-span-3 xl:col-span-2">
+            <div data-sf-part="panel" className="bg-user-card">
+              <p data-sf-part="sectionTitle" className="border-b border-user-line px-3 py-2.5 text-xs font-semibold text-user-fg-muted">{t("common.brand")}</p>
               <div className="px-3 py-3">
                 <div className="flex items-center gap-2">
                   <span className="flex h-9 w-9 items-center justify-center bg-user-accent/10">
                     <Store size={17} className="text-user-accent" />
                   </span>
-                  {storeName && <p className="text-sm font-semibold text-user-fg">{storeName}</p>}
+                  {storeName && <p data-sf-part="pageText" className="text-sm font-semibold text-user-fg">{storeName}</p>}
                 </div>
                 <div className="mt-3 flex items-center gap-2 text-xs">
                   <ShieldCheck size={14} className={stock > 0 ? "text-user-success" : "text-user-fg-muted"} />
                   {stock > 0 ? (
-                    <span className="text-user-fg-secondary">{t("admin.productDetail.page.inStock")}</span>
+                    <span data-sf-part="stock" className="text-user-fg-secondary">{t("admin.productDetail.page.inStock")}</span>
                   ) : (
-                    <span className="text-user-accent font-semibold">{t("admin.productDetail.page.outOfStock")}</span>
+                    <span data-sf-part="stock" className="text-user-accent font-semibold">{t("admin.productDetail.page.outOfStock")}</span>
                   )}
                 </div>
               </div>
             </div>
 
             {specEntries.length > 0 && (
-              <div className="hidden bg-user-card lg:block">
-                <p className="border-b border-user-line px-3 py-2.5 text-xs font-semibold text-user-fg-muted">{t("admin.productDetail.page.quickInfo")}</p>
+              <div data-sf-part="panel" className="hidden bg-user-card lg:block">
+                <p data-sf-part="sectionTitle" className="border-b border-user-line px-3 py-2.5 text-xs font-semibold text-user-fg-muted">{t("admin.productDetail.page.quickInfo")}</p>
                 <ul className="space-y-1.5 px-3 py-3">
                   {specEntries.slice(0, 4).map(([k, v]) => (
-                    <li key={k} className="text-xs text-user-fg-secondary">
+                    <li key={k} data-sf-part="pageText" className="text-xs text-user-fg-secondary">
                       <span className="font-semibold capitalize text-user-fg">{k}: </span>{v}
                     </li>
                   ))}

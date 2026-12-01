@@ -29,6 +29,7 @@ import {
   FileText,
   FlaskConical,
   History,
+  Heart,
   House,
   Keyboard,
   LayoutGrid,
@@ -41,6 +42,12 @@ import {
   Menu as MenuIcon,
   Monitor,
   Package,
+  Search as SearchIcon,
+  ShoppingBag,
+  ShoppingCart,
+  CreditCard,
+  Tags,
+  Boxes,
   Palette,
   Redo2,
   Smartphone,
@@ -55,9 +62,9 @@ import { useThemeEditorStore } from "./useThemeEditorStore";
 import { draftIssues } from "./draftIssues";
 import { SectionSettings, ThemeSettings, MenuEditor, VersionsPanel } from "./components/panels";
 import PartPanel, { BlockPanel, OldStylesNotice } from "./components/PartPanel";
-import StructurePanel from "./components/StructurePanel";
+import StructurePanel, { PagePartsList } from "./components/StructurePanel";
 import { blockTitle, sectionLabel } from "./components/sectionCatalog";
-import { AREAS, CARD_PARTS, SECTION_PARTS } from "./structure";
+import { AREAS, CARD_PARTS, PAGE_PARTS, SECTION_PARTS } from "./structure";
 import PreviewFrame from "./components/PreviewFrame";
 import AddSectionDialog from "./components/AddSectionDialog";
 import { ScheduleDialog, ShareDialog, ScheduleBanner } from "./components/PublishTools";
@@ -77,10 +84,18 @@ const RAIL = [
   { id: "menus", label: "Menus", icon: MenuIcon },
 ];
 
+// path = preview me kaun sa page (product ka path sample product se banta hai)
 const EDIT_PAGES = [
-  { id: "home", label: "Homepage", icon: House },
-  { id: "product", label: "Product page", icon: Package },
-  { id: "collection", label: "Category page", icon: LayoutGrid },
+  { id: "home", label: "Homepage", icon: House, path: "/" },
+  { id: "product", label: "Product page", icon: Package, path: null },
+  { id: "collection", label: "Category page", icon: LayoutGrid, path: "/filtering-product" },
+  { id: "shop", label: "Shop page", icon: ShoppingBag, path: "/shop" },
+  { id: "search", label: "Search results", icon: SearchIcon, path: "/search?q=a" },
+  { id: "cart", label: "Cart", icon: ShoppingCart, path: "/cart" },
+  { id: "checkout", label: "Checkout", icon: CreditCard, path: "/checkout" },
+  { id: "wishlist", label: "Wishlist", icon: Heart, path: "/wishlist" },
+  { id: "brands", label: "Brands page", icon: Tags, path: "/brands" },
+  { id: "bundles", label: "Bundles page", icon: Boxes, path: "/bundles" },
 ];
 
 const DEVICES = [
@@ -256,12 +271,8 @@ export default function StoreEditorPage() {
   };
   const sampleProductId = mockOn ? MOCK_PRODUCTS[0]._id : sampleProductQuery.data?.products?.[0]?._id || null;
   const mockQs = mockOn ? "&mock=1" : "";
-  const previewSrc =
-    editPage === "product" && sampleProductId
-      ? `/product/${sampleProductId}?preview=1${mockQs}`
-      : editPage === "collection"
-        ? `/filtering-product?preview=1${mockQs}`
-        : `/?preview=1${mockQs}`;
+  const pagePath = editPage === "product" ? (sampleProductId ? `/product/${sampleProductId}` : "/") : EDIT_PAGES.find((p) => p.id === editPage)?.path || "/";
+  const previewSrc = `${pagePath}${pagePath.includes("?") ? "&" : "?"}preview=1${mockQs}`;
 
   // ── Server data → editor state (pehli baar / reload / restore) ──
   const loadedAt = useRef(null);
@@ -573,6 +584,20 @@ export default function StoreEditorPage() {
       );
       inspectorTitle = `${area.label} › ${item.label}`;
     }
+  } else if (selected?.kind === "pagePart" && PAGE_PARTS[selected.part]) {
+    // Product / cart / checkout … page ka part — us page type ke har page par
+    const part = PAGE_PARTS[selected.part];
+    const pageName = EDIT_PAGES.find((p) => p.id === editPage)?.label || "Page";
+    inspector = (
+      <PartPanel
+        key={`${selected.scope}:${selected.part}`}
+        schema={schema}
+        selection={selected}
+        controls={part.controls}
+        note={`Changes apply to this part on every page like this one (${selected.scope === "product" ? "all product pages" : selected.scope === "category" ? "all category pages" : `“/${selected.scope}”`}).`}
+      />
+    );
+    inspectorTitle = `${pageName} › ${part.label}`;
   } else if (selected?.kind === "sectionPart" && draft.sections[selected.id] && SECTION_PARTS[selected.part]) {
     const part = SECTION_PARTS[selected.part];
     inspector = (
@@ -628,17 +653,28 @@ export default function StoreEditorPage() {
   } else if (tab === "menus") {
     panel = <MenuEditor schema={schema} />;
   } else {
-    const middle =
+    // Har page: preview me mile parts (title, price, buttons, boxes …) + us page ki apni layout settings
+    const pageLayout =
       editPage === "collection" ? (
         <CollectionTemplatePanel schema={schema} />
       ) : editPage === "product" ? (
-        <>
-          {!sampleProductQuery.isLoading && !sampleProductId ? (
-            <p className="mb-3 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">Add a product to see the product page preview.</p>
-          ) : null}
-          <ProductTemplatePanel schema={schema} />
-        </>
+        <ProductTemplatePanel schema={schema} />
       ) : null;
+    const middle =
+      editPage === "home" ? null : (
+        <div className="space-y-4">
+          {editPage === "product" && !sampleProductQuery.isLoading && !sampleProductId ? (
+            <p className="rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">Add a product to see the product page preview.</p>
+          ) : null}
+          <PagePartsList />
+          {pageLayout ? (
+            <div className="border-t border-line pt-3">
+              <p className="px-1 pb-2 text-[11px] font-bold uppercase tracking-wider text-fg-muted">Page layout</p>
+              {pageLayout}
+            </div>
+          ) : null}
+        </div>
+      );
     panel = (
       <StructurePanel
         schema={schema}

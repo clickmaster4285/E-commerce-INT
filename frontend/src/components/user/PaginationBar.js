@@ -56,7 +56,7 @@ export default function PaginationBar({
     "flex h-9 w-9 items-center justify-center rounded-xl border border-user-line bg-user-card text-user-fg-secondary transition-colors hover:border-user-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-user-line";
 
   return (
-    <div className={`mt-5 flex flex-col items-center gap-3 ${className}`}>
+    <div data-sf-part="pagination" className={`mt-5 flex flex-col items-center gap-3 ${className}`}>
       <p className="text-[0.6875rem] font-semibold text-user-fg-subtle">
         Showing{" "}
         <span className="text-user-fg">

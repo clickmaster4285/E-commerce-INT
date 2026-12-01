@@ -304,10 +304,18 @@ function HeaderItemControl({ item }) {
 /* Purane (floating toolbar wale) path styles — "div.1/…/button.2" jaisi keys. Naya editor inhe
    dikhata nahi, phir bhi lagte hain (masalan "2nd tab hidden") → yahan gin kar ek click me hatao */
 const anchorOfSelection = (sel) =>
-  sel?.kind === "area" || sel?.kind === "areaItem" ? AREAS[sel.area]?.anchor : sel?.id ? `s:${sel.id}` : null;
-const isOldKey = (key, anchor) => {
-  const [, a, path = ""] = key.split("~");
+  sel?.kind === "pagePart"
+    ? "a:main"
+    : sel?.kind === "area" || sel?.kind === "areaItem"
+      ? AREAS[sel.area]?.anchor
+      : sel?.id
+        ? `s:${sel.id}`
+        : null;
+const isOldKey = (key, anchor, scope = null) => {
+  const [keyScope, a, path = ""] = key.split("~");
   if (path.startsWith("@")) return false;
+  // Page parts: sirf isi page type ke purane styles (product / cart …)
+  if (scope) return a === anchor && keyScope === scope;
   // Filters sidebar ka apna anchor baad me bana — pehle ke styles "a:main" ke andar <aside> par save hue
   if (anchor === "a:filters" && a === "a:main") return /(^|\/)aside\./.test(path);
   return a === anchor;
@@ -317,7 +325,8 @@ export function OldStylesNotice({ selection }) {
   const anchor = anchorOfSelection(selection);
   const elements = useThemeEditorStore((s) => s.draft?.elements);
   const update = useThemeEditorStore((s) => s.update);
-  const keys = anchor ? Object.keys(elements || {}).filter((k) => isOldKey(k, anchor)) : [];
+  const scope = selection?.kind === "pagePart" ? selection.scope : null;
+  const keys = anchor ? Object.keys(elements || {}).filter((k) => isOldKey(k, anchor, scope)) : [];
   if (!keys.length) return null;
   const hides = keys.filter((k) => elements[k]?.hidden).length;
   return (

@@ -118,11 +118,11 @@ const DEFAULT_SHIP_CONFIG = {
 
 const ItemThumb = ({ item, size = "w-14 h-14" }) =>
   getImgUrl(item.image) ? (
-    <div className={`${size} rounded-xl overflow-hidden border-2 border-user-line shrink-0 shadow-sm bg-user-hover`}>
+    <div data-sf-part="lineImage" className={`${size} rounded-xl overflow-hidden border-2 border-user-line shrink-0 shadow-sm bg-user-hover`}>
       <FallbackImage src={getImgUrl(item.image)} alt="" className="w-full h-full object-cover" />
     </div>
   ) : (
-    <div className={`${size} rounded-xl bg-user-hover border-2 border-user-line flex items-center justify-center shrink-0`}>
+    <div data-sf-part="lineImage" className={`${size} rounded-xl bg-user-hover border-2 border-user-line flex items-center justify-center shrink-0`}>
       <Package size={18} className="text-user-accent" />
     </div>
   );
@@ -1068,13 +1068,13 @@ function CheckoutContent() {
 
   if (step === 1 && cart.length === 0 && !placing) {
     return (
-      <div className="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-[37.5rem] flex-col items-center justify-center px-4 py-10 text-center">
+      <div data-sf-part="emptyState" className="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-[37.5rem] flex-col items-center justify-center px-4 py-10 text-center">
         <div className="w-20 h-20 mx-auto rounded-full bg-user-card border-2 border-user-line flex items-center justify-center mb-6">
           <Package size={34} className="text-user-accent" />
         </div>
-        <h1 className="text-xl sm:text-2xl font-black text-user-fg mb-3">{t("cart.empty")}</h1>
-        <p className="text-xs sm:text-sm text-user-fg-muted mb-8 max-w-md mx-auto">{t("checkout.empty.message")}</p>
-        <button onClick={() => router.push("/")} className="inline-flex items-center gap-2 bg-user-accent text-user-accent-fg px-7 py-3 rounded-xl text-sm font-black hover:opacity-90 active:scale-[0.98] transition">
+        <h1 data-sf-part="pageTitle" className="text-xl sm:text-2xl font-black text-user-fg mb-3">{t("cart.empty")}</h1>
+        <p data-sf-part="pageText" className="text-xs sm:text-sm text-user-fg-muted mb-8 max-w-md mx-auto">{t("checkout.empty.message")}</p>
+        <button data-sf-part="primaryButton" onClick={() => router.push("/")} className="inline-flex items-center gap-2 bg-user-accent text-user-accent-fg px-7 py-3 rounded-xl text-sm font-black hover:opacity-90 active:scale-[0.98] transition">
           <ShoppingBag size={17} /> {t("checkout.startShopping")}
         </button>
       </div>
@@ -1095,23 +1095,23 @@ function CheckoutContent() {
   const ghostBtn = "border-2 border-user-line text-user-fg-secondary hover:text-user-fg hover:border-user-accent/40 transition";
 
   const renderSummaryPanel = ({ footer, showItems = true, review = false }) => (
-    <div className={`checkout-summary-panel ${showItems ? "checkout-summary-panel-with-items" : ""} ${review ? "checkout-summary-panel-review" : ""} h-auto w-full min-w-0 rounded-2xl border border-user-line bg-user-card p-4 shadow-sm sm:p-5 lg:sticky lg:top-[4.5rem]`}>
+    <div data-sf-part="panel" className={`checkout-summary-panel ${showItems ? "checkout-summary-panel-with-items" : ""} ${review ? "checkout-summary-panel-review" : ""} h-auto w-full min-w-0 rounded-2xl border border-user-line bg-user-card p-4 shadow-sm sm:p-5 lg:sticky lg:top-[4.5rem]`}>
       <div className={`checkout-summary-header flex shrink-0 items-center gap-3 ${review ? "mb-3 border-b border-user-line pb-3" : "mb-4"}`}>
         <span className={`checkout-summary-icon flex shrink-0 items-center justify-center border text-user-accent ${review ? "h-9 w-9 rounded-lg" : "h-10 w-10 rounded-xl"}`}>
           <ShoppingBag size={review ? 16 : 17} />
         </span>
-        <h2 className={`${review ? "text-sm" : "text-base"} font-semibold text-user-fg`}>{t("checkout.summary.title")}</h2>
+        <h2 data-sf-part="sectionTitle" className={`${review ? "text-sm" : "text-base"} font-semibold text-user-fg`}>{t("checkout.summary.title")}</h2>
       </div>
 
       {showItems && <div className="checkout-summary-products mt-4 mb-0 space-y-2 pr-1">
         {itemsWithDiscounts.map((i) => (
-          <div key={i.key} className="flex items-start gap-3">
+          <div data-sf-part="lineItem" key={i.key} className="flex items-start gap-3">
             <ItemThumb item={i} size="w-14 h-14" />
             <div className="flex-1 min-w-0">
-              <p className="text-[0.8125rem] font-bold text-user-fg leading-snug line-clamp-2">{text(i.name, i.translations?.name)}</p>
+              <p data-sf-part="lineName" className="text-[0.8125rem] font-bold text-user-fg leading-snug line-clamp-2">{text(i.name, i.translations?.name)}</p>
               {i.variantTitle && <p className="text-xs text-user-fg-muted mt-0.5 truncate">{text(i.variantTitle, i.variantTranslations?.title)}</p>}
               {i.dealActive && i.dealId && (
-                <span className="inline-flex items-center gap-1 text-[0.625rem] font-bold text-user-accent mt-1">
+                <span data-sf-part="badge" className="inline-flex items-center gap-1 text-[0.625rem] font-bold text-user-accent mt-1">
                   <Tag size={10} /> {t("checkout.item.deal")}
                 </span>
               )}
@@ -1119,36 +1119,36 @@ function CheckoutContent() {
             </div>
             <div className="text-right shrink-0">
               {i.hasDiscount && i.originalPrice * i.qty > i.lineTotal && (
-                <p className="text-[0.625rem] text-user-fg-subtle line-through">Rs. {(i.originalPrice * i.qty).toLocaleString()}</p>
+                <p data-sf-part="price" className="text-[0.625rem] text-user-fg-subtle line-through">Rs. {(i.originalPrice * i.qty).toLocaleString()}</p>
               )}
-              <p className="text-[0.8125rem] font-black text-user-fg">Rs. {i.lineTotal.toLocaleString()}</p>
+              <p data-sf-part="price" className="text-[0.8125rem] font-black text-user-fg">Rs. {i.lineTotal.toLocaleString()}</p>
             </div>
           </div>
         ))}
       </div>}
 
       <div className={`checkout-summary-totals shrink-0 space-y-2 ${review ? "text-xs" : "text-sm"} ${showItems ? "pt-3 border-t border-user-line" : ""}`}>
-        <div className="flex justify-between">
+        <div data-sf-part="summaryRow" className="flex justify-between">
           <span className="text-user-fg font-medium">{t("cart.subtotal")} ({t("cart.itemsCount", { count: itemsWithDiscounts.reduce((count, item) => count + item.qty, 0) })})</span>
           <span className="text-user-fg font-bold">Rs. {subtotal.toLocaleString()}</span>
         </div>
         {totalSavings > 0 && (
-          <div className="flex justify-between">
+          <div data-sf-part="summaryRow" className="flex justify-between">
             <span className="text-user-fg font-medium">{t("checkout.summary.youSave")}</span>
             <span className="text-user-success font-bold">– Rs. {totalSavings.toLocaleString()}</span>
           </div>
         )}
-        <div className="flex justify-between">
+        <div data-sf-part="summaryRow" className="flex justify-between">
           <span className="text-user-fg font-medium">{t("cart.shipping")}</span>
           <span className={`font-bold ${shipping === 0 ? "text-user-success" : "text-user-fg"}`}>{shipping === 0 ? t("checkout.summary.free") : `Rs. ${shipping}`}</span>
         </div>
         {tax > 0 && (
-          <div className="flex justify-between">
+          <div data-sf-part="summaryRow" className="flex justify-between">
             <span className="text-user-fg font-medium">{t("cart.tax")}</span>
             <span className="text-user-fg font-bold">Rs. {tax.toLocaleString()}</span>
           </div>
         )}
-        <div className="checkout-summary-total-row flex justify-between items-center pt-3 border-t border-user-line">
+        <div data-sf-part="total" className="checkout-summary-total-row flex justify-between items-center pt-3 border-t border-user-line">
           <span className={`${review ? "text-sm" : "text-base"} font-black text-user-fg`}>{t("cart.total")}</span>
           <p className={`${review ? "text-lg" : "text-xl"} checkout-summary-total-value font-black text-user-accent`}>Rs. {grandTotal.toLocaleString()}</p>
         </div>
@@ -1191,16 +1191,16 @@ function CheckoutContent() {
 
       {needsPhone ? (
         <div className="max-w-[31.25rem] mx-auto mt-8 sm:mt-12">
-          <div className={`${cardCls} checkout-phone-required p-6 sm:p-8`}>
+          <div data-sf-part="panel" className={`${cardCls} checkout-phone-required p-6 sm:p-8`}>
             <div className="w-14 h-14 rounded-2xl bg-user-accent flex items-center justify-center mb-5">
               <Phone size={24} className="text-user-accent-fg" />
             </div>
             <div className="space-y-1.5">
-              <h2 className="text-xl font-semibold tracking-tight text-user-fg">{t("checkout.phone.requiredTitle")}</h2>
-              <p className="text-sm text-user-fg-muted">{t("checkout.phone.requiredMessage")}</p>
+              <h2 data-sf-part="sectionTitle" className="text-xl font-semibold tracking-tight text-user-fg">{t("checkout.phone.requiredTitle")}</h2>
+              <p data-sf-part="pageText" className="text-sm text-user-fg-muted">{t("checkout.phone.requiredMessage")}</p>
             </div>
-            <label htmlFor="checkout-phone-desktop" className="mt-5 block text-sm font-medium text-user-fg-secondary">{t("checkout.phone.label")}</label>
-            <input
+            <label data-sf-part="label" htmlFor="checkout-phone-desktop" className="mt-5 block text-sm font-medium text-user-fg-secondary">{t("checkout.phone.label")}</label>
+            <input data-sf-part="input"
               id="checkout-phone-desktop"
               dir="auto"
               type="tel"
@@ -1223,7 +1223,7 @@ function CheckoutContent() {
               {phoneError ? <p id="checkout-phone-error-desktop" className="text-xs text-red-600">{phoneError}</p> : <span />}
               <p id="checkout-phone-helper-desktop" className="shrink-0 text-xs text-user-fg-muted">{t("checkout.phone.digitCount", { current: phone.length, max: PHONE_MAX })}</p>
             </div>
-            <PrimaryButton
+            <PrimaryButton data-sf-part="primaryButton"
               onClick={savePhone}
               disabled={!phoneIsValid}
               loading={savingPhone}
@@ -1242,21 +1242,21 @@ function CheckoutContent() {
             <div className="grid items-start lg:grid-cols-[minmax(0,1fr)_19rem] gap-4 sm:gap-5">
               {/* LEFT: Your Cart */}
               <div className="min-w-0">
-                <div className={`${cardCls} overflow-hidden`}>
+                <div data-sf-part="panel" className={`${cardCls} overflow-hidden`}>
                   <div className="flex items-end justify-between gap-3 px-5 sm:px-6 py-5 border-b border-user-line">
-                    <h2 className="text-3xl font-normal text-user-fg">{t("cart.title")}</h2>
+                    <h2 data-sf-part="sectionTitle" className="text-3xl font-normal text-user-fg">{t("cart.title")}</h2>
                     <span className="text-xs text-user-fg-muted">{t("common.price")}</span>
                   </div>
 
                   {/* ✅ LIST — shows ONLY selected items (selection managed on /cart page) */}
                   <div className="divide-y divide-user-line">
                     {itemsWithDiscounts.map((item) => (
-                        <div key={item.key} className="checkout-cart-item flex items-center gap-5 sm:gap-6 px-4 sm:px-6 py-5 sm:py-6">
+                        <div data-sf-part="lineItem" key={item.key} className="checkout-cart-item flex items-center gap-5 sm:gap-6 px-4 sm:px-6 py-5 sm:py-6">
                           <div className="checkout-item-thumb relative shrink-0">
                             <ItemThumb item={item} size="w-36 h-36 sm:w-40 sm:h-40" />
                           </div>
                           <div className="flex-1 min-w-0 self-center flex flex-col items-start py-1">
-                            <p className="text-lg font-normal text-user-fg line-clamp-2">{text(item.name, item.translations?.name)}</p>
+                            <p data-sf-part="lineName" className="text-lg font-normal text-user-fg line-clamp-2">{text(item.name, item.translations?.name)}</p>
                             {item.brand && <p className="checkout-item-brand mt-1 text-[0.6875rem] uppercase tracking-wide">{text(item.brand, item.brandTranslations?.name)}</p>}
                             {item.variantTitle && <p className="checkout-item-variant mt-0.5 text-xs">{text(item.variantTitle, item.variantTranslations?.title)}</p>}
                             <p className="checkout-item-stock mt-1 text-xs">{t("product.inStock")}</p>
@@ -1266,12 +1266,12 @@ function CheckoutContent() {
                               <p className="checkout-item-savings mt-1 text-xs">{t("checkout.summary.youSave")}: Rs. {(item.savings * item.qty + item.dealSavings).toLocaleString()}</p>
                             ) : null}
                             {item.dealId && (
-                              <span className="checkout-item-deal inline-flex items-center gap-1 text-[0.625rem] mt-1.5">
+                              <span data-sf-part="badge" className="checkout-item-deal inline-flex items-center gap-1 text-[0.625rem] mt-1.5">
                                 <Tag size={10} /> {t("checkout.item.deal")}
                               </span>
                             )}
                             <div className="mt-3 flex flex-wrap items-center gap-3">
-                              <div className="flex items-center rounded-full border-2 border-user-line bg-user-card">
+                              <div data-sf-part="quantity" className="flex items-center rounded-full border-2 border-user-line bg-user-card">
                                 <button
                                   type="button"
                                   aria-label={item.qty === 1 ? t("cart.remove") : t("checkout.item.decreaseQuantity")}
@@ -1290,7 +1290,7 @@ function CheckoutContent() {
                                   <Plus size={14} />
                                 </button>
                               </div>
-                              <button
+                              <button data-sf-part="link"
                                 type="button"
                                 onClick={() => removeCheckoutItem(item.key)}
                                 className="checkout-delete-link inline-flex items-center border-l border-user-line pl-3 text-xs hover:underline"
@@ -1300,8 +1300,8 @@ function CheckoutContent() {
                             </div>
                           </div>
                           <div className="shrink-0 self-start flex flex-col items-end gap-1 min-w-24">
-                            {item.hasDiscount && item.originalPrice * item.qty > item.lineTotal && <p className="text-xs text-user-fg-subtle line-through">Rs. {(item.originalPrice * item.qty).toLocaleString()}</p>}
-                            <p className="text-base font-semibold text-user-fg">Rs. {item.lineTotal.toLocaleString()}</p>
+                            {item.hasDiscount && item.originalPrice * item.qty > item.lineTotal && <p data-sf-part="price" className="text-xs text-user-fg-subtle line-through">Rs. {(item.originalPrice * item.qty).toLocaleString()}</p>}
+                            <p data-sf-part="price" className="text-base font-semibold text-user-fg">Rs. {item.lineTotal.toLocaleString()}</p>
                           </div>
                         </div>
                       ))}
@@ -1312,7 +1312,7 @@ function CheckoutContent() {
               {/* RIGHT: Summary with Proceed button */}
               {renderSummaryPanel({ showItems: false, footer: (
                 <div className="space-y-3">
-                  <PrimaryButton
+                  <PrimaryButton data-sf-part="primaryButton"
                     onClick={proceedToStep2}
                     disabled={!selectedCartItems.length}
                     iconEnd={ArrowRight}
@@ -1352,14 +1352,14 @@ function CheckoutContent() {
           {step === 2 && (
             <div className="checkout-step-two-grid grid w-full min-w-0 grid-cols-1 items-start gap-4 sm:gap-6 lg:grid-cols-[minmax(0,72fr)_minmax(0,28fr)]">
               <div className="space-y-4 sm:space-y-5">
-                <div className="rounded-2xl border border-user-line bg-user-card p-4 shadow-sm sm:p-5">
+                <div data-sf-part="panel" className="rounded-2xl border border-user-line bg-user-card p-4 shadow-sm sm:p-5">
                   <div className="mb-4 flex items-center gap-3 border-b border-user-line pb-4">
                     <div className="checkout-address-section-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border">
                       <MapPin size={18} className="text-user-accent" />
                     </div>
                     <div>
-                      <h2 className="text-base font-semibold leading-5 text-user-fg">{t("checkout.address.title")}</h2>
-                      <p className="mt-0.5 text-xs leading-4 text-user-fg-muted">{t("checkout.address.subtitle")}</p>
+                      <h2 data-sf-part="sectionTitle" className="text-base font-semibold leading-5 text-user-fg">{t("checkout.address.title")}</h2>
+                      <p data-sf-part="pageText" className="mt-0.5 text-xs leading-4 text-user-fg-muted">{t("checkout.address.subtitle")}</p>
                     </div>
                   </div>
                   {addressFormView === "desktop" ? (
@@ -1374,7 +1374,7 @@ function CheckoutContent() {
                     <div className="grid w-full min-w-0 grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
                       {addresses.length ? addresses.map((address) => {
                         const isSelected = selectedAddressId === address._id;
-                        return <div key={address._id} onClick={() => setSelectedAddressId(address._id)} className={`checkout-selection-card flex h-full min-h-[10rem] w-full min-w-0 flex-col text-left rounded-xl border p-4 transition-all duration-200 cursor-pointer ${isSelected ? "is-selected" : ""}`}>
+                        return <div data-sf-part="optionButton" key={address._id} onClick={() => setSelectedAddressId(address._id)} className={`checkout-selection-card flex h-full min-h-[10rem] w-full min-w-0 flex-col text-left rounded-xl border p-4 transition-all duration-200 cursor-pointer ${isSelected ? "is-selected" : ""}`}>
                           <div className="flex items-start gap-3">
                             <span className={`checkout-address-indicator mt-0.5 shrink-0 ${isSelected ? "is-selected" : ""}`}>
                               {isSelected && <span className="checkout-address-indicator-dot" />}
@@ -1388,21 +1388,21 @@ function CheckoutContent() {
                               </p>
                               <p className="text-xs text-user-fg-secondary font-semibold mt-1">{address.phone}</p>
                             </div>
-                            <button onClick={(e) => { e.stopPropagation(); openAddressForm("desktop", address); }} aria-label={t("checkout.address.edit")} className="text-user-fg-muted hover:text-user-accent transition shrink-0">
+                            <button data-sf-part="iconButton" onClick={(e) => { e.stopPropagation(); openAddressForm("desktop", address); }} aria-label={t("checkout.address.edit")} className="text-user-fg-muted hover:text-user-accent transition shrink-0">
                               <Pencil size={15} />
                             </button>
                           </div>
                           <div className="mt-auto flex items-center gap-2 pt-2 border-t border-user-line">
-                            <button onClick={(e) => { e.stopPropagation(); openAddressForm("desktop", address); }} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-user-fg-muted hover:text-user-accent hover:bg-user-accent/10 transition text-xs font-semibold">
+                            <button data-sf-part="link" onClick={(e) => { e.stopPropagation(); openAddressForm("desktop", address); }} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-user-fg-muted hover:text-user-accent hover:bg-user-accent/10 transition text-xs font-semibold">
                               <Pencil size={11} /> {t("checkout.address.edit")}
                             </button>
-                            <button onClick={(e) => { e.stopPropagation(); deleteAddress(address._id); }} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-user-fg-muted hover:text-user-danger hover:bg-user-danger/10 transition text-xs font-semibold">
+                            <button data-sf-part="link" onClick={(e) => { e.stopPropagation(); deleteAddress(address._id); }} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-user-fg-muted hover:text-user-danger hover:bg-user-danger/10 transition text-xs font-semibold">
                               <Trash2 size={11} /> {t("common.delete")}
                             </button>
                           </div>
                         </div>;
                       }) : (
-                        <div className="checkout-address-empty-state col-span-full flex min-h-[13.5rem] flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-user-line bg-user-card px-4 py-6 text-center">
+                        <div data-sf-part="emptyState" className="checkout-address-empty-state col-span-full flex min-h-[13.5rem] flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-user-line bg-user-card px-4 py-6 text-center">
                           <span className="checkout-address-empty-illustration relative mb-0 flex h-24 w-28 items-center justify-center">
                             <Map className="checkout-address-empty-map absolute bottom-0 left-1/2 h-14 w-[5.5rem] -translate-x-1/2" preserveAspectRatio="none" strokeWidth={1.1} />
                             <MapPin size={44} strokeWidth={1.25} className="checkout-address-empty-pin absolute left-1/2 top-5 -translate-x-1/2" />
@@ -1413,7 +1413,7 @@ function CheckoutContent() {
                           <p className="text-xs text-user-fg-muted">{t("checkout.address.addToContinue")}</p>
                         </div>
                       )}
-                      <button onPointerEnter={warmAddressForm} onFocus={warmAddressForm} onPointerDown={warmAddressForm} onClick={() => openAddressForm("desktop")} className="checkout-address-add-button col-span-full flex h-12 min-h-0 w-full items-center justify-center gap-2 rounded-xl border bg-user-card px-4 text-sm font-semibold transition active:scale-[0.99]">
+                      <button data-sf-part="secondaryButton" onPointerEnter={warmAddressForm} onFocus={warmAddressForm} onPointerDown={warmAddressForm} onClick={() => openAddressForm("desktop")} className="checkout-address-add-button col-span-full flex h-12 min-h-0 w-full items-center justify-center gap-2 rounded-xl border bg-user-card px-4 text-sm font-semibold transition active:scale-[0.99]">
                         <Plus size={16} strokeWidth={2} /> {t("checkout.address.add")}
                       </button>
                     </div>
@@ -1421,14 +1421,14 @@ function CheckoutContent() {
                 </div>
 
                 <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
-                <div className="min-w-0 rounded-2xl border border-user-line bg-user-card p-4 shadow-sm sm:p-5">
+                <div data-sf-part="panel" className="min-w-0 rounded-2xl border border-user-line bg-user-card p-4 shadow-sm sm:p-5">
                   <div className="mb-4 flex items-center gap-3 border-b border-user-line pb-4">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-user-accent/15 bg-user-accent/10">
                       <Truck size={18} className="text-user-accent" />
                     </div>
                     <div>
-                      <h2 className="text-base font-semibold leading-5 text-user-fg">{t("checkout.shipping.title")}</h2>
-                      <p className="mt-0.5 text-xs leading-4 text-user-fg-muted">{t("checkout.shipping.subtitle")}</p>
+                      <h2 data-sf-part="sectionTitle" className="text-base font-semibold leading-5 text-user-fg">{t("checkout.shipping.title")}</h2>
+                      <p data-sf-part="pageText" className="mt-0.5 text-xs leading-4 text-user-fg-muted">{t("checkout.shipping.subtitle")}</p>
                     </div>
                   </div>
                   {cfg.free_shipping_over > 0 && (
@@ -1454,7 +1454,7 @@ function CheckoutContent() {
                       // ✅ Show hint on any method NOT covered by the deal (only when a deal exists).
                       const showNotApplicableHint = freeShippingByActiveItems && !isFreeForThisMethod;
                       return (
-                        <button key={m.id} aria-pressed={active} onClick={() => { setShippingMethod(m.id); setUserSelectedShipping(true); }} className={`checkout-selection-card flex h-full min-h-[5.75rem] w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-all duration-150 hover:border-user-accent/40 sm:gap-4 sm:p-4 ${active ? "is-selected" : ""}`}>
+                        <button data-sf-part="optionButton" key={m.id} aria-pressed={active} onClick={() => { setShippingMethod(m.id); setUserSelectedShipping(true); }} className={`checkout-selection-card flex h-full min-h-[5.75rem] w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-all duration-150 hover:border-user-accent/40 sm:gap-4 sm:p-4 ${active ? "is-selected" : ""}`}>
                           <span className={`checkout-option-indicator ${active ? "is-selected" : ""}`}>
                             {active && <Check size={12} strokeWidth={2.5} aria-hidden="true" />}
                           </span>
@@ -1475,21 +1475,21 @@ function CheckoutContent() {
                             )}
                             </div>
                           </div>
-                          <span className={`min-w-[5.5rem] shrink-0 text-right text-sm font-semibold ${isFree ? "text-user-success" : "text-user-fg"}`}>{isFree ? t("checkout.summary.free") : `Rs. ${displayFee.toLocaleString()}`}</span>
+                          <span data-sf-part="price" className={`min-w-[5.5rem] shrink-0 text-right text-sm font-semibold ${isFree ? "text-user-success" : "text-user-fg"}`}>{isFree ? t("checkout.summary.free") : `Rs. ${displayFee.toLocaleString()}`}</span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                <div className="min-w-0 rounded-2xl border border-user-line bg-user-card p-4 shadow-sm sm:p-5">
+                <div data-sf-part="panel" className="min-w-0 rounded-2xl border border-user-line bg-user-card p-4 shadow-sm sm:p-5">
                   <div className="mb-4 flex items-center gap-3 border-b border-user-line pb-4">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-user-accent/15 bg-user-accent/10">
                       <CreditCard size={18} className="text-user-accent" />
                     </div>
                     <div>
-                      <h2 className="text-base font-semibold leading-5 text-user-fg">{t("checkout.payment.title")}</h2>
-                      <p className="mt-0.5 text-xs leading-4 text-user-fg-muted">{t("checkout.payment.subtitle")}</p>
+                      <h2 data-sf-part="sectionTitle" className="text-base font-semibold leading-5 text-user-fg">{t("checkout.payment.title")}</h2>
+                      <p data-sf-part="pageText" className="mt-0.5 text-xs leading-4 text-user-fg-muted">{t("checkout.payment.subtitle")}</p>
                     </div>
                   </div>
                   <div className="grid auto-rows-fr grid-cols-1 gap-3">
@@ -1498,7 +1498,7 @@ function CheckoutContent() {
                       { id: "bank", icon: Landmark, titleKey: "checkout.payment.bank", subKey: "checkout.payment.bankDescription" },
                       { id: "card", icon: CreditCard, titleKey: "checkout.payment.card", subKey: "checkout.payment.cardDescription" },
                     ].map((m) => (
-                      <button key={m.id} aria-pressed={paymentMethod === m.id} onClick={() => selectPaymentMethod(m.id)} className={`checkout-selection-card flex h-full min-h-[4.75rem] w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-all duration-150 hover:border-user-accent/40 sm:gap-4 sm:p-4 ${paymentMethod === m.id ? "is-selected" : ""}`}>
+                      <button data-sf-part="optionButton" key={m.id} aria-pressed={paymentMethod === m.id} onClick={() => selectPaymentMethod(m.id)} className={`checkout-selection-card flex h-full min-h-[4.75rem] w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-all duration-150 hover:border-user-accent/40 sm:gap-4 sm:p-4 ${paymentMethod === m.id ? "is-selected" : ""}`}>
                         <span className={`checkout-option-indicator ${paymentMethod === m.id ? "is-selected" : ""}`}>
                           {paymentMethod === m.id && <Check size={12} strokeWidth={2.5} aria-hidden="true" />}
                         </span>
@@ -1522,8 +1522,8 @@ function CheckoutContent() {
                       </div>
                       <div className="pt-3 border-t border-user-line space-y-3">
                         <div>
-                          <label className={labelCls}>{t("checkout.bank.senderName")}</label>
-                          <input 
+                          <label data-sf-part="label" className={labelCls}>{t("checkout.bank.senderName")}</label>
+                          <input data-sf-part="input" 
                             value={bankForm.senderName} 
                             onChange={(e) => {
                               setBankForm({ ...bankForm, senderName: e.target.value });
@@ -1535,8 +1535,8 @@ function CheckoutContent() {
                           {bankFormErrors.senderName && <p className="text-xs text-user-danger mt-1.5 font-medium">{bankFormErrors.senderName}</p>}
                         </div>
                         <div>
-                          <label className={labelCls}>{t("checkout.bank.transactionReference")}</label>
-                          <input 
+                          <label data-sf-part="label" className={labelCls}>{t("checkout.bank.transactionReference")}</label>
+                          <input data-sf-part="input" 
                             value={bankForm.transactionRef} 
                             onChange={(e) => {
                               setBankForm({ ...bankForm, transactionRef: e.target.value });
@@ -1555,17 +1555,17 @@ function CheckoutContent() {
                     <div className="mt-5">
                       <CardPreview number={cardForm.number} name={cardForm.name} expiry={cardForm.expiry} t={t} />
                       <div className="space-y-3 rounded-xl bg-user-hover border-2 border-user-line p-4">
-                        <div><label className={labelCls}>{t("checkout.card.number")}</label>
-                          <input name="card-number" value={cardForm.number} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 19); setCardForm({ ...cardForm, number: v.replace(/(\d{4})(?=\d)/g, "$1 ") }); if (cardFormErrors.number) setCardFormErrors({ ...cardFormErrors, number: "" }); }} placeholder="1234 5678 9012 3456" className={`${inputCls} ${cardFormErrors.number ? "!border-red-500 focus:!border-red-500" : ""}`} />
+                        <div><label data-sf-part="label" className={labelCls}>{t("checkout.card.number")}</label>
+                          <input data-sf-part="input" name="card-number" value={cardForm.number} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 19); setCardForm({ ...cardForm, number: v.replace(/(\d{4})(?=\d)/g, "$1 ") }); if (cardFormErrors.number) setCardFormErrors({ ...cardFormErrors, number: "" }); }} placeholder="1234 5678 9012 3456" className={`${inputCls} ${cardFormErrors.number ? "!border-red-500 focus:!border-red-500" : ""}`} />
                           {cardFormErrors.number && <p className="text-xs text-user-danger mt-1.5 font-medium">{cardFormErrors.number}</p>}
                         </div>
-                        <div><label className={labelCls}>{t("checkout.card.holder")}</label>
-                          <input name="card-name" value={cardForm.name} onChange={(e) => { setCardForm({ ...cardForm, name: e.target.value }); if (cardFormErrors.name) setCardFormErrors({ ...cardFormErrors, name: "" }); }} placeholder={t("checkout.card.holderPlaceholder")} className={`${inputCls} ${cardFormErrors.name ? "!border-red-500 focus:!border-red-500" : ""}`} />
+                        <div><label data-sf-part="label" className={labelCls}>{t("checkout.card.holder")}</label>
+                          <input data-sf-part="input" name="card-name" value={cardForm.name} onChange={(e) => { setCardForm({ ...cardForm, name: e.target.value }); if (cardFormErrors.name) setCardFormErrors({ ...cardFormErrors, name: "" }); }} placeholder={t("checkout.card.holderPlaceholder")} className={`${inputCls} ${cardFormErrors.name ? "!border-red-500 focus:!border-red-500" : ""}`} />
                           {cardFormErrors.name && <p className="text-xs text-user-danger mt-1.5 font-medium">{cardFormErrors.name}</p>}
                         </div>
                         <div>
-                          <label className={labelCls}>{t("checkout.card.expiryDate")}</label>
-                          <input name="card-expiry" type="datetime-local" value={cardForm.expiry} onChange={(e) => { setCardForm({ ...cardForm, expiry: e.target.value }); if (cardFormErrors.expiry) setCardFormErrors({ ...cardFormErrors, expiry: "" }); }} className={`${inputCls} ${cardFormErrors.expiry ? "!border-red-500 focus:!border-red-500" : ""}`} />
+                          <label data-sf-part="label" className={labelCls}>{t("checkout.card.expiryDate")}</label>
+                          <input data-sf-part="input" name="card-expiry" type="datetime-local" value={cardForm.expiry} onChange={(e) => { setCardForm({ ...cardForm, expiry: e.target.value }); if (cardFormErrors.expiry) setCardFormErrors({ ...cardFormErrors, expiry: "" }); }} className={`${inputCls} ${cardFormErrors.expiry ? "!border-red-500 focus:!border-red-500" : ""}`} />
                           {cardFormErrors.expiry && <p className="text-xs text-user-danger mt-1.5 font-medium">{cardFormErrors.expiry}</p>}
                         </div>
                       </div>
@@ -1577,14 +1577,14 @@ function CheckoutContent() {
 
               {renderSummaryPanel({ footer: (
                 <div className="space-y-3">
-                  <PrimaryButton
+                  <PrimaryButton data-sf-part="primaryButton"
                     onClick={() => selectedAddressId ? goToStep(3) : toast.error(t("checkout.address.selectOrAdd"))}
                     iconEnd={ArrowRight}
                     className="h-12"
                   >
                     {t("checkout.reviewOrder")}
                   </PrimaryButton>
-                  <button onClick={backToStep1} className={`w-full h-10 rounded-xl text-xs font-bold flex items-center justify-center gap-2 ${ghostBtn}`}>
+                  <button data-sf-part="secondaryButton" onClick={backToStep1} className={`w-full h-10 rounded-xl text-xs font-bold flex items-center justify-center gap-2 ${ghostBtn}`}>
                     <ArrowLeft size={14} /> {t("checkout.backToCart")}
                   </button>
                 </div>
@@ -1596,21 +1596,21 @@ function CheckoutContent() {
           {step === 3 && (
             <div className="grid lg:grid-cols-[1fr_400px] gap-4 sm:gap-6 items-start">
               <div className="space-y-4 sm:space-y-5">
-                <div className={`${cardCls} p-6`}>
+                <div data-sf-part="panel" className={`${cardCls} p-6`}>
                   <div className="flex items-center gap-3 mb-6">
                     <div className="w-10 h-10 rounded-xl bg-user-accent flex items-center justify-center">
                       <ShieldCheck size={18} className="text-user-accent-fg" />
                     </div>
                     <div>
-                      <h2 className="text-base font-black text-user-fg">{t("checkout.review.title")}</h2>
-                      <p className="text-xs text-user-fg-muted">{t("checkout.review.subtitle")}</p>
+                      <h2 data-sf-part="sectionTitle" className="text-base font-black text-user-fg">{t("checkout.review.title")}</h2>
+                      <p data-sf-part="pageText" className="text-xs text-user-fg-muted">{t("checkout.review.subtitle")}</p>
                     </div>
                   </div>
                   <div className="mb-4 grid items-stretch gap-3 sm:grid-cols-2 sm:gap-4 sm:mb-5">
                     <div className="flex h-full flex-col rounded-xl border border-user-line bg-user-hover/50 p-3 sm:p-3.5">
                       <div className="mb-2 flex items-center justify-between gap-3">
                         <p className="text-xs font-semibold uppercase tracking-wide text-user-fg">{t("checkout.address.title")}</p>
-                        <button onClick={() => goToStep(2)} className="shrink-0 text-xs font-semibold text-user-accent hover:opacity-80">{t("checkout.change")}</button>
+                        <button data-sf-part="link" onClick={() => goToStep(2)} className="shrink-0 text-xs font-semibold text-user-accent hover:opacity-80">{t("checkout.change")}</button>
                       </div>
                       {selectedAddress && (
                         <div className="space-y-1">
@@ -1626,7 +1626,7 @@ function CheckoutContent() {
                     <div className="flex h-full flex-col rounded-xl border border-user-line bg-user-hover/50 p-3 sm:p-3.5">
                       <div className="mb-2 flex items-center justify-between gap-3">
                         <p className="text-xs font-semibold uppercase tracking-wide text-user-fg">{t("checkout.shippingPayment")}</p>
-                        <button onClick={() => goToStep(2)} className="shrink-0 text-xs font-semibold text-user-accent hover:opacity-80">{t("checkout.change")}</button>
+                        <button data-sf-part="link" onClick={() => goToStep(2)} className="shrink-0 text-xs font-semibold text-user-accent hover:opacity-80">{t("checkout.change")}</button>
                       </div>
                       <div className="space-y-1.5 text-[13px] text-user-fg-muted">
                         <div className="flex items-center gap-2">
@@ -1648,13 +1648,13 @@ function CheckoutContent() {
                     <p className="text-xs font-black text-user-fg uppercase tracking-wider">{t("checkout.review.items", { count: itemsWithDiscounts.length })}</p>
                     <div className="divide-y divide-user-line">
                       {itemsWithDiscounts.map((i) => (
-                        <div key={i.key} className="flex items-start gap-4 py-1.5 first:pt-0 last:pb-0">
+                        <div data-sf-part="lineItem" key={i.key} className="flex items-start gap-4 py-1.5 first:pt-0 last:pb-0">
                           <ItemThumb item={i} size="w-14 h-14" />
                           <div className="flex-1 min-w-0 space-y-1.5">
-                            <p className="text-xs sm:text-sm font-bold text-user-fg line-clamp-2">{text(i.name, i.translations?.name)}</p>
+                            <p data-sf-part="lineName" className="text-xs sm:text-sm font-bold text-user-fg line-clamp-2">{text(i.name, i.translations?.name)}</p>
 {i.dealActive && i.dealId && (
                               <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                                <span className="inline-flex items-center gap-1 text-[0.5625rem] sm:text-[0.625rem] font-black text-user-accent bg-user-accent/10 border border-user-accent/20 px-2 py-1 rounded-full">
+                                <span data-sf-part="badge" className="inline-flex items-center gap-1 text-[0.5625rem] sm:text-[0.625rem] font-black text-user-accent bg-user-accent/10 border border-user-accent/20 px-2 py-1 rounded-full">
                                   <Gift size={9} />
                                   {i.dealType === 'buy_x_get_y' ? t("checkout.item.buyGetFree", { buy: i.dealBuyQuantity, get: i.dealGetQuantity }) : text(i.dealName, i.dealTranslations?.name) || t("checkout.item.activeDeal")}
                                 </span>
@@ -1662,7 +1662,7 @@ function CheckoutContent() {
                             )}
                             <p className="text-[0.625rem] sm:text-xs text-user-fg-muted">{t("checkout.item.quantity", { count: i.qty })} {i.freeItems > 0 && `(${t("checkout.item.freeQuantitySummary", { paid: i.payableItems, free: i.freeItems })})`}</p>
                           </div>
-                          <p className="text-xs sm:text-sm font-black text-user-fg">Rs. {Number(i.lineTotal || 0).toLocaleString()}</p>
+                          <p data-sf-part="price" className="text-xs sm:text-sm font-black text-user-fg">Rs. {Number(i.lineTotal || 0).toLocaleString()}</p>
                         </div>
                       ))}
                     </div>
@@ -1672,7 +1672,7 @@ function CheckoutContent() {
 
               {renderSummaryPanel({ showItems: false, review: true, footer: (
                 <div className="space-y-3">
-                  <PrimaryButton
+                  <PrimaryButton data-sf-part="primaryButton"
                     onClick={placeOrder}
                     loading={placing}
                     loadingText={t("checkout.order.placing")}
@@ -1681,7 +1681,7 @@ function CheckoutContent() {
                   >
                     {t("checkout.order.place")}
                   </PrimaryButton>
-                  <button onClick={() => goToStep(2)} className={`w-full h-10 rounded-xl text-xs font-bold flex items-center justify-center gap-2 ${ghostBtn}`}>
+                  <button data-sf-part="secondaryButton" onClick={() => goToStep(2)} className={`w-full h-10 rounded-xl text-xs font-bold flex items-center justify-center gap-2 ${ghostBtn}`}>
                     <ArrowLeft size={14} /> {t("checkout.back")}
                   </button>
                   <div className="flex items-center justify-center gap-2 pt-4 border-t border-user-line">
@@ -1720,19 +1720,19 @@ function CheckoutContent() {
               style={{ paddingTop: "env(safe-area-inset-top)" }}
             >
               <div className="flex items-center gap-2 px-3 h-12">
-                <button type="button" onClick={() => router.push("/")} aria-label={t("checkout.back")} className="flex h-9 w-9 items-center justify-center rounded-full text-user-fg hover:bg-user-hover active:scale-90 transition">
+                <button data-sf-part="iconButton" type="button" onClick={() => router.push("/")} aria-label={t("checkout.back")} className="flex h-9 w-9 items-center justify-center rounded-full text-user-fg hover:bg-user-hover active:scale-90 transition">
                   <ArrowLeft size={20} />
                 </button>
-                <p className="text-[0.9375rem] font-black text-user-fg">{t("cart.checkout")}</p>
+                <p data-sf-part="pageTitle" className="text-[0.9375rem] font-black text-user-fg">{t("cart.checkout")}</p>
               </div>
             </div>
-            <div className="flex flex-col items-center justify-center pt-16 pb-8 px-4 text-center">
+            <div data-sf-part="emptyState" className="flex flex-col items-center justify-center pt-16 pb-8 px-4 text-center">
               <div className="w-20 h-20 rounded-full bg-user-card border-2 border-user-line flex items-center justify-center mb-5">
                 <Package size={36} className="text-user-accent" />
               </div>
-              <h2 className="text-lg font-black text-user-fg mb-1.5">{t("cart.empty")}</h2>
-              <p className="text-xs text-user-fg-muted mb-10 max-w-[17.5rem]">{t("checkout.empty.mobileMessage")}</p>
-              <button onClick={() => router.push("/")} className="w-full max-w-xs h-11 rounded-xl bg-user-accent text-user-accent-fg text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98] transition">
+              <h2 data-sf-part="sectionTitle" className="text-lg font-black text-user-fg mb-1.5">{t("cart.empty")}</h2>
+              <p data-sf-part="pageText" className="text-xs text-user-fg-muted mb-10 max-w-[17.5rem]">{t("checkout.empty.mobileMessage")}</p>
+              <button data-sf-part="primaryButton" onClick={() => router.push("/")} className="w-full max-w-xs h-11 rounded-xl bg-user-accent text-user-accent-fg text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98] transition">
                 <ShoppingBag size={16} /> {t("checkout.startShopping")}
               </button>
             </div>
@@ -1749,23 +1749,23 @@ function CheckoutContent() {
               style={{ paddingTop: "env(safe-area-inset-top)" }}
             >
               <div className="flex items-center gap-2 px-3 h-12">
-                <button type="button" onClick={() => router.push("/")} aria-label={t("checkout.back")} className="flex h-9 w-9 items-center justify-center rounded-full text-user-fg hover:bg-user-hover active:scale-90 transition">
+                <button data-sf-part="iconButton" type="button" onClick={() => router.push("/")} aria-label={t("checkout.back")} className="flex h-9 w-9 items-center justify-center rounded-full text-user-fg hover:bg-user-hover active:scale-90 transition">
                   <ArrowLeft size={20} />
                 </button>
-                <p className="text-[0.9375rem] font-black text-user-fg">{t("cart.checkout")}</p>
+                <p data-sf-part="pageTitle" className="text-[0.9375rem] font-black text-user-fg">{t("cart.checkout")}</p>
               </div>
             </div>
             <div className="px-4 pt-6 pb-8 max-w-[30rem] mx-auto">
-              <div className="checkout-phone-required bg-user-card rounded-2xl border-2 border-user-line p-6">
+              <div data-sf-part="panel" className="checkout-phone-required bg-user-card rounded-2xl border-2 border-user-line p-6">
                 <div className="w-12 h-12 rounded-2xl bg-user-accent flex items-center justify-center mb-4">
                   <Phone size={22} className="text-user-accent-fg" />
                 </div>
                 <div className="space-y-1.5">
-                  <h2 className="text-xl font-semibold tracking-tight text-user-fg">{t("checkout.phone.requiredTitle")}</h2>
-                  <p className="text-sm text-user-fg-muted">{t("checkout.phone.requiredMessage")}</p>
+                  <h2 data-sf-part="sectionTitle" className="text-xl font-semibold tracking-tight text-user-fg">{t("checkout.phone.requiredTitle")}</h2>
+                  <p data-sf-part="pageText" className="text-sm text-user-fg-muted">{t("checkout.phone.requiredMessage")}</p>
                 </div>
-                <label htmlFor="checkout-phone-mobile" className="mt-5 block text-sm font-medium text-user-fg-secondary">{t("checkout.phone.label")}</label>
-                <input
+                <label data-sf-part="label" htmlFor="checkout-phone-mobile" className="mt-5 block text-sm font-medium text-user-fg-secondary">{t("checkout.phone.label")}</label>
+                <input data-sf-part="input"
                   id="checkout-phone-mobile"
                   dir="auto"
                   type="tel"
@@ -1788,7 +1788,7 @@ function CheckoutContent() {
                   {phoneError ? <p id="checkout-phone-error-mobile" className="text-xs text-red-600">{phoneError}</p> : <span />}
                   <p id="checkout-phone-helper-mobile" className="shrink-0 text-xs text-user-fg-muted">{t("checkout.phone.digitCount", { current: phone.length, max: PHONE_MAX })}</p>
                 </div>
-                <PrimaryButton
+                <PrimaryButton data-sf-part="primaryButton"
                   onClick={savePhone}
                   disabled={!phoneIsValid}
                   loading={savingPhone}
@@ -1828,23 +1828,23 @@ function CheckoutContent() {
             style={{ paddingTop: "env(safe-area-inset-top)" }}
           >
             <div className="flex items-center gap-2 px-3 h-12">
-              <button type="button" onClick={() => router.push("/cart")} aria-label={t("checkout.back")} className="flex h-9 w-9 items-center justify-center rounded-full text-user-fg hover:bg-user-hover active:scale-90 transition">
+              <button data-sf-part="iconButton" type="button" onClick={() => router.push("/cart")} aria-label={t("checkout.back")} className="flex h-9 w-9 items-center justify-center rounded-full text-user-fg hover:bg-user-hover active:scale-90 transition">
                 <ArrowLeft size={20} />
               </button>
-              <p className="text-[0.9375rem] font-black text-user-fg">{t("cart.checkout")}</p>
+              <p data-sf-part="pageTitle" className="text-[0.9375rem] font-black text-user-fg">{t("cart.checkout")}</p>
             </div>
           </div>
 
           <div className="px-3 pt-3 pb-28 space-y-3">
             {/* Card 1: Shipping Address — standalone card with header (tappable) */}
-            <div className="overflow-hidden rounded-2xl border border-user-line bg-user-card shadow-sm">
+            <div data-sf-part="panel" className="overflow-hidden rounded-2xl border border-user-line bg-user-card shadow-sm">
               <div className="flex items-center gap-3 px-3 pb-2 pt-3">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-user-accent/15 bg-user-accent/10">
                   <MapPin size={17} className="text-user-accent" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold leading-5 text-user-fg">{t("checkout.address.title")}</h2>
-                  <p className="text-xs leading-4 text-user-fg-muted">{t("checkout.address.subtitle")}</p>
+                  <h2 data-sf-part="sectionTitle" className="text-sm font-semibold leading-5 text-user-fg">{t("checkout.address.title")}</h2>
+                  <p data-sf-part="pageText" className="text-xs leading-4 text-user-fg-muted">{t("checkout.address.subtitle")}</p>
                 </div>
               </div>
               {addressFormView === "mobile" ? (
@@ -1886,7 +1886,7 @@ function CheckoutContent() {
                       <ChevronDown size={18} />
                     </span>
                   </button>
-                  <button
+                  <button data-sf-part="secondaryButton"
                     type="button"
                     onPointerDown={warmAddressForm}
                     onClick={() => openAddressForm("mobile")}
@@ -1899,26 +1899,26 @@ function CheckoutContent() {
             </div>
 
             {/* Card 2: Items (only) */}
-            <div className="rounded-xl bg-user-card border border-user-line p-3 space-y-3">
-              <p className="text-[0.6875rem] font-black uppercase tracking-wider text-user-fg-muted flex items-center gap-1.5">
+            <div data-sf-part="panel" className="rounded-xl bg-user-card border border-user-line p-3 space-y-3">
+              <p data-sf-part="sectionTitle" className="text-[0.6875rem] font-black uppercase tracking-wider text-user-fg-muted flex items-center gap-1.5">
                 <Package size={13} /> {t("checkout.step.items")}
               </p>
 
               {/* Compact item rows */}
               <div className="space-y-2 pr-1">
                 {itemsWithDiscounts.map((i) => (
-                  <div key={i.key} className="checkout-cart-item checkout-cart-item-mobile flex items-center gap-2.5 rounded-lg p-1.5">
+                  <div data-sf-part="lineItem" key={i.key} className="checkout-cart-item checkout-cart-item-mobile flex items-center gap-2.5 rounded-lg p-1.5">
                     <div className="checkout-item-thumb relative shrink-0">
                       <ItemThumb item={i} size="w-12 h-12" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-[0.75rem] font-bold text-user-fg line-clamp-1">{text(i.name, i.translations?.name)}</p>
+                      <p data-sf-part="lineName" className="text-[0.75rem] font-bold text-user-fg line-clamp-1">{text(i.name, i.translations?.name)}</p>
                       <div className="flex items-center gap-2 mt-0.5">
                         {i.variantTitle && <p className="text-[0.625rem] text-user-fg-muted truncate">{text(i.variantTitle, i.variantTranslations?.title)}</p>}
                         <p className="text-[0.625rem] text-user-fg-muted">×{i.qty}{i.freeItems > 0 ? ` (${t("checkout.item.paidCount", { count: i.payableItems })})` : ""}</p>
                       </div>
                     </div>
-                    <p className="text-[0.75rem] font-black text-user-fg shrink-0">Rs. {i.lineTotal.toLocaleString()}</p>
+                    <p data-sf-part="price" className="text-[0.75rem] font-black text-user-fg shrink-0">Rs. {i.lineTotal.toLocaleString()}</p>
                   </div>
                 ))}
               </div>
@@ -1932,14 +1932,14 @@ function CheckoutContent() {
             </div>
 
             {/* Card 3: Delivery Method (standalone) */}
-            <div className="rounded-2xl border border-user-line bg-user-card p-4 shadow-sm space-y-3">
+            <div data-sf-part="panel" className="rounded-2xl border border-user-line bg-user-card p-4 shadow-sm space-y-3">
               <div className="flex items-center gap-3 border-b border-user-line pb-3">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-user-accent/15 bg-user-accent/10">
                   <Truck size={17} className="text-user-accent" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-semibold leading-5 text-user-fg">{t("checkout.shipping.title")}</h2>
-                  <p className="text-xs leading-4 text-user-fg-muted">{t("checkout.shipping.subtitle")}</p>
+                  <h2 data-sf-part="sectionTitle" className="text-sm font-semibold leading-5 text-user-fg">{t("checkout.shipping.title")}</h2>
+                  <p data-sf-part="pageText" className="text-xs leading-4 text-user-fg-muted">{t("checkout.shipping.subtitle")}</p>
                 </div>
               </div>
               <div className="grid auto-rows-fr grid-cols-1 gap-2">
@@ -1952,7 +1952,7 @@ function CheckoutContent() {
                   const isFreeForThisMethod = freeShippingByActiveItems && freeShippingDealsForMethod(m.id);
                   const isFree = active ? (isFreeForCurrentMethod || shipping === 0) : isFreeForThisMethod;
                   return (
-                    <label
+                    <label data-sf-part="optionButton"
                       key={m.id}
                       className={`checkout-selection-card flex h-full min-h-[4.5rem] items-center gap-3 rounded-xl border p-3 cursor-pointer transition-all duration-150 hover:border-user-accent/40 ${active ? "is-selected" : ""}`}
                     >
@@ -1974,7 +1974,7 @@ function CheckoutContent() {
                         <p className="text-xs leading-4 text-user-fg-muted">{m.time}</p>
                         <p className="text-[0.625rem] leading-4 text-user-fg-muted">{t(m.rateDescriptionKey || "checkout.shipping.deliveryRate")}</p>
                       </div>
-                      <span className={`min-w-[4.75rem] shrink-0 text-right text-xs font-semibold ${isFree ? "text-user-success" : "text-user-fg"}`}>
+                      <span data-sf-part="price" className={`min-w-[4.75rem] shrink-0 text-right text-xs font-semibold ${isFree ? "text-user-success" : "text-user-fg"}`}>
                         {isFree ? t("checkout.summary.free") : `Rs. ${displayFee.toLocaleString()}`}
                       </span>
                     </label>
@@ -1984,14 +1984,14 @@ function CheckoutContent() {
             </div>
 
             {/* Card 4: Payment (compact icon chips — equal-width grid) */}
-            <div className="rounded-2xl border border-user-line bg-user-card p-4 shadow-sm space-y-3">
+            <div data-sf-part="panel" className="rounded-2xl border border-user-line bg-user-card p-4 shadow-sm space-y-3">
               <div className="flex items-center gap-3 border-b border-user-line pb-3">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-user-accent/15 bg-user-accent/10">
                   <CreditCard size={17} className="text-user-accent" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-semibold leading-5 text-user-fg">{t("checkout.payment.title")}</h2>
-                  <p className="text-xs leading-4 text-user-fg-muted">{t("checkout.payment.subtitle")}</p>
+                  <h2 data-sf-part="sectionTitle" className="text-sm font-semibold leading-5 text-user-fg">{t("checkout.payment.title")}</h2>
+                  <p data-sf-part="pageText" className="text-xs leading-4 text-user-fg-muted">{t("checkout.payment.subtitle")}</p>
                 </div>
               </div>
               <div className="grid auto-rows-fr grid-cols-1 gap-2">
@@ -2002,7 +2002,7 @@ function CheckoutContent() {
                 ].map((m) => {
                   const active = paymentMethod === m.id;
                   return (
-                    <button
+                    <button data-sf-part="optionButton"
                       key={m.id}
                       type="button"
                       onClick={() => selectPaymentMethod(m.id)}
@@ -2037,8 +2037,8 @@ function CheckoutContent() {
                   </div>
                   <div className="pt-2 border-t border-user-line space-y-2.5">
                     <div>
-                      <label className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.bank.senderName")}</label>
-                      <input 
+                      <label data-sf-part="label" className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.bank.senderName")}</label>
+                      <input data-sf-part="input" 
                         value={bankForm.senderName} 
                         onChange={(e) => {
                           setBankForm({ ...bankForm, senderName: e.target.value });
@@ -2050,8 +2050,8 @@ function CheckoutContent() {
                       {bankFormErrors.senderName && <p className="text-[0.625rem] text-user-danger mt-1 font-medium">{bankFormErrors.senderName}</p>}
                     </div>
                     <div>
-                      <label className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.bank.transactionId")}</label>
-                      <input 
+                      <label data-sf-part="label" className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.bank.transactionId")}</label>
+                      <input data-sf-part="input" 
                         value={bankForm.transactionRef} 
                         onChange={(e) => {
                           setBankForm({ ...bankForm, transactionRef: e.target.value });
@@ -2070,8 +2070,8 @@ function CheckoutContent() {
               {paymentMethod === "card" && (
                 <div className="rounded-lg bg-user-hover/60 border border-user-line p-3 space-y-2.5">
                   <div>
-                    <label className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.card.number")}</label>
-                    <input 
+                    <label data-sf-part="label" className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.card.number")}</label>
+                    <input data-sf-part="input" 
                       name="card-number"
                       value={cardForm.number} 
                       onChange={(e) => { 
@@ -2085,8 +2085,8 @@ function CheckoutContent() {
                     {cardFormErrors.number && <p className="text-[0.625rem] text-user-danger mt-1 font-medium">{cardFormErrors.number}</p>}
                   </div>
                   <div>
-                    <label className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.card.holder")}</label>
-                    <input 
+                    <label data-sf-part="label" className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.card.holder")}</label>
+                    <input data-sf-part="input" 
                       name="card-name"
                       value={cardForm.name} 
                       onChange={(e) => {
@@ -2099,8 +2099,8 @@ function CheckoutContent() {
                     {cardFormErrors.name && <p className="text-[0.625rem] text-user-danger mt-1 font-medium">{cardFormErrors.name}</p>}
                   </div>
                   <div>
-                    <label className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.card.expiryDate")}</label>
-                    <input
+                    <label data-sf-part="label" className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.card.expiryDate")}</label>
+                    <input data-sf-part="input"
                       name="card-expiry"
                       type="datetime-local"
                       value={cardForm.expiry}
@@ -2117,35 +2117,35 @@ function CheckoutContent() {
             </div>
 
             {/* Card 4: Order summary */}
-            <div className="rounded-xl bg-user-card border border-user-line p-3 space-y-2">
-              <p className="text-[0.6875rem] font-black uppercase tracking-wider text-user-fg-muted flex items-center gap-1.5">
+            <div data-sf-part="panel" className="rounded-xl bg-user-card border border-user-line p-3 space-y-2">
+              <p data-sf-part="sectionTitle" className="text-[0.6875rem] font-black uppercase tracking-wider text-user-fg-muted flex items-center gap-1.5">
                 <PackageCheck size={13} /> {t("checkout.summary.title")}
               </p>
               <RewardsSummaryBox {...pointsCardProps} />
               <div className="space-y-1.5 text-[0.75rem]">
-                <div className="flex justify-between text-user-fg-muted">
+                <div data-sf-part="summaryRow" className="flex justify-between text-user-fg-muted">
                   <span>{t("checkout.summary.itemsTotal", { count: itemsWithDiscounts.length })}</span>
                   <span className="font-bold text-user-fg">Rs. {subtotal.toLocaleString()}</span>
                 </div>
                 {totalSavings > 0 && (
-                  <div className="flex justify-between text-user-success">
+                  <div data-sf-part="summaryRow" className="flex justify-between text-user-success">
                     <span className="font-bold">{t("checkout.summary.youSave")}</span>
                     <span className="font-black">-Rs. {totalSavings.toLocaleString()}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-user-fg-muted">
+                <div data-sf-part="summaryRow" className="flex justify-between text-user-fg-muted">
                   <span>{t("checkout.summary.shippingFee")}</span>
                   <span className={`font-bold ${shipping === 0 ? "text-user-success" : "text-user-fg"}`}>
                     {shipping === 0 ? t("checkout.summary.free") : `Rs. ${shipping.toLocaleString()}`}
                   </span>
                 </div>
                 {tax > 0 && (
-                  <div className="flex justify-between text-user-fg-muted">
+                  <div data-sf-part="summaryRow" className="flex justify-between text-user-fg-muted">
                     <span>{t("cart.tax")}</span>
                     <span className="font-bold text-user-fg">Rs. {tax.toLocaleString()}</span>
                   </div>
                 )}
-                <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-user-line">
+                <div data-sf-part="total" className="flex justify-between items-baseline pt-2 mt-1 border-t border-user-line">
                   <span className="text-[0.8125rem] font-black text-user-fg">{t("cart.total")}</span>
                   <span className="text-lg font-black text-user-accent">Rs. {grandTotal.toLocaleString()}</span>
                 </div>
@@ -2166,9 +2166,9 @@ function CheckoutContent() {
                     {shipping === 0 ? t("checkout.summary.freeShipping") : t("checkout.summary.includingShipping")}
                   </span>
                 </p>
-                <p className="text-base font-black text-user-accent leading-none mt-0.5">Rs. {grandTotal.toLocaleString()}</p>
+                <p data-sf-part="total" className="text-base font-black text-user-accent leading-none mt-0.5">Rs. {grandTotal.toLocaleString()}</p>
               </div>
-              <PrimaryButton
+              <PrimaryButton data-sf-part="primaryButton"
                 onClick={() => setOrderReviewOpen(true)}
                 loading={placing}
                 loadingText={t("checkout.order.placing")}

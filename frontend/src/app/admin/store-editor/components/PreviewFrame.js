@@ -21,12 +21,12 @@ import { Eye, Loader2, MousePointerClick } from "lucide-react";
 import { useThemeEditorStore } from "../useThemeEditorStore";
 import { sectionLabel } from "./sectionCatalog";
 import { applyFieldValue, buildEditableFields } from "../editableFields";
-import { parseElementKey } from "@/storefront/elementStyles";
+import { pageScope, parseElementKey } from "@/storefront/elementStyles";
 import { PREVIEW_FRAME_NAME } from "@/storefront/ThemeProvider";
 import { selectionFromKey as partSelectionFromKey, selectionKey as partSelectionKey } from "../structure";
 
 // Editor list ke woh items jo preview me ek element (part) hain
-const PART_KINDS = ["area", "areaItem", "sectionPart", "block"];
+const PART_KINDS = ["area", "areaItem", "sectionPart", "block", "pagePart"];
 const sameSelection = (a, b) => Boolean(a && b) && JSON.stringify(a) === JSON.stringify(b);
 
 const MSG = {
@@ -94,6 +94,11 @@ export default function PreviewFrame({ device = "desktop", zoom = "fit", reloadK
   const selectedElementKey = partSelectionKey(selected, "home");
   const mode = selectedElementKey ? "edit" : modeChoice;
   const [path, setPath] = useState(null); // iframe ka current page (storefront ke andar navigation)
+  // Page parts list (left) ko pata ho preview kis page type par hai
+  const scopeNow = pageScope(path || src);
+  useEffect(() => {
+    useThemeEditorStore.getState().setPreviewScope(scopeNow);
+  }, [scopeNow]);
   const editing = useRef(false); // inline text edit chal rahi (batch khula)
 
   useEffect(() => {
@@ -151,9 +156,11 @@ export default function PreviewFrame({ device = "desktop", zoom = "fit", reloadK
         // { sectionId: ["heading", "card", …] } — sirf saaf ids
         const out = {};
         for (const [id, parts] of Object.entries(msg.sections && typeof msg.sections === "object" ? msg.sections : {}).slice(0, 60)) {
-          if (/^[a-z0-9_:-]{1,60}$/.test(id) && Array.isArray(parts)) out[id] = parts.filter((p) => typeof p === "string" && /^[a-z][a-zA-Z0-9]{0,30}$/.test(p)).slice(0, 12);
+          if (/^[a-z0-9_:-]{1,60}$/.test(id) && Array.isArray(parts)) out[id] = parts.filter((p) => typeof p === "string" && /^[a-z][a-zA-Z0-9]{0,30}$/.test(p)).slice(0, 24);
         }
         st.setPartsIndex(out);
+        const clean = (list, n) => (Array.isArray(list) ? list.filter((p) => typeof p === "string" && /^[a-z][a-zA-Z0-9]{0,30}$/.test(p)).slice(0, n) : []);
+        st.setPageParts({ main: clean(msg.main, 60), anchors: clean(msg.anchors, 10) });
       } else if (msg.type === MSG.pageChange) {
         if (typeof msg.path === "string") setPath(msg.path.slice(0, 200));
       } else if (msg.type === MSG.elementSelect) {

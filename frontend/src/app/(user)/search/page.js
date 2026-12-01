@@ -71,7 +71,7 @@ function SearchContent() {
     <main className="min-h-screen text-user-fg">
       <section className="max-w-7xl mx-auto px-3 lg:px-6 py-5 lg:py-12">
         {/* BREADCRUMB */}
-        <nav className="flex items-center gap-1.5 text-[0.6875rem] lg:text-xs text-user-fg-muted mb-6 lg:mb-10 flex-wrap">
+        <nav data-sf-part="breadcrumb" className="flex items-center gap-1.5 text-[0.6875rem] lg:text-xs text-user-fg-muted mb-6 lg:mb-10 flex-wrap">
           <Link href="/" className="hover:text-user-accent transition">
             Home
           </Link>
@@ -86,11 +86,11 @@ function SearchContent() {
             <Search size={18} className="text-user-accent" />
           </span>
           <div className="min-w-0">
-            <h1 className="text-2xl lg:text-3xl font-extrabold tracking-tight truncate">
+            <h1 data-sf-part="pageTitle" className="text-2xl lg:text-3xl font-extrabold tracking-tight truncate">
               {q ? `Results for "${q}"` : "Search products"}
             </h1>
             {!isLoading && q ? (
-              <p className="text-[0.6875rem] lg:text-xs text-user-fg-muted mt-0.5">
+              <p data-sf-part="pageText" className="text-[0.6875rem] lg:text-xs text-user-fg-muted mt-0.5">
                 {total} product{total === 1 ? "" : "s"} found
               </p>
             ) : null}
@@ -99,12 +99,13 @@ function SearchContent() {
 
         {/* TOOLBAR */}
         {q && !isLoading && !isError && total > 1 ? (
-          <div className="flex items-center justify-end mb-5 lg:mb-6 pb-4 lg:pb-5 border-b border-user-line">
+          <div data-sf-part="toolbar" className="flex items-center justify-end mb-5 lg:mb-6 pb-4 lg:pb-5 border-b border-user-line">
             <div className="flex items-center gap-2">
               <SlidersHorizontal size={13} className="text-user-fg-muted" />
               <select
                 value={sortBy}
                 onChange={(e) => changeSort(e.target.value)}
+                data-sf-part="input"
                 className="h-10 bg-user-card border border-user-line rounded-full px-3 text-[0.6875rem] lg:text-xs font-bold text-user-fg-secondary outline-none cursor-pointer hover:border-user-accent/50 transition focus:border-user-accent"
               >
                 <option value="featured">Featured</option>
@@ -131,15 +132,16 @@ function SearchContent() {
 
         {/* ERROR */}
         {isError && (
-          <div className="py-16 lg:py-24 text-center rounded-2xl bg-user-card border border-user-line">
-            <p className="text-user-fg font-semibold mb-2 text-lg">
+          <div data-sf-part="emptyState" className="py-16 lg:py-24 text-center rounded-2xl bg-user-card border border-user-line">
+            <p data-sf-part="sectionTitle" className="text-user-fg font-semibold mb-2 text-lg">
               We couldn&apos;t load these products.
             </p>
-            <p className="text-user-fg-muted text-sm mb-6 max-w-sm mx-auto">
+            <p data-sf-part="pageText" className="text-user-fg-muted text-sm mb-6 max-w-sm mx-auto">
               Please try again later.
             </p>
             <button
               onClick={() => refetch()}
+              data-sf-part="primaryButton"
               className="inline-flex items-center gap-2 bg-user-accent text-user-accent-fg px-5 lg:px-6 py-2.5 lg:py-3 rounded-xl text-sm font-bold hover:opacity-90 active:scale-95 transition"
             >
               Retry
@@ -170,20 +172,21 @@ function SearchContent() {
 
         {/* EMPTY */}
         {!isLoading && !isError && ((q && total === 0) || !q) && (
-          <div className="py-16 lg:py-24 text-center rounded-2xl bg-user-card border border-user-line">
+          <div data-sf-part="emptyState" className="py-16 lg:py-24 text-center rounded-2xl bg-user-card border border-user-line">
             <div className="w-16 h-16 lg:w-20 lg:h-20 mx-auto rounded-full bg-user-hover flex items-center justify-center mb-5 lg:mb-6">
               <PackageSearch size={28} className="text-user-accent lg:w-8 lg:h-8 opacity-60" />
             </div>
-            <p className="text-user-fg font-semibold mb-2 text-lg">
+            <p data-sf-part="sectionTitle" className="text-user-fg font-semibold mb-2 text-lg">
               {q ? "No products found" : "Type something to search"}
             </p>
-            <p className="text-user-fg-muted text-sm mb-6 max-w-sm mx-auto">
+            <p data-sf-part="pageText" className="text-user-fg-muted text-sm mb-6 max-w-sm mx-auto">
               {q
                 ? `Nothing matched "${q}". Try a different keyword.`
                 : "Search by product, brand or category name."}
             </p>
             <Link
               href="/"
+              data-sf-part="primaryButton"
               className="inline-flex items-center gap-2 bg-user-accent text-user-accent-fg px-5 lg:px-6 py-2.5 lg:py-3 rounded-xl text-sm font-bold hover:opacity-90 active:scale-95 transition"
             >
               Explore All Products

@@ -433,7 +433,7 @@ function ShopContent() {
 
       <div className="w-full max-w-none pl-3 pr-3 pt-4 sm:pl-4 sm:pr-4 lg:pl-0 lg:pr-8 lg:pt-5 xl:pl-0 xl:pr-10 2xl:pl-0 2xl:pr-12">
         {/* BREADCRUMB */}
-        <nav className="mb-3 flex items-center gap-1.5 text-[0.6875rem] text-user-fg-muted lg:mb-4 lg:text-xs">
+        <nav data-sf-part="breadcrumb" className="mb-3 flex items-center gap-1.5 text-[0.6875rem] text-user-fg-muted lg:mb-4 lg:text-xs">
           <Link href="/" className="transition hover:text-user-accent">
             Home
           </Link>
@@ -466,6 +466,7 @@ function ShopContent() {
               value={sortBy}
               onChange={(e) => changeSort(e.target.value)}
               aria-label="Sort products"
+              data-sf-part="input"
               className="h-9 cursor-pointer rounded-full border border-user-line bg-user-card px-3 text-[0.6875rem] font-bold text-user-fg-secondary outline-none transition hover:border-user-accent/50 focus:border-user-accent lg:text-xs"
             >
               <option value="featured">Featured</option>
@@ -488,10 +489,11 @@ function ShopContent() {
           {/* MAIN COLUMN */}
           <div dir={dir} className="w-full min-w-0 flex-1">
             {/* MOBILE FILTER TRIGGER */}
-            <div className="mb-4 flex items-center justify-between gap-3 lg:hidden">
+            <div data-sf-part="toolbar" className="mb-4 flex items-center justify-between gap-3 lg:hidden">
               <button
                 type="button"
                 onClick={() => setFiltersOpen(true)}
+                data-sf-part="secondaryButton"
                 className="inline-flex items-center gap-2 rounded-xl border border-user-line bg-user-card px-3.5 py-2 text-[0.75rem] font-bold text-user-fg"
               >
                 <SlidersHorizontal size={14} className="text-user-accent" />
@@ -502,7 +504,7 @@ function ShopContent() {
                   </span>
                 ) : null}
               </button>
-              <span className="text-[0.6875rem] font-semibold text-user-fg-subtle">
+              <span data-sf-part="pageText" className="text-[0.6875rem] font-semibold text-user-fg-subtle">
                 {showingViews
                   ? showAllCategoriesView
                     ? `${categories.length} categories`

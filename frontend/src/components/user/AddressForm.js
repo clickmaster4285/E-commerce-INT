@@ -340,11 +340,11 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-user-accent/20 bg-user-accent/5 text-user-accent">
                 <MapPin size={17} />
               </span>
-              <h3 className="text-sm font-bold text-user-fg">
+              <h3 data-sf-part="sectionTitle" className="text-sm font-bold text-user-fg">
                 {initialAddress ? t("checkout.address.editTitle") : t("checkout.address.addTitle")}
               </h3>
             </div>
-            <button
+            <button data-sf-part="iconButton"
               type="button"
               onClick={onCancel}
               aria-label={t("common.cancel")}
@@ -354,7 +354,7 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
             </button>
           </div>
           <div className={inline ? "space-y-3.5 p-4 sm:p-5" : "p-5 sm:p-6 space-y-4"}>
-            <button
+            <button data-sf-part="secondaryButton"
               type="button"
               onClick={fillLocationFromCurrent}
               disabled={locLoading}
@@ -372,8 +372,8 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
             </button>
             <div className={`grid grid-cols-1 sm:grid-cols-2 ${inline ? "gap-3" : "gap-4"}`}>
               <div>
-                <label className={labelCls}>{t("checkout.address.fullName")}</label>
-                <input
+                <label data-sf-part="label" className={labelCls}>{t("checkout.address.fullName")}</label>
+                <input data-sf-part="input"
                   ref={(node) => { fieldRefs.current.full_name = node; }}
                   value={form.full_name}
                   onChange={(e) => updateField("full_name", e.target.value)}
@@ -383,8 +383,8 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
                 {renderFieldError("full_name")}
               </div>
               <div>
-                <label className={labelCls}>{t("checkout.phone.label")}</label>
-                <input
+                <label data-sf-part="label" className={labelCls}>{t("checkout.phone.label")}</label>
+                <input data-sf-part="input"
                   ref={(node) => { fieldRefs.current.phone = node; }}
                   type="tel"
                   inputMode="numeric"
@@ -402,9 +402,9 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
               </div>
             </div>
             <div>
-              <label className={labelCls}>{t("checkout.address.countryRegion")}</label>
+              <label data-sf-part="label" className={labelCls}>{t("checkout.address.countryRegion")}</label>
               <div className="relative">
-                <select
+                <select data-sf-part="input"
                   ref={(node) => { fieldRefs.current.country = node; }}
                   value={form.country}
                   onChange={(e) => {
@@ -431,9 +431,9 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
             </div>
             <div className={`grid grid-cols-1 sm:grid-cols-2 ${inline ? "gap-3" : "md:grid-cols-3 gap-4"}`}>
               <div>
-                <label className={labelCls}>{t("checkout.address.state")}</label>
+                <label data-sf-part="label" className={labelCls}>{t("checkout.address.state")}</label>
                 <div className="relative">
-                  <select
+                  <select data-sf-part="input"
                     ref={(node) => { fieldRefs.current.state = node; }}
                     value={form.state}
                     onChange={(e) => {
@@ -458,9 +458,9 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
                 {renderFieldError("state")}
               </div>
               <div>
-                <label className={labelCls}>{t("checkout.address.city")}</label>
+                <label data-sf-part="label" className={labelCls}>{t("checkout.address.city")}</label>
                 <div className="relative">
-                  <select
+                  <select data-sf-part="input"
                     ref={(node) => { fieldRefs.current.city = node; }}
                     value={form.city}
                     onChange={(e) => updateField("city", e.target.value)}
@@ -484,8 +484,8 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
             </div>
             <div className={`grid grid-cols-1 sm:grid-cols-3 ${inline ? "gap-3" : "gap-4"}`}>
               <div>
-                <label className={labelCls}>{t("checkout.address.zipCode")}</label>
-                <input
+                <label data-sf-part="label" className={labelCls}>{t("checkout.address.zipCode")}</label>
+                <input data-sf-part="input"
                   ref={(node) => { fieldRefs.current.zip_code = node; }}
                   value={form.zip_code}
                   onChange={(e) => updateField("zip_code", e.target.value)}
@@ -495,8 +495,8 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
                 {renderFieldError("zip_code")}
               </div>
               <div className="sm:col-span-2">
-                <label className={labelCls}>{t("checkout.address.streetAddress")}</label>
-                <textarea
+                <label data-sf-part="label" className={labelCls}>{t("checkout.address.streetAddress")}</label>
+                <textarea data-sf-part="input"
                   ref={(node) => { fieldRefs.current.street_address1 = node; }}
                   value={form.street_address1}
                   onChange={(e) => updateField("street_address1", e.target.value)}
@@ -508,10 +508,10 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
               </div>
             </div>
             <div>
-              <label className={labelCls}>
+              <label data-sf-part="label" className={labelCls}>
                 {t("checkout.address.deliveryInstructions")}
               </label>
-              <textarea
+              <textarea data-sf-part="input"
                 value={form.delivery_instructions}
                 onChange={(e) => updateField("delivery_instructions", e.target.value)}
                 rows="2"
@@ -534,13 +534,13 @@ export default function AddressForm({ initialAddress, onSuccess, onCancel, inlin
               </span>
             </label>
             <div className={`${inline ? "pt-3" : "pt-4"} flex items-center justify-end gap-2 border-t border-user-line`}>
-              <button
+              <button data-sf-part="secondaryButton"
                 onClick={onCancel}
                 className={`${inline ? "h-10" : "h-12"} w-24 justify-center rounded-lg text-sm font-semibold ${ghostBtn}`}
               >
                 {t("common.cancel")}
               </button>
-              <button
+              <button data-sf-part="primaryButton"
                 onClick={handleSave}
                 disabled={saving}
                 className={`${inline ? "h-10" : "h-12"} flex w-24 items-center justify-center gap-2 rounded-lg text-sm font-semibold disabled:opacity-50 ${accentBtn}`}

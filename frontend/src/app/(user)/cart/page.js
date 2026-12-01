@@ -337,7 +337,7 @@ export default function CartPage() {
     }) || []).length > 0;
     const pickerOpen = dealOpen && hasAvailableDeals;
     return (
-    <div
+    <div data-sf-part="lineItem"
       onClick={hasAvailableDeals ? () => setOpenDealCardKey((prev) => (prev === row.key ? null : row.key)) : undefined}
       className={`relative ${hasAvailableDeals ? "cursor-pointer" : ""} group flex flex-col sm:flex-row sm:items-center gap-2 p-3 sm:p-4 rounded-xl border-2 transition-all duration-200 ${pickerOpen ? "min-h-[16.25rem] border-purple-500/40" : ""} ${
       !isSelected ? "opacity-60" : ""
@@ -364,7 +364,7 @@ export default function CartPage() {
       <div className="flex items-center gap-4 flex-1 min-w-0">
         <Link href={`/product/${row.raw.productId || row.raw.id}`} className="shrink-0 group/img">
           <div className="relative">
-            <FallbackImage
+            <FallbackImage data-sf-part="lineImage"
               src={getImgUrl(row.image)}
               alt={displayName}
               className="w-24 h-24 rounded-xl object-cover border-2 border-user-line bg-user-hover group-hover/img:scale-105 transition-transform duration-300"
@@ -376,7 +376,7 @@ export default function CartPage() {
         </Link>
 
         <div className="flex-1 min-w-0 flex flex-col">
-          <Link href={`/product/${row.raw.productId || row.raw.id}`} className="text-sm sm:text-base font-bold text-user-fg hover:text-user-accent transition-colors line-clamp-2 leading-snug">
+          <Link data-sf-part="lineName" href={`/product/${row.raw.productId || row.raw.id}`} className="text-sm sm:text-base font-bold text-user-fg hover:text-user-accent transition-colors line-clamp-2 leading-snug">
             {displayName}
           </Link>
           {displayBrand && <p className="text-[0.625rem] font-black uppercase tracking-wider text-user-fg-subtle mt-1">{displayBrand}</p>}
@@ -386,39 +386,39 @@ export default function CartPage() {
             {/* ✅ Discount sirf EK dafa row pe: price-drop pill (-X%) already deal discount
                 dikha raha hai, to same "2% OFF" badge dubara mat render karo */}
             {isDeal && dealBadge && !(row.hasDiscount && row.originalPrice > row.displayPrice) && (
-              <span className={`inline-flex items-center gap-1 rounded-full bg-gradient-to-r ${getDealBadgeConfig(row.raw)?.color || "from-purple-500 to-pink-600"} text-white px-2 py-0.5 text-[0.625rem] font-black shadow-sm`}>
+              <span data-sf-part="badge" className={`inline-flex items-center gap-1 rounded-full bg-gradient-to-r ${getDealBadgeConfig(row.raw)?.color || "from-purple-500 to-pink-600"} text-white px-2 py-0.5 text-[0.625rem] font-black shadow-sm`}>
                 <Sparkles size={10} /> {dealBadge}
               </span>
             )}
             {row.freeItems > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-user-success/15 text-user-success border border-user-success/20 px-2 py-0.5 text-[0.625rem] font-black">
+              <span data-sf-part="badge" className="inline-flex items-center gap-1 rounded-full bg-user-success/15 text-user-success border border-user-success/20 px-2 py-0.5 text-[0.625rem] font-black">
                 <Check size={10} /> {row.freeItems} FREE
               </span>
             )}
             {/* ✅ Bundle rules — auto-added FREE gift line */}
             {row.isGift && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 text-amber-600 border border-amber-400/30 px-2 py-0.5 text-[0.625rem] font-black">
+              <span data-sf-part="badge" className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 text-amber-600 border border-amber-400/30 px-2 py-0.5 text-[0.625rem] font-black">
                 🎁 FREE GIFT
               </span>
             )}
             {!row.isGift && row.bundleAppliedRule && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 text-indigo-500 border border-indigo-500/20 px-2 py-0.5 text-[0.625rem] font-black">
+              <span data-sf-part="badge" className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 text-indigo-500 border border-indigo-500/20 px-2 py-0.5 text-[0.625rem] font-black">
                 🔥 {row.bundleAppliedRule}
               </span>
             )}
             {!row.isGift && row.bundleProgress && !row.bundleAppliedRule && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-user-hover text-user-fg-muted border border-user-line px-2 py-0.5 text-[0.625rem] font-bold">
+              <span data-sf-part="badge" className="inline-flex items-center gap-1 rounded-full bg-user-hover text-user-fg-muted border border-user-line px-2 py-0.5 text-[0.625rem] font-bold">
                 {row.bundleProgress}
               </span>
             )}
             {row.hasDiscount && row.originalPrice > row.displayPrice && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-user-accent/10 text-user-accent border border-user-accent/20 px-2 py-0.5 text-[0.625rem] font-black">
+              <span data-sf-part="badge" className="inline-flex items-center gap-1 rounded-full bg-user-accent/10 text-user-accent border border-user-accent/20 px-2 py-0.5 text-[0.625rem] font-black">
                 <TrendingUp size={10} /> -{Math.round(((row.originalPrice - row.displayPrice) / row.originalPrice) * 100)}%
               </span>
             )}
             {/* ✅ DEALS BUTTON — sirf jab is product par koi active deal ho */}
             {hasAvailableDeals && (
-            <button
+            <button data-sf-part="badge"
               type="button"
               onClick={(e) => { e.stopPropagation(); setOpenDealCardKey((prev) => (prev === row.key ? null : row.key)); }}
               aria-label="View available deals"
@@ -432,11 +432,11 @@ export default function CartPage() {
           </div>
 
           <div className="flex items-center gap-2 mt-auto pt-2">
-            <p className="text-base font-black text-user-fg">
+            <p data-sf-part="price" className="text-base font-black text-user-fg">
               {row.isGift ? "FREE" : fmt(row.displayPrice)}
             </p>
             {row.hasDiscount && row.originalPrice * row.qty > row.lineTotal && (
-              <p className="text-xs text-user-fg-subtle line-through">{fmt(row.originalPrice * row.qty)}</p>
+              <p data-sf-part="price" className="text-xs text-user-fg-subtle line-through">{fmt(row.originalPrice * row.qty)}</p>
             )}
           </div>
 
@@ -453,7 +453,7 @@ export default function CartPage() {
 
       {/* Qty + Total + Remove */}
       <div className="flex sm:flex-col items-center sm:items-end justify-between gap-3 sm:shrink-0">
-        <div className="flex items-center gap-1 rounded-xl border-2 border-user-line bg-user-card p-1">
+        <div data-sf-part="quantity" className="flex items-center gap-1 rounded-xl border-2 border-user-line bg-user-card p-1">
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); row.qty > 1 && updateQty(row.key, row.qty - 1); }}
@@ -475,7 +475,7 @@ export default function CartPage() {
         </div>
 
         <div className="text-right">
-          <p className="text-lg font-black text-user-accent">{fmt(row.lineTotal)}</p>
+          <p data-sf-part="price" className="text-lg font-black text-user-accent">{fmt(row.lineTotal)}</p>
           {row.freeItems > 0 && (
             <p className="text-[0.625rem] text-user-success font-semibold mt-0.5">{row.payableItems} paid + {row.freeItems} free</p>
           )}
@@ -486,7 +486,7 @@ export default function CartPage() {
           )}
         </div>
 
-        <button
+        <button data-sf-part="iconButton"
           type="button"
           onClick={(e) => { e.stopPropagation(); handleRemove(row); }}
           aria-label={`Remove ${displayName}`}
@@ -508,17 +508,17 @@ export default function CartPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
         <div>
-          <h1 className="flex items-center gap-3 text-2xl lg:text-3xl font-black text-user-fg">
+          <h1 data-sf-part="pageTitle" className="flex items-center gap-3 text-2xl lg:text-3xl font-black text-user-fg">
             <div className="w-10 h-10 lg:w-12 lg:h-12 rounded-xl bg-user-accent flex items-center justify-center">
               <ShoppingBag size={22} className="text-user-accent-fg" />
             </div>
             Shopping Cart
           </h1>
-          <p className="text-sm text-user-fg-muted mt-2">
+          <p data-sf-part="pageText" className="text-sm text-user-fg-muted mt-2">
             {count} {count === 1 ? "item" : "items"} in your cart
           </p>
         </div>
-        <Link
+        <Link data-sf-part="secondaryButton"
           href="/"
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border-2 border-user-line text-sm font-bold text-user-fg hover:border-user-accent/40 hover:text-user-accent transition"
         >
@@ -528,7 +528,7 @@ export default function CartPage() {
 
       {/* ✅ Select All row (visible whenever items exist) */}
       {hasItems && (
-        <div className="flex items-center justify-between mb-5 px-3 sm:px-4 py-2.5 rounded-xl border border-user-line bg-user-card">
+        <div data-sf-part="panel" className="flex items-center justify-between mb-5 px-3 sm:px-4 py-2.5 rounded-xl border border-user-line bg-user-card">
           <button
             type="button"
             onClick={() => setAllSelected(!allSelected)}
@@ -550,18 +550,18 @@ export default function CartPage() {
       {hasItems && <div className="mb-5"><DealRequirementNotice issues={dealRequirementIssues} t={t} text={text} /></div>}
 
       {!hasItems ? (
-        <div className="rounded-3xl border-2 border-user-line bg-user-card p-10 sm:p-16 text-center relative overflow-hidden">
+        <div data-sf-part="emptyState" className="rounded-3xl border-2 border-user-line bg-user-card p-10 sm:p-16 text-center relative overflow-hidden">
           <div className="absolute -top-20 -right-20 w-60 h-60 rounded-full bg-user-accent/5 blur-3xl pointer-events-none" />
           <div className="absolute -bottom-20 -left-20 w-60 h-60 rounded-full bg-user-accent/5 blur-3xl pointer-events-none" />
           <div className="relative">
             <div className="w-24 h-24 mx-auto rounded-3xl bg-user-accent/10 border-2 border-user-accent/20 flex items-center justify-center mb-6">
               <ShoppingBag size={44} className="text-user-accent" />
             </div>
-            <h2 className="text-2xl font-black text-user-fg mb-2">Your cart is empty</h2>
-            <p className="text-sm text-user-fg-muted mb-8 max-w-sm mx-auto">
+            <h2 data-sf-part="sectionTitle" className="text-2xl font-black text-user-fg mb-2">Your cart is empty</h2>
+            <p data-sf-part="pageText" className="text-sm text-user-fg-muted mb-8 max-w-sm mx-auto">
               Looks like you haven&apos;t added anything yet. Explore our deals and start shopping!
             </p>
-            <Link
+            <Link data-sf-part="primaryButton"
               href="/"
               className="inline-flex items-center gap-2 bg-user-accent text-user-accent-fg px-7 py-3.5 rounded-xl text-sm font-black hover:opacity-90 hover:shadow-lg hover:shadow-[var(--user-accent)]/20 active:scale-[0.98] transition-all"
             >
@@ -575,7 +575,7 @@ export default function CartPage() {
           <div className="space-y-5">
             {/* ✅ FREE SHIPPING PROGRESS */}
             {freeOver > 0 && !totals.hasFreeShippingDeal && (
-              <div className="rounded-2xl border-2 border-user-success/20 bg-user-success/5 p-4">
+              <div data-sf-part="panel" className="rounded-2xl border-2 border-user-success/20 bg-user-success/5 p-4">
                 <div className="flex items-center gap-2 mb-2">
                   <Truck size={18} className="text-user-success" />
                   {freeRemaining > 0 ? (
@@ -618,7 +618,7 @@ export default function CartPage() {
               const dealIssue = selectedDealItems.length > 0 ? getDealRequirementIssues(selectedDealItems)[0] : null;
               
               return (
-                <div key={dealGroup.dealId || di} className="rounded-2xl border-2 border-purple-500/30 bg-gradient-to-br from-purple-500/5 to-pink-500/5 overflow-hidden">
+                <div data-sf-part="panel" key={dealGroup.dealId || di} className="rounded-2xl border-2 border-purple-500/30 bg-gradient-to-br from-purple-500/5 to-pink-500/5 overflow-hidden">
                   <div className={`flex items-center gap-3 px-4 py-3.5 ${!isCollapsed ? "border-b-2 border-purple-500/20" : ""}`}>
                     <button
                       type="button"
@@ -632,11 +632,11 @@ export default function CartPage() {
                       <Icon size={18} className="text-white" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <h3 className="text-sm font-black text-user-fg truncate">{dealGroup.dealName}</h3>
+                      <h3 data-sf-part="sectionTitle" className="text-sm font-black text-user-fg truncate">{dealGroup.dealName}</h3>
                       <p className="text-[0.625rem] font-black text-purple-600 uppercase tracking-wider">{dealGroup.dealBadge || "Active Deal"}</p>
                     </div>
                     {isCollapsed && (
-                      <span className="text-[0.625rem] font-black text-user-fg-muted bg-user-hover border border-user-line px-2 py-0.5 rounded-full">
+                      <span data-sf-part="badge" className="text-[0.625rem] font-black text-user-fg-muted bg-user-hover border border-user-line px-2 py-0.5 rounded-full">
                         {dealGroup.items.length} {dealGroup.items.length === 1 ? "item" : "items"}
                       </span>
                     )}
@@ -670,7 +670,7 @@ export default function CartPage() {
             {/* Regular Items */}
             {groupedItems.regular.length > 0 && (
               <div>
-                <h3 className="text-xs font-black uppercase tracking-wider text-user-fg-muted mb-3 px-1 flex items-center gap-2">
+                <h3 data-sf-part="sectionTitle" className="text-xs font-black uppercase tracking-wider text-user-fg-muted mb-3 px-1 flex items-center gap-2">
                   <Box size={14} />
                   Regular Items ({groupedItems.regular.length})
                 </h3>
@@ -685,8 +685,8 @@ export default function CartPage() {
 
           {/* RIGHT — Order Summary */}
           <div className="lg:sticky lg:top-24 space-y-4">
-            <div className="rounded-2xl border-2 border-user-line bg-user-card p-5 sm:p-6 shadow-sm">
-              <h2 className="flex items-center gap-2 text-base font-black text-user-fg mb-5">
+            <div data-sf-part="panel" className="rounded-2xl border-2 border-user-line bg-user-card p-5 sm:p-6 shadow-sm">
+              <h2 data-sf-part="sectionTitle" className="flex items-center gap-2 text-base font-black text-user-fg mb-5">
                 <div className="w-9 h-9 rounded-lg bg-user-accent flex items-center justify-center">
                   <Package size={17} className="text-user-accent-fg" />
                 </div>
@@ -694,28 +694,28 @@ export default function CartPage() {
               </h2>
 
               <div className="space-y-3 text-sm">
-                <div className="flex justify-between text-user-fg-muted">
+                <div data-sf-part="summaryRow" className="flex justify-between text-user-fg-muted">
                   <span>Subtotal ({count} items)</span>
                   <span className="font-bold text-user-fg">{fmt(totals.subtotal)}</span>
                 </div>
                 {totals.totalSavings > 0 && (
-                  <div className="flex justify-between bg-user-success/10 border border-user-success/20 rounded-xl px-3 py-2.5 -mx-2">
+                  <div data-sf-part="summaryRow" className="flex justify-between bg-user-success/10 border border-user-success/20 rounded-xl px-3 py-2.5 -mx-2">
                     <span className="flex items-center gap-1.5 font-black text-user-success">
                       <Tag size={13} /> Total Savings
                     </span>
                     <span className="font-black text-user-success">-{fmt(totals.totalSavings)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-user-fg-muted">
+                <div data-sf-part="summaryRow" className="flex justify-between text-user-fg-muted">
                   <span className="flex items-center gap-1.5">
                     <Truck size={13} /> Shipping
                     {totals.freeShippingActiveForDefault && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 text-[0.5625rem] font-black text-orange-600">
+                      <span data-sf-part="badge" className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 text-[0.5625rem] font-black text-orange-600">
                         <Truck size={9} /> Deal
                       </span>
                     )}
                     {shipping === 0 && (
-                      <span className="text-[0.5625rem] font-black text-user-success bg-user-success/15 border border-user-success/30 px-1.5 py-0.5 rounded">FREE</span>
+                      <span data-sf-part="badge" className="text-[0.5625rem] font-black text-user-success bg-user-success/15 border border-user-success/30 px-1.5 py-0.5 rounded">FREE</span>
                     )}
                   </span>
                   <span className="font-bold text-user-fg">
@@ -726,13 +726,13 @@ export default function CartPage() {
                   <p className="text-[0.625rem] text-user-success font-semibold -mt-1">{shippingReason}</p>
                 )}
                 {totals.tax > 0 && (
-                  <div className="flex justify-between text-user-fg-muted">
+                  <div data-sf-part="summaryRow" className="flex justify-between text-user-fg-muted">
                     <span>Tax</span>
                     <span className="font-bold text-user-fg">{fmt(totals.tax)}</span>
                   </div>
                 )}
 
-                <div className="flex justify-between pt-4 mt-4 border-t-2 border-user-line">
+                <div data-sf-part="total" className="flex justify-between pt-4 mt-4 border-t-2 border-user-line">
                   <span className="text-base font-black text-user-fg">Total</span>
                   <div className="text-right">
                     <p className="text-2xl font-black text-user-accent leading-none">{fmt(grandTotal)}</p>
@@ -741,7 +741,7 @@ export default function CartPage() {
                 </div>
               </div>
 
-              <button
+              <button data-sf-part="primaryButton"
                 type="button"
                 onClick={goToCheckout}
                 disabled={selectedLineCount === 0}
@@ -751,13 +751,13 @@ export default function CartPage() {
               </button>
 
               <div className="mt-5 pt-5 border-t-2 border-user-line space-y-2">
-                <p className="flex items-center gap-2 text-[0.625rem] text-user-fg-muted">
+                <p data-sf-part="pageText" className="flex items-center gap-2 text-[0.625rem] text-user-fg-muted">
                   <Lock size={11} className="text-user-accent" /> Secure checkout with encrypted payment
                 </p>
-                <p className="flex items-center gap-2 text-[0.625rem] text-user-fg-muted">
+                <p data-sf-part="pageText" className="flex items-center gap-2 text-[0.625rem] text-user-fg-muted">
                   <ShieldCheck size={11} className="text-user-accent" /> 100% protected & guaranteed delivery
                 </p>
-                <p className="flex items-center gap-2 text-[0.625rem] text-user-fg-muted">
+                <p data-sf-part="pageText" className="flex items-center gap-2 text-[0.625rem] text-user-fg-muted">
                   <CreditCard size={11} className="text-user-accent" /> COD, Card & Bank transfer accepted
                 </p>
               </div>
@@ -795,7 +795,7 @@ export default function CartPage() {
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
         <div className="flex items-center gap-2 px-3 h-12">
-          <button
+          <button data-sf-part="iconButton"
             type="button"
             onClick={() => {
               if (window.history.length > 1) router.back();
@@ -807,8 +807,8 @@ export default function CartPage() {
             <ArrowLeft size={20} />
           </button>
           <div className="flex-1 min-w-0">
-            <p className="text-[0.9375rem] font-black text-user-fg leading-none truncate">Cart</p>
-            <p className="text-[0.6875rem] text-user-fg-muted mt-0.5">{count} {count === 1 ? "item" : "items"}</p>
+            <p data-sf-part="pageTitle" className="text-[0.9375rem] font-black text-user-fg leading-none truncate">Cart</p>
+            <p data-sf-part="pageText" className="text-[0.6875rem] text-user-fg-muted mt-0.5">{count} {count === 1 ? "item" : "items"}</p>
           </div>
           <span className="text-[0.6875rem] font-bold text-user-fg-muted tabular-nums">{fmt(grandTotal)}</span>
         </div>
@@ -818,13 +818,13 @@ export default function CartPage() {
       <div className="bg-user-page px-3 pt-3 pb-28 min-h-[60vh]">
         {hasItems && <div className="mb-3"><DealRequirementNotice issues={dealRequirementIssues} t={t} text={text} /></div>}
         {!hasItems ? (
-          <div className="flex flex-col items-center justify-center pt-16 pb-8 text-center">
+          <div data-sf-part="emptyState" className="flex flex-col items-center justify-center pt-16 pb-8 text-center">
             <div className="w-20 h-20 rounded-full bg-user-card border-2 border-user-line flex items-center justify-center mb-5">
               <ShoppingBag size={36} className="text-user-accent" />
             </div>
-            <h2 className="text-lg font-black text-user-fg mb-1.5">Your cart is empty</h2>
-            <p className="text-xs text-user-fg-muted mb-6 max-w-[17.5rem]">Looks like you haven&apos;t added anything yet. Let&apos;s find something great.</p>
-            <Link
+            <h2 data-sf-part="sectionTitle" className="text-lg font-black text-user-fg mb-1.5">Your cart is empty</h2>
+            <p data-sf-part="pageText" className="text-xs text-user-fg-muted mb-6 max-w-[17.5rem]">Looks like you haven&apos;t added anything yet. Let&apos;s find something great.</p>
+            <Link data-sf-part="primaryButton"
               href="/"
               className="w-full max-w-xs h-11 rounded-xl bg-user-accent text-user-accent-fg text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98] transition"
             >
@@ -835,7 +835,7 @@ export default function CartPage() {
           <>
               {/* Optional FREE shipping progress (matches desktop) */}
               {freeOver > 0 && !totals.hasFreeShippingDeal && (
-                <div className="rounded-xl border border-user-success/30 bg-user-success/10 p-3 mb-3">
+                <div data-sf-part="panel" className="rounded-xl border border-user-success/30 bg-user-success/10 p-3 mb-3">
                   <div className="flex items-center gap-2 mb-1.5">
                     <Truck size={15} className="text-user-success shrink-0" />
                     {freeRemaining > 0 ? (
@@ -859,7 +859,7 @@ export default function CartPage() {
                 <div key={dealGroup.dealId} className="mb-3">
                   <div className="flex items-center gap-2 px-1 mb-1.5">
                     <Sparkles size={13} className="text-purple-500" />
-                    <span className="text-[0.6875rem] font-black uppercase tracking-wider text-purple-500">{dealGroup.dealBadge || dealGroup.dealName}</span>
+                    <span data-sf-part="sectionTitle" className="text-[0.6875rem] font-black uppercase tracking-wider text-purple-500">{dealGroup.dealBadge || dealGroup.dealName}</span>
                   </div>
                   {dealGroup.items.map((row) => (
                     <MobileCartCard key={row.key} row={row} onDec={() => row.qty > 1 && updateQty(row.key, row.qty - 1)} onInc={() => updateQty(row.key, row.qty + 1)} onRemove={handleRemove} isDeal dealBadge={dealGroup.dealBadge} isSelected={isLineSelected(row.key)} onToggleSelect={() => toggleLineSelected(row.key)} onApplyDeal={(deal) => applyDealToItem(row.key, deal)} openDealPicker={openDealCardKey === row.key} onToggleDealPicker={(force) => setOpenDealCardKey((prev) => force === false ? null : (prev === row.key ? null : row.key))} />
@@ -872,7 +872,7 @@ export default function CartPage() {
                 <div>
                   <div className="flex items-center gap-2 px-1 mb-1.5">
                     <Box size={13} className="text-user-fg-muted" />
-                    <span className="text-[0.6875rem] font-black uppercase tracking-wider text-user-fg-muted">Items ({groupedItems.regular.length})</span>
+                    <span data-sf-part="sectionTitle" className="text-[0.6875rem] font-black uppercase tracking-wider text-user-fg-muted">Items ({groupedItems.regular.length})</span>
                   </div>
                   {groupedItems.regular.map((row) => (
                     <MobileCartCard key={row.key} row={row} onDec={() => row.qty > 1 && updateQty(row.key, row.qty - 1)} onInc={() => updateQty(row.key, row.qty + 1)} onRemove={handleRemove} isSelected={isLineSelected(row.key)} onToggleSelect={() => toggleLineSelected(row.key)} onApplyDeal={(deal) => applyDealToItem(row.key, deal)} openDealPicker={openDealCardKey === row.key} onToggleDealPicker={(force) => setOpenDealCardKey((prev) => force === false ? null : (prev === row.key ? null : row.key))} />
@@ -897,9 +897,9 @@ export default function CartPage() {
                   {totals.freeShippingActiveForDefault || shipping === 0 ? "FREE shipping" : "incl. shipping"}
                 </span>
               </p>
-              <p className="text-base font-black text-user-accent leading-none mt-0.5">{fmt(grandTotal)}</p>
+              <p data-sf-part="total" className="text-base font-black text-user-accent leading-none mt-0.5">{fmt(grandTotal)}</p>
             </div>
-            <button
+            <button data-sf-part="primaryButton"
               type="button"
               onClick={goToCheckout}
               disabled={selectedLineCount === 0}
@@ -928,7 +928,7 @@ function MobileCartCard({ row, onDec, onInc, onRemove, isDeal = false, dealBadge
   }) || []).length > 0;
   const pickerOpen = openDealPicker && hasAvailableDeals;
   return (
-    <div
+    <div data-sf-part="lineItem"
       onClick={hasAvailableDeals ? () => onToggleDealPicker?.() : undefined}
       className={`relative ${hasAvailableDeals ? "cursor-pointer" : ""} bg-user-card rounded-xl border p-3 mb-2 flex items-start gap-2 transition-all duration-200 ${pickerOpen ? "min-h-[15rem] border-purple-500/40" : "border-user-line"} ${!isSelected ? "opacity-60" : ""}`}>
       {/* ✅ Selection checkbox (unchanged) */}
@@ -948,16 +948,16 @@ function MobileCartCard({ row, onDec, onInc, onRemove, isDeal = false, dealBadge
 
       {/* Image (unchanged) */}
       <Link href={`/product/${row.raw.productId || row.raw.id}`} className="shrink-0">
-        <FallbackImage src={img} alt={text(row.name, row.raw?.translations?.name)} className="w-20 h-20 rounded-lg object-cover border border-user-line bg-user-hover" />
+        <FallbackImage data-sf-part="lineImage" src={img} alt={text(row.name, row.raw?.translations?.name)} className="w-20 h-20 rounded-lg object-cover border border-user-line bg-user-hover" />
       </Link>
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* ✅ Row 1 — Name (left) + DELETE icon (top-right) */}
         <div className="flex items-start gap-2">
-          <Link href={`/product/${row.raw.productId || row.raw.id}`} className="flex-1 min-w-0 text-[0.8125rem] font-bold text-user-fg line-clamp-2 leading-tight">
+          <Link data-sf-part="lineName" href={`/product/${row.raw.productId || row.raw.id}`} className="flex-1 min-w-0 text-[0.8125rem] font-bold text-user-fg line-clamp-2 leading-tight">
             {text(row.name, row.raw?.translations?.name)}
           </Link>
-          <button
+          <button data-sf-part="iconButton"
             type="button"
             onClick={(e) => { e.stopPropagation(); onRemove(row); }}
             aria-label={`Remove ${text(row.name, row.raw?.translations?.name)}`}
@@ -976,17 +976,17 @@ function MobileCartCard({ row, onDec, onInc, onRemove, isDeal = false, dealBadge
             {/* ✅ Discount sirf EK dafa row pe: price-drop pill (-X%) already deal discount
                 dikha raha hai, to same badge dubara mat render karo */}
             {isDeal && dealBadge && !(row.hasDiscount && row.originalPrice > row.displayPrice) && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-purple-500 to-pink-600 text-white px-1.5 py-0.5 text-[0.5625rem] font-black">
+              <span data-sf-part="badge" className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-purple-500 to-pink-600 text-white px-1.5 py-0.5 text-[0.5625rem] font-black">
                 <Sparkles size={8} /> {dealBadge}
               </span>
             )}
             {row.freeItems > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-user-success/15 text-user-success border border-user-success/25 px-1.5 py-0.5 text-[0.5625rem] font-black">
+              <span data-sf-part="badge" className="inline-flex items-center gap-1 rounded-full bg-user-success/15 text-user-success border border-user-success/25 px-1.5 py-0.5 text-[0.5625rem] font-black">
                 <Check size={8} /> {row.freeItems} FREE
               </span>
             )}
             {row.hasDiscount && row.originalPrice > row.displayPrice && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-user-accent/10 text-user-accent border border-user-accent/25 px-1.5 py-0.5 text-[0.5625rem] font-black">
+              <span data-sf-part="badge" className="inline-flex items-center gap-1 rounded-full bg-user-accent/10 text-user-accent border border-user-accent/25 px-1.5 py-0.5 text-[0.5625rem] font-black">
                 <TrendingUp size={8} /> -{Math.round(((row.originalPrice - row.displayPrice) / row.originalPrice) * 100)}%
               </span>
             )}
@@ -995,7 +995,7 @@ function MobileCartCard({ row, onDec, onInc, onRemove, isDeal = false, dealBadge
 
         {/* ✅ DEALS BUTTON — sirf jab is product par koi active deal ho */}
         {hasAvailableDeals && (
-        <button
+        <button data-sf-part="badge"
           type="button"
           onClick={(e) => { e.stopPropagation(); onToggleDealPicker?.(); }}
           aria-label="View available deals"
@@ -1019,12 +1019,12 @@ function MobileCartCard({ row, onDec, onInc, onRemove, isDeal = false, dealBadge
         {/* ✅ Row 2 — Price (left) + QTY stepper (right) — neche wali line khatam */}
         <div className="flex items-center justify-between gap-2 mt-1.5">
           <div className="flex items-baseline gap-1.5 min-w-0">
-            <p className="text-[0.8125rem] font-black text-user-accent">{fmt(row.displayPrice)}</p>
+            <p data-sf-part="price" className="text-[0.8125rem] font-black text-user-accent">{fmt(row.displayPrice)}</p>
             {row.hasDiscount && row.originalPrice * row.qty > row.lineTotal && (
-              <p className="text-[0.625rem] text-user-fg-muted line-through">{fmt(row.originalPrice * row.qty)}</p>
+              <p data-sf-part="price" className="text-[0.625rem] text-user-fg-muted line-through">{fmt(row.originalPrice * row.qty)}</p>
             )}
           </div>
-          <div className="inline-flex items-center rounded-lg border border-user-line bg-user-elevated overflow-hidden shrink-0">
+          <div data-sf-part="quantity" className="inline-flex items-center rounded-lg border border-user-line bg-user-elevated overflow-hidden shrink-0">
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onDec(); }}

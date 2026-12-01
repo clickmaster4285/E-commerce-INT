@@ -47,7 +47,7 @@ const GRID_BY_COLUMNS = {
 
 function Chip({ label, onRemove }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-user-accent/40 bg-user-accent-soft py-1 ps-3 pe-1.5 text-[0.6875rem] font-bold text-user-fg">
+    <span data-sf-part="badge" className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-user-accent/40 bg-user-accent-soft py-1 ps-3 pe-1.5 text-[0.6875rem] font-bold text-user-fg">
       <span className="min-w-0 break-words capitalize">{label}</span>
       <button
         type="button"
@@ -257,12 +257,13 @@ export default function FilterResults({
         className="rounded-2xl border border-user-line bg-user-card/60 p-3 sm:p-4"
       >
         <SectionHeading title={titleOverride || t("admin.nav.item.products")} subtitle={t("admin.shared.state.error")} icon={ListFilter} />
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-user-line bg-user-card px-4 py-12 text-center">
+        <div data-sf-part="emptyState" className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-user-line bg-user-card px-4 py-12 text-center">
           <PackageSearch size={30} className="text-user-fg-subtle" />
-          <p className="text-sm font-bold text-user-fg">{t("admin.shared.toast.loadFailed")}</p>
+          <p data-sf-part="sectionTitle" className="text-sm font-bold text-user-fg">{t("admin.shared.toast.loadFailed")}</p>
           <button
             type="button"
             onClick={() => refetch()}
+            data-sf-part="primaryButton"
             className="mt-1 rounded-lg bg-user-accent px-4 py-2 text-[0.6875rem] font-bold uppercase tracking-wider text-user-accent-fg transition-opacity hover:opacity-90"
           >
             {t("admin.shared.action.retry")}
@@ -276,6 +277,7 @@ export default function FilterResults({
     <section
       ref={sectionRef}
       aria-label={t("admin.nav.item.products")}
+      data-sf-part="panel"
       className="rounded-2xl border border-user-accent/30 bg-user-card/60 p-3 sm:p-4 scroll-mt-24"
     >
       <SectionHeading
@@ -286,6 +288,7 @@ export default function FilterResults({
         <button
           type="button"
           onClick={onClear}
+          data-sf-part="secondaryButton"
           className="inline-flex items-center gap-1.5 rounded-xl border border-user-line px-3 py-1.5 text-[0.6875rem] font-bold uppercase tracking-wider text-user-fg-muted transition-colors hover:border-user-accent hover:text-user-accent"
         >
           <RotateCcw size={12} />
@@ -303,17 +306,18 @@ export default function FilterResults({
       ) : null}
 
       {total === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-user-line bg-user-card px-4 py-12 text-center">
+        <div data-sf-part="emptyState" className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-user-line bg-user-card px-4 py-12 text-center">
           <PackageSearch size={30} className="text-user-fg-subtle" />
-          <p className="text-sm font-bold text-user-fg">
+          <p data-sf-part="sectionTitle" className="text-sm font-bold text-user-fg">
             {t("admin.featuredProducts.modal.noProducts")}
           </p>
-          <p className="text-[0.6875rem] text-user-fg-muted">
+          <p data-sf-part="pageText" className="text-[0.6875rem] text-user-fg-muted">
             {t("admin.shared.state.noResults")}
           </p>
           <button
             type="button"
             onClick={onClear}
+            data-sf-part="primaryButton"
             className="mt-1 rounded-lg bg-user-accent px-4 py-2 text-[0.6875rem] font-bold uppercase tracking-wider text-user-accent-fg transition-opacity hover:opacity-90"
           >
             {t("admin.shared.action.clearFilters")}

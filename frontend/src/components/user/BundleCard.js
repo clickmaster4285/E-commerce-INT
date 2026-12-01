@@ -136,10 +136,11 @@ export default function BundleCard({ bundle, className = "" }) {
 
   return (
     <div
+      data-sf-part="panel"
       className={`group relative flex flex-col h-full bg-user-card border border-user-line rounded-2xl overflow-hidden hover:border-user-accent/50 hover:-translate-y-0.5 hover:shadow-[var(--user-shadow-md)] transition-all duration-300 ${className}`}
     >
       {/* ✅ SIRF bundle ki manual cover image — individual product images nahi */}
-      <div className="relative aspect-square bg-user-hover overflow-hidden shrink-0">
+      <div data-sf-part="image" className="relative aspect-square bg-user-hover overflow-hidden shrink-0">
         <FallbackImage
           nextImage
           src={image}
@@ -154,7 +155,7 @@ export default function BundleCard({ bundle, className = "" }) {
             <Layers size={9} /> BUNDLE
           </span>
           {percent > 0 && (
-            <span className="bg-user-accent text-user-accent-fg text-[0.625rem] font-bold px-2 py-0.5 rounded-full">
+            <span data-sf-part="badge" className="bg-user-accent text-user-accent-fg text-[0.625rem] font-bold px-2 py-0.5 rounded-full">
               {percent}% OFF
             </span>
           )}
@@ -172,7 +173,7 @@ export default function BundleCard({ bundle, className = "" }) {
           Combo Deal
         </p>
 
-        <h3 className="text-user-fg font-medium text-sm lg:text-[0.9375rem] line-clamp-2 leading-snug min-h-[2.6em]">
+        <h3 data-sf-part="lineName" className="text-user-fg font-medium text-sm lg:text-[0.9375rem] line-clamp-2 leading-snug min-h-[2.6em]">
           {name}
         </h3>
 
@@ -186,6 +187,7 @@ export default function BundleCard({ bundle, className = "" }) {
         <button
           type="button"
           onClick={() => setShowItems((v) => !v)}
+          data-sf-part="link"
           className="mt-2 self-start text-[0.6875rem] font-semibold text-user-fg-subtle hover:text-user-accent transition flex items-center gap-1"
         >
           <ChevronDown
@@ -223,7 +225,7 @@ export default function BundleCard({ bundle, className = "" }) {
               Rs. {originalPrice.toLocaleString()}
             </span>
           )}
-          <h4 className="text-base lg:text-lg font-bold text-user-fg whitespace-nowrap">
+          <h4 data-sf-part="price" className="text-base lg:text-lg font-bold text-user-fg whitespace-nowrap">
             Rs. {bundlePrice.toLocaleString()}
           </h4>
           {savings > 0 && (
@@ -237,6 +239,7 @@ export default function BundleCard({ bundle, className = "" }) {
           type="button"
           onClick={handleAdd}
           disabled={isLoading || !canAdd}
+          data-sf-part="primaryButton"
           className={`mt-3 w-full h-9 rounded-xl text-[0.75rem] font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed ${
             added
               ? "bg-user-success text-white"
