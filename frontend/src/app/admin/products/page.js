@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Copy,
   Eye,
+  FileSpreadsheet,
   Grid3x3,
   List,
   MoreVertical,
@@ -917,6 +918,7 @@ const [viewMode, setViewMode] = useState(() => {
               <button type="button" onClick={() => setViewMode("list")} aria-label={ts("action.listView")} title={ts("action.listView")} className="flex h-9 w-9 items-center justify-center rounded-lg transition" style={viewMode === "list" ? { backgroundColor: "var(--accent)", color: "var(--accent-text)" } : cardStyle}><List className="h-4 w-4" /></button>
               <button type="button" onClick={() => setViewMode("grid")} aria-label={ts("action.gridView")} title={ts("action.gridView")} className="flex h-9 w-9 items-center justify-center rounded-lg transition" style={viewMode === "grid" ? { backgroundColor: "var(--accent)", color: "var(--accent-text)" } : cardStyle}><Grid3x3 className="h-4 w-4" /></button>
             </div>
+            <button type="button" onClick={() => router.push("/admin/products/bulk")} className="flex h-9 items-center gap-2 rounded-lg border px-4 text-[13px] font-semibold transition hover:bg-row-hover" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}><FileSpreadsheet className="h-4 w-4" /> {t("page.bulk")}</button>
             <button type="button" onClick={openNewProduct} className="flex h-9 items-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition hover:opacity-90" style={{ backgroundColor: "var(--accent)", color: "var(--accent-text)" }}><Plus className="h-4 w-4" /> {t("page.addProduct")}</button>
           </>
         }
