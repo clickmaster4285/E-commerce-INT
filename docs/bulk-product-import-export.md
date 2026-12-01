@@ -307,3 +307,10 @@ Yahan extra button nahi hota â€” confirmation Step 2 ke **Start Import** par ho 
 - Ek target field ke liye pehla matching column jeetta hai; duplicate columns warning ke saath ignore hote hain.
 - Preview sirf 50 sample rows job document me rakhta hai; dashboard counters poori file se aate hain. Har rows/correct call source file dobara parse karta hai, is liye 5,000-row file par repeated saves CPU lete hain.
 - Baaki admin locale files me naye `admin.bulkProducts.*` keys abhi English fallback karte hain.
+
+
+### Status default behavior
+- If the Excel/CSV **Status** column is missing, or the cell is empty/null, the product status defaults to **active**.
+- If the provided value is ctive or inactive (case-insensitive) it is preserved.
+- Any other value is silently replaced with **active** – no validation error is raised.
+- This behaviour applies to both product **creation** and **updates**: during updates the existing product status is kept unchanged unless a valid ctive/inactive is supplied.

@@ -346,6 +346,19 @@ function ImportPanel({ t }) {
     });
   };
 
+  const cancelRow = (rowNumber) => {
+    setDraft(prev => {
+      const next = { ...prev };
+      delete next[String(rowNumber)];
+      return next;
+    });
+    setExpanded(prev => {
+      const next = new Set(prev);
+      next.delete(rowNumber);
+      return next;
+    });
+  };
+
   // Sirf woh fields jin me error hai; valid fields ko expand panel me bhi nahi
   // dikhate taake non-technical user confuse na ho.
   const errorFieldsFor = (row) => {
@@ -866,31 +879,67 @@ function ImportPanel({ t }) {
                         </Tr>
                         {isExpanded ? (
                           <Tr>
-                            <Td colSpan={9} className="bg-input">
+                            <Td colSpan={9} className="bg-input px-4 py-4">
                               <div className="space-y-4 rounded-xl border border-line bg-card p-4">
-                                <div className="flex flex-wrap items-start justify-between gap-3">
-                                  <div>
-                                    <p className="text-[13px] font-semibold text-fg">{t("editor.title", { row: row.row })}</p>
-                                    <p className="mt-0.5 text-[12px] text-fg-muted">{t("editor.hint")}</p>
+                                {/* Header: row label, product name/SKU, error count, actions */}
+                                <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                                  <div className="min-w-0 space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="rounded-md bg-input px-2 py-0.5 text-[11px] font-semibold text-fg-secondary">
+                                        {t("editor.rowLabel", { row: row.row })}
+                                      </span>
+                                      <p className="min-w-0 truncate text-[15px] font-semibold text-fg">{name || "—"}</p>
+                                    </div>
+                                    {fields.length > 0 && (
+                                      <p className="mt-1 text-[12px] text-fg-muted">{t("editor.hint")}</p>
+                                    )}
+                                    {fields.length > 0 && (
+                                      <p className="mt-1 text-[12px] font-semibold text-danger-text">
+                                        {t("editor.fieldsToFix", { count: fields.length })}
+                                      </p>
+                                    )}
                                   </div>
-                                  <Button variant="secondary" onClick={() => toggleExpanded(row.row)}>{t("editor.done")}</Button>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Button variant="ghost" onClick={() => cancelRow(row.row)} aria-label={t("editor.cancel")} className="rounded-lg border bg-transparent hover:bg-input/30 px-2">
+                                      {t("editor.cancel")}
+                                    </Button>
+                                    <Button variant="secondary" onClick={() => toggleExpanded(row.row)}>{t("editor.done")}</Button>
+                                  </div>
                                 </div>
-                                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+
+                                {/* Fields grid: labels above inputs, messages below each field */}
+                                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                                   {fields.map((field) => {
                                     const fieldErrors = errorsForField(row, field.key);
+                                    const hasError = fieldErrors.length > 0;
                                     return (
-                                      <div key={field.key}>
+                                      <div key={field.key} className="space-y-2">
                                         <label className={`${labelClass} flex items-center gap-1`}>
                                           {field.label}
                                           {field.required ? <span className="text-danger-text" aria-hidden="true">*</span> : null}
                                         </label>
                                         {renderEditor(row, field)}
-                                        {fieldErrors[0] ? <p className="mt-1 text-[11px] text-danger-text">{fieldErrors[0].message}</p> : null}
-                                        {fieldErrors[0]?.suggested ? <p className="mt-0.5 text-[11px] text-fg-muted">{t("editor.suggestion", { text: fieldErrors[0].suggested })}</p> : null}
+                                        {hasError ? (
+                                          <p className="mt-1 text-[11px] text-danger-text">
+                                            {fieldErrors.map((err, i) => (
+                                              <span key={i} className="flex items-start gap-1 text-[12px] leading-snug text-danger-text">
+                                                <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                                                {err.message}
+                                              </span>
+                                            ))}
+                                          </p>
+                                        ) : null}
+                                        {hasError && fieldErrors.find((e) => e.suggested) ? (
+                                          <p className="mt-0.5 text-[11px] text-fg-muted">
+                                            {t("editor.suggestion", { text: fieldErrors.find((e) => e.suggested)?.suggested })}
+                                          </p>
+                                        ) : null}
                                       </div>
                                     );
                                   })}
                                 </div>
+
+                                {/* Save hint at bottom */}
                                 <p className="text-[11px] text-fg-muted">{t("editor.saveHint")}</p>
                               </div>
                             </Td>

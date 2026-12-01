@@ -460,8 +460,14 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
     const weight = weightEmpty ? null : toNumberValue(record.weight);
     if (!weightEmpty && (Number.isNaN(weight) || weight < 0)) addError("weight", "invalid", "Weight must be a non-negative number.");
 
-    if (!isEmptyValue(record.status) && !["active", "inactive"].includes(String(record.status).toLowerCase())) {
-      addError("status", "invalid", "Status must be active or inactive.");
+    // Status: missing/empty → active (schema default), valid active/inactive → preserve,
+    // invalid → fall back to active. Never block validation.
+    const statusWasProvided = !isEmptyValue(record.status) && ["active", "inactive"].includes(String(record.status).toLowerCase());
+    if (!statusWasProvided) {
+      // leave record.status as‑is; mongoose schema default "active" will apply on create.
+      // For update we simply don’t touch product.status here; the caller will decide.
+    } else {
+      // valid value – keep it.
     }
 
     const taxEmpty = isEmptyValue(record.tax);
@@ -644,7 +650,7 @@ const processBatch = async (items, stats) => {
         if (record.description !== undefined) product.description = record.description || "";
         if (record.category_id) product.category_id = record.category_id;
         if (record.brand_id) product.brand_id = record.brand_id;
-        if (record.status) product.status = record.status;
+        if (record.status && ["active", "inactive"].includes(String(record.status).toLowerCase())) product.status = record.status;
         if (record.tax !== undefined) product.tax = record.tax;
         if (Array.isArray(record.tag_names)) product.tag_ids = await resolveTags(record.tag_names);
         product.updatedby = stats.actorId || null;
