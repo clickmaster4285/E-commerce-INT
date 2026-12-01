@@ -292,6 +292,25 @@ Yahan extra button nahi hota — confirmation Step 2 ke **Start Import** par ho 
 - Loading me spinner; disabled buttons double clicks rokhte hain.
 - Backend validation fail → `400/404/409` safe message ke saath; 5xx me internal details leak nahi.
 
+### Automatic SKU generation
+- If the uploaded Excel/CSV **does not contain a SKU column**, the backend will automatically generate a unique SKU for every new product.
+- The generated format is `CM-<rowNumber>-<timestamp>-<6-char random>`, e.g. `CM-3-1724895623-a9b2d`. The random component makes collisions extremely unlikely; if a clash is ever detected the import will simply retry with a new candidate.
+- **Uniqueness checks** – before finalising a generated SKU the backend verifies:
+  1. **Job‑internal** – no other row in the same import has received the same SKU (tracked in a `generatedSkus` Set).
+  2. **Store‑level** – the SKU does not already exist in the current store’s Variant/Product collection (queried via `existingMap`).
+  3. If a duplicate is found, a new candidate is generated until a unique one is found (maximum 50 attempts, then a simple sequential fallback `AUTO<rowNumber>`).
+- **Import‑mode behaviour**
+  * **Create Only** – an auto‑generated SKU is assigned to every new product.
+  * **Create + Update** – existing matching SKUs are kept; new products with missing SKU receive an auto‑generated one.
+  * **Update Only** – no new SKU is generated. If a row’s SKU is empty the error *“SKU is required for Update Only mode. Provide an existing SKU to match a product.”* is shown.
+- **Tenant isolation** – the uniqueness check is scoped to the store that is resolved from the request’s Host header; another store’s SKUs are not considered unless the existing database rules explicitly require global uniqueness.
+- **Frontend cues** – when a SKU was auto‑generated the preview table shows a **NEW** badge beside the SKU column, and the inline correction panel displays the SKU as read‑only “Auto‑generated: …”. The admin does not need to manually intervene.
+- **No unnecessary validation errors** – because the system proactively checks the database and the current import file, no “missing SKU” or “duplicate SKU” errors are raised for rows that receive an auto‑generated SKU.
+
+---
+
+## 10. Limitations / notes
+
 ---
 
 ## 10. Limitations / notes
@@ -312,5 +331,5 @@ Yahan extra button nahi hota — confirmation Step 2 ke **Start Import** par ho 
 ### Status default behavior
 - If the Excel/CSV **Status** column is missing, or the cell is empty/null, the product status defaults to **active**.
 - If the provided value is ctive or inactive (case-insensitive) it is preserved.
-- Any other value is silently replaced with **active** � no validation error is raised.
+- Any other value is silently replaced with **active** � no validation error is raised.
 - This behaviour applies to both product **creation** and **updates**: during updates the existing product status is kept unchanged unless a valid ctive/inactive is supplied.
