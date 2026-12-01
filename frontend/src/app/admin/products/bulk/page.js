@@ -31,12 +31,14 @@ import {
   History,
   HardDrive,
   Info,
+  Lightbulb,
   Loader2,
   PlusCircle,
   RefreshCw,
   Rows3,
   Save,
   Search,
+  Settings2,
   Trash2,
   Upload,
   Wrench,
@@ -76,7 +78,7 @@ const statusTone = (status) => {
 const errMessage = (error, fallback) => error?.userMessage || error?.response?.data?.message || fallback;
 
 const cellInputClass =
-  "h-9 w-full rounded-lg border border-line bg-input px-3 text-[13px] text-fg outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
+  "h-10 w-full rounded-lg border border-line bg-input px-3 text-[13px] text-fg outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
 const NUMERIC_FIELDS = new Set(["selling_price", "cost_price", "compare_at_price", "quantity", "tax", "weight"]);
 const INTEGER_FIELDS = new Set(["quantity"]);
 
@@ -178,7 +180,7 @@ function Stepper({ t, step }) {
 
 function NewBadge({ label }) {
   return (
-    <span className="ms-1.5 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
+    <span className="ms-1.5 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent">
       {label}
     </span>
   );
@@ -189,7 +191,6 @@ function ImportPanel({ t }) {
   const [step, setStep] = useState(1);
   const [file, setFile] = useState(null);
   const [dragActive, setDragActive] = useState(false);
-  const [importMode, setImportMode] = useState("create_update");
   const [preview, setPreview] = useState(null);
   const [jobId, setJobId] = useState(null);
   const [localError, setLocalError] = useState("");
@@ -361,7 +362,7 @@ function ImportPanel({ t }) {
   const canConfirm = Boolean(previewJobId) && (liveSummary.validRows || 0) > 0 && !busy && !dirty && !jobProcessed;
   const categoryOptions = categories.data || [];
   const brandOptions = brands.data || [];
-  const modeLabel = t(`settings.${importMode === "create_only" ? "createOnly" : importMode === "update_only" ? "updateOnly" : "createUpdate"}`);
+  const modeLabel = t("settings.createUpdate");
   const needsFix = liveSummary.invalidRows || 0;
   const totalErrors = liveSummary.totalErrors || 0;
   const newCategoryCount = autoCreateSummary.categories || 0;
@@ -562,7 +563,7 @@ function ImportPanel({ t }) {
             }}
             role="group"
             aria-label={file ? file.name : t("upload.title")}
-            className={`flex h-auto min-h-[312px] flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed px-6 py-[clamp(24px,4.5vh,40px)] text-center outline-none transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-card md:h-[286px] md:min-h-0 ${
+            className={`flex h-auto min-h-[312px] flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed px-6 py-[clamp(24px,4.5vh,40px)] text-center outline-none transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-card md:h-[310px] md:min-h-0 ${
               file
                 ? dragActive
                   ? "border-success bg-success-soft"
@@ -647,68 +648,6 @@ function ImportPanel({ t }) {
             )}
           </div>
 
-          <div className="space-y-4 border-t border-line pt-4">
-            <div className="space-y-3">
-              <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                <label className="mb-0 block text-[14px] font-medium text-fg-secondary">{t("settings.mode")}</label>
-                <div className="flex min-w-0 items-center gap-2 text-fg-muted md:max-w-[65%]">
-                  <Info size={14} className="shrink-0" aria-hidden="true" />
-                  <span className="text-[13px] md:truncate" title={t("settings.matchHint")}>{t("settings.matchHint")}</span>
-                </div>
-              </div>
-              <div className="grid items-stretch gap-3 sm:grid-cols-3">
-                {["create_only", "update_only", "create_update"].map((mode) => (
-                  <div
-                    key={mode}
-                    aria-label={t(`settings.${mode === "create_only" ? "createOnly" : mode === "update_only" ? "updateOnly" : "createUpdate"}`)}
-                    className={`h-full rounded-[10px] border px-4 py-3.5 text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                      importMode === mode
-                        ? "border-[1.5px] border-accent bg-accent/5"
-                        : "border-line hover:border-accent/60"
-                    }`}
-                    onClick={() => setImportMode(mode)}
-                  >
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="radio"
-                        name="import-mode"
-                        value={mode}
-                        checked={importMode === mode}
-                        className="hidden"
-                        onChange={() => setImportMode(mode)}
-                      />
-                      <span
-                        className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-2 ${
-                          importMode === mode ? "border-accent bg-accent text-accent-fg" : "border-line text-transparent"
-                        } transition-colors`}
-                      >
-                        {importMode === mode && <CheckCircle2 size={12} />}
-                      </span>
-                      <span className="text-[14px] font-medium text-fg">
-                        {t(
-                          `settings.${mode === "create_only"
-                            ? "createOnly"
-                            : mode === "update_only"
-                            ? "updateOnly"
-                            : "createUpdate"}`
-                        )}
-                      </span>
-                    </div>
-                    <p
-                      className="mt-1.5 truncate whitespace-nowrap text-[13px] leading-[1.5] text-fg-muted"
-                      title={mode === "create_only" ? "New products will be created. SKU must be unique." : mode === "update_only" ? "Existing products will be updated by SKU. SKU must exist." : "New products created or existing updated by SKU."}
-                    >
-                      {mode === "create_only"
-                        ? "New products will be created. SKU must be unique."
-                        : mode === "update_only"
-                        ? "Existing products will be updated by SKU. SKU must exist."
-                        : "New products created or existing updated by SKU."}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
           <div className="flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-end">
             {(!file || previewMutation.isPending) && (
               <span className="flex w-full items-center gap-1.5 text-[13px] text-fg-muted sm:w-auto">
@@ -719,7 +658,7 @@ function ImportPanel({ t }) {
             <Button
               className="h-10 min-w-[112px] disabled:cursor-not-allowed disabled:opacity-70"
               disabled={!file || previewMutation.isPending}
-              onClick={() => file && previewMutation.mutate({ selected: file, settings: { importMode, matchField: "sku" } })}
+              onClick={() => file && previewMutation.mutate({ selected: file, settings: { importMode: "create_update", matchField: "sku" } })}
             >
               {previewMutation.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
               {t("action.next")}
@@ -744,23 +683,25 @@ function ImportPanel({ t }) {
             })}
           </datalist>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
               ["dashboard.total", liveSummary.totalRows],
               ["dashboard.valid", liveSummary.validRows],
               ["dashboard.needsFix", liveSummary.invalidRows],
-              ["dashboard.totalErrors", liveSummary.totalErrors],
-              ["dashboard.corrected", liveSummary.correctedRows],
+              ["dashboard.updated", liveSummary.productsToUpdate],
             ].map(([label, value]) => (
-              <div key={label} className="py-1">
+              <div key={label} className="rounded-[10px] border border-line bg-card px-3 py-2.5">
                 <p className="text-[12px] font-medium text-fg-muted">{t(label)}</p>
-                <p className="mt-1 text-[20px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
+                <p className={`mt-1 text-[22px] font-semibold tabular-nums ${label === "dashboard.needsFix" && Number(value) > 0 ? "text-danger-text" : "text-fg"}`}>{value ?? 0}</p>
               </div>
             ))}
           </div>
 
           {needsFix > 0 ? (
-            <p className="text-[13px] text-fg-secondary">{t("dashboard.attention", { rows: needsFix, errors: totalErrors })}</p>
+            <p className="flex items-center gap-3 rounded-lg border-s-2 border-warning bg-warning-soft/50 px-4 py-3 text-[13px] text-fg-secondary">
+              <AlertTriangle size={17} className="shrink-0 text-warning" aria-hidden="true" />
+              {t("dashboard.attention", { rows: needsFix, errors: totalErrors })}
+            </p>
           ) : (
             <p className="flex items-center gap-1.5 text-[12px] text-success">
               <CheckCircle2 size={14} aria-hidden="true" />
@@ -768,59 +709,66 @@ function ImportPanel({ t }) {
             </p>
           )}
 
+          <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {missingColumns.length ? (
-            <div className="flex gap-3 border-y border-warning-soft py-4 text-[13px] text-warning">
+            <div className="flex min-w-0 gap-3 rounded-lg border-s-2 border-warning bg-warning-soft/40 px-3 py-3 text-[12px] text-warning">
               <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="text-[13px] font-semibold">{t("validation.missingColumnsTitle")}</p>
-                <ul className="mt-1 space-y-1">
+                <p className="mt-1 text-[12px] text-fg-muted">Enter the value inline for each row below.</p>
+                <ul className="mt-2 flex flex-wrap gap-2">
                   {missingColumns.map((field) => (
-                    <li key={field.key}>
-                      <span className="font-semibold">{field.label}</span>
-                      {" — "}
+                    <li key={field.key} title={field.label} className="rounded-full border border-warning/20 bg-card px-2 py-1">
+                      <span className="font-medium">{field.label}</span>
+                      {" · "}
                       {t("validation.missingColumnRow", { count: field.affectedRows })}
                     </li>
                   ))}
                 </ul>
-                <p className="mt-1">{t("validation.missingColumnsHint")}</p>
               </div>
             </div>
           ) : null}
 
           {unmatchedColumns.length ? (
-            <div className="flex gap-3 border-b border-line py-4 text-[13px] text-fg-secondary">
-              <Info size={15} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
+            <div className="flex min-w-0 gap-3 rounded-lg border-s-2 border-info bg-info-soft/40 px-3 py-3 text-[12px] text-fg-secondary">
+              <Info size={15} className="mt-0.5 shrink-0 text-info" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="font-semibold text-fg">{t("validation.unmatchedTitle")}</p>
-                <p className="mt-1 break-words">{unmatchedColumns.join(", ")}</p>
-                <p className="mt-1 text-fg-muted">{t("validation.unmatchedHint")}</p>
+                <p className="text-[13px] font-semibold text-fg">{t("validation.unmatchedTitle")}</p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {unmatchedColumns.map((column) => (
+                    <span key={column} title={column} className="rounded-full border border-line bg-card px-2 py-1 text-[11px] text-fg-secondary">{column}</span>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-fg-muted">{t("validation.unmatchedHint")}</p>
               </div>
             </div>
           ) : null}
 
           {duplicateColumns.length ? (
-            <div className="flex gap-3 border-b border-line py-4 text-[13px] text-fg-secondary">
+            <div className="flex min-w-0 gap-3 rounded-lg border-s-2 border-line bg-input/60 px-3 py-3 text-[12px] text-fg-secondary">
               <Info size={15} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="font-semibold text-fg">{t("validation.duplicateTitle")}</p>
-                <ul className="mt-1 space-y-0.5">
+                <p className="text-[13px] font-semibold text-fg">{t("validation.duplicateTitle")}</p>
+                <ul className="mt-2 flex flex-wrap gap-2">
                   {duplicateColumns.map((item) => (
-                    <li key={`${item.column}-${item.target}`}>{item.column} → {fieldLabel(item.target)} ({t("preview.duplicateFrom")}: {item.mappedFrom})</li>
+                    <li key={`${item.column}-${item.target}`} className="rounded-full border border-line bg-card px-2 py-1">{item.column} → {fieldLabel(item.target)} ({t("preview.duplicateFrom")}: {item.mappedFrom})</li>
                   ))}
                 </ul>
-                <p className="mt-1 text-fg-muted">{t("validation.duplicateHint")}</p>
               </div>
             </div>
           ) : null}
 
           {newCategoryCount || newBrandCount ? (
-            <div className="flex gap-3 border-b border-line py-4 text-[13px] text-fg-secondary">
-              <PlusCircle size={15} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
+            <div className="flex min-w-0 gap-3 rounded-lg border-s-2 border-accent bg-accent-soft/40 px-3 py-3 text-[12px] text-fg-secondary">
+              <PlusCircle size={15} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="font-semibold text-fg">{t("validation.autoCreateTitle")}</p>
-                <p className="mt-1">{t("validation.autoCreateHint", { categories: newCategoryCount, brands: newBrandCount })}</p>
+                <p className="text-[13px] font-semibold text-fg">{t("validation.autoCreateTitle")}</p>
+                <p className="mt-1 text-[11px]">{t("validation.autoCreateHint", { categories: newCategoryCount, brands: newBrandCount })}</p>
                 {[...(autoCreateSummary.categoryNames || []), ...(autoCreateSummary.brandNames || [])].length ? (
-                  <p className="mt-1 text-fg-muted">
+                  <p
+                    className="mt-2 text-[11px] text-fg-muted"
+                    title={[...(autoCreateSummary.categoryNames || []), ...(autoCreateSummary.brandNames || [])].join(", ")}
+                  >
                     {[...(autoCreateSummary.categoryNames || []), ...(autoCreateSummary.brandNames || [])].slice(0, 8).join(", ")}
                     {[...(autoCreateSummary.categoryNames || []), ...(autoCreateSummary.brandNames || [])].length > 8 ? "…" : ""}
                   </p>
@@ -828,62 +776,43 @@ function ImportPanel({ t }) {
               </div>
             </div>
           ) : null}
+          </div>
 
-          <div className="flex flex-col gap-3 border-t border-line pt-6 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap gap-2" role="group" aria-label={t("corrections.filterLabel")}>
-              {["errors", "valid", "corrected", "all"].map((key) => (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 lg:flex-nowrap">
+            <div className="flex flex-wrap gap-1 rounded-lg bg-input p-1" role="group" aria-label={t("corrections.filterLabel")}>
+              {["errors", "valid", "all"].map((key) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => { setRowsFilter(key); setRowsPage(1); }}
-                  className={`h-9 rounded-lg px-3 text-[12px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[12px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     rowsFilter === key ? "bg-accent text-accent-fg" : "bg-input text-fg-secondary hover:bg-row-hover"
                   }`}
                 >
                   {t(`corrections.filter.${key}`)}
+                  <span className="inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-full bg-subtle/80 px-1.5 text-[11px] tabular-nums text-fg-muted">
+                    {({ errors: needsFix, valid: liveSummary.validRows, all: liveSummary.totalRows })[key] ?? 0}
+                  </span>
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 lg:flex-nowrap">
               <div className="relative min-w-[170px] flex-1 sm:max-w-[260px]">
                 <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
                 <input
                   className={`${inputClass} ps-9`}
+                  aria-label={t("corrections.search")}
                   placeholder={t("corrections.search")}
                   value={rowsSearch}
                   onChange={(event) => { setRowsSearch(event.target.value); setRowsPage(1); }}
                 />
               </div>
-              <select
-                className={`${inputClass} w-auto`}
-                value={`${rowsSort}:${rowsOrder}`}
-                onChange={(event) => {
-                  const [sort, order] = event.target.value.split(":");
-                  setRowsSort(sort);
-                  setRowsOrder(order);
-                  setRowsPage(1);
-                }}
-                aria-label={t("table.sort")}
-              >
-                <option value="row:asc">{t("table.rowAsc")}</option>
-                <option value="row:desc">{t("table.rowDesc")}</option>
-                <option value="status:asc">{t("table.statusAsc")}</option>
-                <option value="status:desc">{t("table.statusDesc")}</option>
-              </select>
-              <select
-                className={`${inputClass} w-auto`}
-                value={rowsLimit}
-                onChange={(event) => { setRowsLimit(Number(event.target.value)); setRowsPage(1); }}
-                aria-label={t("table.rowsPerPage")}
-              >
-                {[20, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
-              </select>
             </div>
           </div>
 
           {selected.size > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 border-y border-line py-3">
-              <span className="text-[12px] font-semibold text-fg-secondary">{t("corrections.bulkTitle")}:</span>
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-input/60 px-3 py-2">
+              <span className="text-[12px] font-semibold text-fg-secondary">{selected.size} selected · {t("corrections.bulkTitle")}</span>
               <input
                 list="bulk-category-options"
                 className={`${inputClass} max-w-[200px]`}
@@ -913,20 +842,21 @@ function ImportPanel({ t }) {
               {t("corrections.loading")}
             </p>
           ) : rowItems.length ? (
+            <div className="overflow-hidden rounded-lg border border-line">
             <TableScroll>
-              <table className="w-full min-w-[900px] border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
+              <table className="w-full min-w-[900px] border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:normal-case [&_th]:tracking-normal">
                 <TableHead>
-                  <Th>
+                  <Th className="w-10 normal-case tracking-normal">
                     <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} aria-label={t("corrections.selectAll")} />
                   </Th>
-                  <Th>#</Th>
-                  <Th>{t("table.productName")}</Th>
-                  <Th>{t("table.sku")}</Th>
-                  <Th>{t("table.category")}</Th>
-                  <Th>{t("table.brand")}</Th>
-                  <Th>{t("table.errorSummary")}</Th>
-                  <Th>{t("table.status")}</Th>
-                  <Th>{t("table.action")}</Th>
+                  <Th className="w-12 normal-case tracking-normal">#</Th>
+                  <Th className="normal-case tracking-normal">{t("table.productName")}</Th>
+                  <Th className="normal-case tracking-normal">{t("table.sku")}</Th>
+                  <Th className="normal-case tracking-normal">{t("table.category")}</Th>
+                  <Th className="normal-case tracking-normal">{t("table.brand")}</Th>
+                  <Th className="normal-case tracking-normal">{t("table.errorSummary")}</Th>
+                  <Th className="normal-case tracking-normal">{t("table.status")}</Th>
+                  <Th className="normal-case tracking-normal">{t("table.action")}</Th>
                 </TableHead>
                 <tbody>
                   {rowItems.map((row) => {
@@ -939,13 +869,13 @@ function ImportPanel({ t }) {
                     const sku = displayTextOf(row, "sku");
                     return (
                       <Fragment key={row.row}>
-                        <Tr>
-                          <Td>
+                        <Tr className="!h-[54px]">
+                          <Td className="w-10">
                             <input type="checkbox" checked={selected.has(row.row)} onChange={() => toggleSelect(row.row)} aria-label={`${t("corrections.selectRow")} ${row.row}`} />
                           </Td>
-                          <Td className="tabular-nums text-fg-muted">{row.row}</Td>
-                          <Td className="max-w-[200px] truncate font-medium">{name || "—"}</Td>
-                          <Td className="max-w-[150px] truncate">{sku || "—"}</Td>
+                          <Td className="w-12 tabular-nums text-fg-muted">{row.row}</Td>
+                          <Td className="max-w-[240px] truncate font-medium" title={name}>{name || "—"}</Td>
+                          <Td className="max-w-[150px] truncate">{sku || <span className="inline-flex rounded-full bg-subtle px-2 py-0.5 text-[11px] font-medium text-fg-muted">Missing</span>}</Td>
                           <Td className="max-w-[170px] truncate">
                             {displayTextOf(row, "category") || "—"}
                             {row.autoCreate?.category ? <NewBadge label={t("table.willCreate")} /> : null}
@@ -958,11 +888,12 @@ function ImportPanel({ t }) {
                             {errors.length ? (
                               <div className="space-y-0.5">
                                 {errors.slice(0, 2).map((error, index) => (
-                                  <p key={`${error.field}-${index}`} className="truncate text-[11px] text-danger-text" title={error.message}>
-                                    <span className="font-semibold">{error.fieldLabel || fieldLabel(error.field)}:</span> {error.message}
+                                  <p key={`${error.field}-${index}`} className="flex min-w-0 items-center gap-1 truncate text-[11px] text-danger-text" title={error.message}>
+                                    <AlertTriangle size={12} className="shrink-0" aria-hidden="true" />
+                                    <span className="truncate"><span className="font-medium">{error.fieldLabel || fieldLabel(error.field)}</span> · {error.message}</span>
                                   </p>
                                 ))}
-                                {errors.length > 2 ? <p className="text-[11px] text-fg-muted">{t("table.moreErrors", { count: errors.length - 2 })}</p> : null}
+                                {errors.length > 2 ? <p className="inline-flex rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-medium text-danger">{t("table.moreErrors", { count: errors.length - 2 })}</p> : null}
                               </div>
                             ) : (
                               <span className="text-[12px] text-fg-muted">—</span>
@@ -978,7 +909,7 @@ function ImportPanel({ t }) {
                               <button
                                 type="button"
                                 onClick={() => toggleExpanded(row.row)}
-                                className="inline-flex items-center gap-1 text-[12px] font-semibold text-accent transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-line bg-card px-2.5 py-1.5 text-[12px] font-semibold text-accent transition hover:border-accent/40 hover:bg-accent-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                 aria-expanded={isExpanded}
                               >
                                 {isExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <Wrench size={14} aria-hidden="true" />}
@@ -990,59 +921,58 @@ function ImportPanel({ t }) {
                           </Td>
                         </Tr>
                         {isExpanded ? (
-                          <Tr>
-                            <Td colSpan={9} className="bg-input px-4 py-4">
+                          <Tr className="!h-auto">
+                            <Td colSpan={9} className="!h-auto w-full min-w-0 border-b border-line border-s-[3px] border-accent bg-input/60 px-5 pb-5 pt-4">
                               {/* Header: row label, product name/SKU, error count, actions - full width */}
-                              <div className="flex flex-col sm:flex-row items-start justify-between gap-4 mb-4">
-                                <div className="min-w-0 flex flex-col sm:flex-1 space-y-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="rounded-md bg-input px-2 py-0.5 text-[11px] font-semibold text-fg-secondary">
+                              <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-3">
+                                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                                    <span className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-fg-secondary">
                                       {t("editor.rowLabel", { row: row.row })}
                                     </span>
-                                    <p className="min-w-0 truncate text-[15px] font-semibold text-fg">{name || "—"}</p>
-                                  </div>
+                                    <p className="min-w-0 max-w-full truncate text-[14px] font-medium text-fg">{name || "—"}</p>
+                                </div>
+                                <div className="flex min-w-0 flex-wrap items-center gap-2">
                                   {fields.length > 0 && (
-                                    <p className="mt-1 text-[12px] text-fg-muted">{t("editor.hint")}</p>
-                                  )}
-                                  {fields.length > 0 && (
-                                    <p className="mt-1 text-[12px] font-semibold text-danger-text">
-                                      {t("editor.fieldsToFix", { count: fields.length })}
+                                    <p className="whitespace-nowrap rounded-full bg-danger-soft px-2.5 py-1 text-[11px] font-semibold text-danger">
+                                      {fields.length === 1 ? "1 field needs correction" : `${fields.length} fields need correction`}
                                     </p>
                                   )}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <Button variant="ghost" onClick={() => cancelRow(row.row)} aria-label={t("editor.cancel")} className="rounded-lg border bg-transparent hover:bg-input/30 px-2">
+                                  <Button variant="ghost" onClick={() => cancelRow(row.row)} aria-label={t("editor.cancel")} className="h-9 whitespace-nowrap rounded-lg border bg-transparent px-2 hover:bg-input/30">
                                     {t("editor.cancel")}
                                   </Button>
-                                  <Button variant="secondary" onClick={() => toggleExpanded(row.row)}>{t("editor.done")}</Button>
+                                  <Button className="h-9 whitespace-nowrap" onClick={() => toggleExpanded(row.row)}>{t("editor.done")}</Button>
                                 </div>
                               </div>
+                              {fields.length > 0 && (
+                                <p className="mb-4 w-full whitespace-normal text-[13px] leading-relaxed text-fg-muted">{t("editor.hint")}</p>
+                              )}
 
                               {/* Fields grid: responsive layout, labels above inputs, messages below each field */}
-                              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                              <div className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
                                 {fields.map((field) => {
                                   const fieldErrors = errorsForField(row, field.key);
                                   const hasError = fieldErrors.length > 0;
                                   return (
-                                    <div key={field.key} className="space-y-2">
+                                    <div key={field.key} className="min-w-0 space-y-2">
                                       <label className={`${labelClass} flex items-center gap-1`}>
                                         {field.label}
                                         {field.required ? <span className="text-danger-text" aria-hidden="true">*</span> : null}
                                       </label>
                                       {renderEditor(row, field)}
                                       {hasError ? (
-                                        <p className="mt-1 text-[11px] text-danger-text">
+                                        <p className="mt-1 min-w-0 space-y-1 text-[11px] text-danger-text">
                                           {fieldErrors.map((err, i) => (
-                                            <span key={i} className="flex items-start gap-1 text-[12px] leading-snug text-danger-text">
+                                            <span key={i} className="flex min-w-0 items-start gap-1 whitespace-normal break-words text-[12px] leading-snug text-danger-text">
                                               <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-                                              {err.message}
+                                              <span className="min-w-0 [overflow-wrap:anywhere]">{err.message}</span>
                                             </span>
                                           ))}
                                         </p>
                                       ) : null}
                                       {hasError && fieldErrors.find((e) => e.suggested) ? (
-                                        <p className="mt-0.5 text-[11px] text-fg-muted">
-                                          {t("editor.suggestion", { text: fieldErrors.find((e) => e.suggested)?.suggested })}
+                                        <p className="mt-0.5 flex min-w-0 items-start gap-1.5 whitespace-normal text-[11px] text-fg-muted">
+                                          <Lightbulb size={13} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
+                                          <span className="min-w-0 [overflow-wrap:anywhere]">{t("editor.suggestion", { text: fieldErrors.find((e) => e.suggested)?.suggested })}</span>
                                         </p>
                                       ) : null}
                                     </div>
@@ -1055,9 +985,12 @@ function ImportPanel({ t }) {
                                 <Button variant="ghost" onClick={() => cancelRow(row.row)} aria-label={t("editor.cancel")} className="rounded-lg border bg-transparent hover:bg-input/30 px-2">
                                   {t("editor.cancel")}
                                 </Button>
-                                <Button variant="secondary" onClick={() => toggleExpanded(row.row)}>{t("editor.done")}</Button>
+                                <Button onClick={() => toggleExpanded(row.row)}>{t("editor.done")}</Button>
                               </div>
-                              <p className="mt-2 text-[11px] text-fg-muted">{t("editor.saveHint")}</p>
+                              <p className="mt-3 flex items-center gap-2 text-[11px] text-fg-muted">
+                                <Info size={14} className="shrink-0" aria-hidden="true" />
+                                {t("editor.saveHint")}
+                              </p>
                             </Td>
                           </Tr>
                         ) : null}
@@ -1067,6 +1000,7 @@ function ImportPanel({ t }) {
                 </tbody>
               </table>
             </TableScroll>
+            </div>
           ) : (
           <div className="border-y border-line py-8 text-center">
               <p className="text-[13px] font-semibold text-fg">{rowsFilter === "errors" ? t("corrections.emptyErrors") : t("corrections.empty")}</p>
@@ -1088,62 +1022,72 @@ function ImportPanel({ t }) {
             </div>
           ) : null}
 
-          <div className="border-b border-line pb-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-[13px] font-semibold text-fg">{t("confirm.title")}</p>
-                <p className="mt-0.5 text-[12px] text-fg-muted">{t("confirm.summary")}</p>
+          <div className="border-t border-line pt-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-[16px] font-medium text-fg">{t("confirm.reviewTitle")}</p>
+                <p className="mt-1 text-[13px] text-fg-muted">{t("confirm.summary")}</p>
               </div>
-              <span className="rounded-md bg-card px-2 py-1 text-[11px] font-semibold text-fg-secondary">{modeLabel}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-fg-muted">{t("settings.mode")}</span>
+                <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-[12px] font-semibold text-accent">
+                  <Settings2 size={14} aria-hidden="true" />
+                  {modeLabel}
+                </span>
+              </div>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {[
-                ["confirm.totalRows", liveSummary.totalRows],
                 ["confirm.newProducts", liveSummary.newProducts],
                 ["confirm.toUpdate", liveSummary.productsToUpdate],
-                ["confirm.validProducts", liveSummary.validRows],
-                ["confirm.invalidRows", liveSummary.invalidRows],
+                ["confirm.invalidProductsSummary", liveSummary.invalidRows],
               ].map(([label, value]) => (
-                <div key={label} className="py-1">
+                <div key={label} className="rounded-lg border border-line bg-card px-3 py-2">
                   <p className="text-[12px] text-fg-muted">{t(label)}</p>
                   <p className="mt-1 text-[18px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
                 </div>
               ))}
             </div>
-            {needsFix > 0 ? <p className="mt-2 text-[12px] text-fg-secondary">{t("confirm.partialHint", { count: needsFix })}</p> : null}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
             <div className="flex flex-wrap items-center gap-3">
-              <Button variant="secondary" onClick={() => setStep(1)}>{t("action.back")}</Button>
-              <Button
-                variant="secondary"
-                icon={Download}
-                disabled={!previewJobId}
-                onClick={() => bulkProductApi.downloadErrorReport(previewJobId).catch(() => toast.error(t("error.failed")))}
-              >
-                {t("preview.downloadErrors")}
-              </Button>
+              <Button variant="secondary" className="h-10" onClick={() => setStep(1)}>{t("action.back")}</Button>
+              {totalErrors > 0 ? (
+                <Button
+                  variant="secondary"
+                  icon={Download}
+                  className="h-10"
+                  disabled={!previewJobId}
+                  onClick={() => bulkProductApi.downloadErrorReport(previewJobId).catch(() => toast.error(t("error.failed")))}
+                >
+                  {t("preview.downloadErrors")}
+                </Button>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-3">
               {dirty ? <span className="text-[12px] text-warning">{t("corrections.unsavedCount", { count: dirtyCount })}</span> : null}
-              <Button
-                variant="secondary"
-                icon={Save}
-                disabled={!dirty || saveMutation.isPending || jobProcessed}
-                onClick={() => saveMutation.mutate()}
-              >
-                {saveMutation.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
-                {t("corrections.saveValidate")}
-              </Button>
+              {dirty ? (
+                <Button
+                  variant="secondary"
+                  icon={Save}
+                  className="h-10"
+                  disabled={!dirty || saveMutation.isPending || jobProcessed}
+                  onClick={() => saveMutation.mutate()}
+                >
+                  {saveMutation.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
+                  {t("corrections.saveValidate")}
+                </Button>
+              ) : null}
               {!canConfirm && !busy ? (
                 <span className="text-[12px] text-fg-muted">
                   {dirty ? t("confirm.blockedDirty") : jobProcessed ? t("confirm.blockedProcessed") : t("confirm.blockedNoValid")}
                 </span>
               ) : null}
               <Button
+                className="h-10"
                 disabled={!canConfirm}
-                onClick={() => confirmMutation.mutate({ jobId: previewJobId, importMode, matchField: "sku" })}
+                onClick={() => confirmMutation.mutate({ jobId: previewJobId, importMode: "create_update", matchField: "sku" })}
               >
                 {confirmMutation.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
                 {t("confirm.start")}
@@ -1155,37 +1099,72 @@ function ImportPanel({ t }) {
 
       {step === 3 && (
         <div className="space-y-6 p-6">
-          <p className="text-[13px] text-fg-secondary">{t("confirm.summary")}</p>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              ["confirm.totalRows", liveSummary.totalRows],
-              ["confirm.newProducts", liveSummary.newProducts],
-              ["confirm.toUpdate", liveSummary.productsToUpdate],
-              ["confirm.validProducts", liveSummary.validRows],
-              ["confirm.invalidRows", liveSummary.invalidRows],
-            ].map(([label, value]) => (
-              <div key={label} className="py-1">
-                <p className="text-[12px] text-fg-muted">{t(label)}</p>
-                <p className="mt-1 text-[20px] font-semibold tabular-nums text-fg">{value ?? 0}</p>
+          <div className="space-y-4">
+            <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+              <div className="min-w-0">
+                <p className="text-[16px] font-medium text-fg">{t("confirm.reviewTitle")}</p>
+                <p className="mt-1 text-[13px] text-fg-muted">{t("confirm.summary")}</p>
               </div>
-            ))}
-          </div>
-          <div className="border-b border-line pb-4 text-[13px] text-fg-muted">
-            <span>{t("settings.mode")}: {t(`settings.${importMode === "create_only" ? "createOnly" : importMode === "update_only" ? "updateOnly" : "createUpdate"}`)}</span>
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-[12px] text-fg-muted">
-              <span>{t("confirm.progress")}</span>
-              <span className="tabular-nums">{currentJob?.progress ?? 0}%</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-fg-muted">{t("settings.mode")}</span>
+                <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-[12px] font-semibold text-accent">
+                  <Settings2 size={14} aria-hidden="true" />
+                  {t("settings.createUpdate")}
+                </span>
+              </div>
             </div>
-            <div className="h-2 rounded-full overflow-hidden bg-subtle my-2">
-              <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${currentJob?.progress ?? 0}%` }} />
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+              {[
+                ["confirm.totalRows", liveSummary.totalRows, FileSpreadsheet, "bg-subtle text-fg-muted"],
+                ["confirm.newProducts", liveSummary.newProducts, PlusCircle, "bg-accent-soft text-accent"],
+                ["confirm.toUpdate", liveSummary.productsToUpdate, RefreshCw, "bg-info-soft text-info"],
+                ["confirm.validProducts", liveSummary.validRows, CheckCircle2, "bg-success-soft text-success"],
+                ["confirm.invalidRows", liveSummary.invalidRows, AlertTriangle, liveSummary.invalidRows > 0 ? "bg-danger-soft text-danger" : "bg-subtle text-fg-muted"],
+              ].map(([label, value, Icon, iconTone]) => (
+                <div key={label} className="min-w-0 rounded-[10px] border border-line bg-card px-4 py-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-[13px] text-fg-muted">{t(label)}</p>
+                    <span className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${iconTone}`}>
+                      <Icon size={16} aria-hidden="true" />
+                    </span>
+                  </div>
+                  <p className="mt-2 text-[24px] font-medium tabular-nums text-fg">{value ?? 0}</p>
+                </div>
+              ))}
             </div>
           </div>
-          <div className="flex items-center gap-2 text-[13px] text-fg-secondary">
-            <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-            {(currentJob?.status || "pending").replace("_", " ")}
+
+          <div className="border-t border-line" />
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2" aria-live="polite">
+                <p className="text-[14px] font-medium text-fg">{t("confirm.progress")}</p>
+                <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-info-soft px-2.5 text-[12px] font-medium text-info">
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  <span className="capitalize">{(currentJob?.status || "pending").replace("_", " ")}</span>
+                </span>
+              </div>
+              <span className="shrink-0 text-[14px] font-medium tabular-nums text-fg">{currentJob?.progress ?? 0}%</span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Import progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={currentJob?.progress ?? 0}
+              className="h-[10px] overflow-hidden rounded-full bg-subtle"
+            >
+              <div className="h-full overflow-hidden rounded-full bg-accent transition-[width] duration-[400ms] ease-out" style={{ width: `${currentJob?.progress ?? 0}%` }}>
+                <span className={`block h-full w-1/3 bg-gradient-to-r from-transparent via-accent-fg/20 to-transparent ${currentJob?.status === "processing" ? "bulk-import-progress-shimmer" : "opacity-0"}`} aria-hidden="true" />
+              </div>
+            </div>
+            <p className="flex items-center gap-2 text-[13px] text-fg-muted">
+              <Info size={15} className="shrink-0 text-info" aria-hidden="true" />
+              Please keep this page open until the import finishes.
+            </p>
           </div>
+          <style>{`@keyframes bulkImportProgressShimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } } .bulk-import-progress-shimmer { animation: bulkImportProgressShimmer 1800ms ease-in-out infinite; } @media (prefers-reduced-motion: reduce) { .bulk-import-progress-shimmer { animation: none !important; } }`}</style>
         </div>
       )}
 
@@ -1423,7 +1402,7 @@ function HistoryPanel({ t }) {
                 <Tr key={item.id}>
                   <Td className="max-w-[220px] truncate font-medium">{item.fileName || "—"}</Td>
                   <Td>{t(`tab.${item.operationType}`)}</Td>
-                  <Td>{item.operationType === "import" ? t(`settings.${item.importMode === "create_only" ? "createOnly" : item.importMode === "update_only" ? "updateOnly" : "createUpdate"}`) : "—"}</Td>
+                  <Td>{item.operationType === "import" ? t("settings.createUpdate") : "—"}</Td>
                   <Td className="tabular-nums">{item.totalRows || 0}</Td>
                   <Td className="tabular-nums">{(item.successCount || 0) + (item.updatedCount || 0)}</Td>
                   <Td className="tabular-nums">{item.failedCount || 0}</Td>

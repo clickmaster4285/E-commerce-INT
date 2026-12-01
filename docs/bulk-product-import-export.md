@@ -55,9 +55,9 @@ Saare endpoints `/api/products/bulk` ke neeche hain, admin auth aur `products` p
 | Method | Path | Kaam |
 |---|---|---|
 | GET | `/template?format=csv\|xlsx` | Real schema-backed columns ke saath template download. |
-| POST | `/preview` | Multipart file (`file`), optional `mapping`, `importMode`, `matchField`. Parse + auto-map + validate karta hai, uploaded file store karta hai aur pending job id + preview rows + errors deta hai. **Kuch bhi create/update nahi karta.** |
+| POST | `/preview` | Multipart file (`file`), optional `mapping`, `matchField`. Parse + auto-map + validate karta hai, uploaded file store karta hai aur pending job id + preview rows + errors deta hai. **Kuch bhi create/update nahi karta.** |
 | POST | `/import` | Preview jaisa hi, lekin turant job enqueue kar deta hai (one-step import). |
-| POST | `/confirm` | `{ jobId, mapping, importMode, matchField }`. Store ki hui same file ko saved corrections ke saath dobara validate karta hai; `validRows > 0` par hi `bulkImport` enqueue karta hai, warna `400 NO_VALID_ROWS`. |
+| POST | `/confirm` | `{ jobId, mapping, matchField }`. Store ki hui same file ko saved corrections ke saath dobara validate karta hai; `validRows > 0` par hi `bulkImport` enqueue karta hai, warna `400 NO_VALID_ROWS`. |
 | POST | `/jobs/:id/correct` | `{ corrections: { "<row>": { "<field>": "<value>" } } }`. Corrections ko job ke temp record me merge, source file dobara parse + revalidate, phir updated summary/job/rows DTO deta hai. **Kuch create/update nahi karta.** `null` value field ki correction hata deti hai. |
 | GET | `/jobs/:id/rows` | `filter=all\|errors\|valid\|corrected`, `search` (name/SKU/category/brand/row), `sort=row\|status`, `order=asc\|desc`, `page`, `limit` (max 200). Saved corrections ke saath revalidated, paginated rows + summary (`totalErrors`, `correctedRows`, `autoCreate*`) + `missingColumns` detail deta hai. |
 | GET | `/jobs/:id` | Job status/progress/result poll karna. |
@@ -72,7 +72,7 @@ Saare endpoints `/api/products/bulk` ke neeche hain, admin auth aur `products` p
 - **Column mapping automatic hai.** Upload ke foran baad backend headers normalize karke khud detect karta hai; admin ko koi dropdown ya alag mapping step nahi dikhta. Frontend seedha preview/validation show karta hai.
 - Required targets real schema se aate hain: `name`, `category`, `brand`, `sku`, `selling_price`, `quantity`. Product ke `category_id`/`brand_id` aur variant ke `selling_price`/`quantity` mapped values se bhare jate hain.
 - **Validation ab char cheezon ko alag karti hai:** missing Excel column (`kind: "missing_column"`), existing column ki empty cell (`"empty"`), invalid cell value (`"invalid"`), duplicate/conflict (`"duplicate"` / `"conflict"`). Har error me `fieldLabel`, `kind`, readable `message`, `suggested` correction aur row ka `name`/`sku` jata hai.
-- Validation: khali name, missing SKU, galat price/stock/tax/status, missing category/brand column, file ke andar duplicate SKU, aur existing SKU conflicts. Import modes create-only / update-only / create+update rules enforce karte hain. Non-numeric price/stock (`abc`) ab `NaN` treat hota hai, pehle galti se `0` ban jata tha. `compare_at_price`, `weight` aur `image_url` optional hain lekin present hon to validate hote hain.
+- Validation: khali name, missing SKU, galat price/stock/tax/status, missing category/brand column, file ke andar duplicate SKU, aur existing SKU conflicts. Create + Update rules apply automatically: existing SKU match karta hai to product update ho jata hai, naya SKU banta hai naya product banane ke liye, aur missing SKU par existing product dhundh kar uski SKU reuse kiya jata hai. Non-numeric price/stock (`abc`) ab `NaN` treat hota hai, pehle galti se `0` ban jata tha. `compare_at_price`, `weight` aur `image_url` optional hain lekin present hon to validate hote hain.
 - **Category/brand auto-create (import time par):** preview me jo name current store me na mile us par error nahi aata; row valid rehti hai aur `autoCreate` annotation milti hai. Actual Category/Brand record sirf final import par, `processImportJob` ke andar banti hai — preview se catalogue ganda nahi hota. Naam normalize hota hai, case-insensitive match reuse hota hai, aur same job me per-name cache se duplicate records nahi bante. Code base naam se generate hota hai (`CAT-`, `BRAND-` + slug, collision par suffix). Agar create fail ho to row par clear error aata hai aur import baaki valid rows chala jata hai. Sirf 24-hex id-like value jo current store me resolve na ho error deti hai — doosre store ki id auto-create nahi hoti (cross-store write se bachao).
 - **Inline error correction:** table compact rehti hai; har row sirf error summary dikhati hai. **Fix Errors** par row inline expand hoti hai aur sirf woh fields dikhte hain jin me error hai (required star, readable message, example/suggestion ke saath). `category`/`brand` text + existing names ki datalist (naya naam bhi type ho sakta hai), `status` select, numeric fields number input, `image_url` URL input. Corrections `BulkImportJob.corrections` me row number (2-based) → field key ke saath store hoti hain (Product/Variant par kabhi nahi). **Save & Validate** backend ko sirf changed rows bhejta hai; backend source file dobara parse karke corrections apply karta hai aur summary/duplicate checks refresh karta hai. Bulk select se category/brand sirf unhi rows par apply hota hai jahan us field ka error ho — valid values overwrite nahi hotin.
 - **Naye optional columns:** `barcode`, `compare_at_price`, `weight`, `variant_option1_name`, `variant_option1_value`, `variant_option2_name`, `variant_option2_value` aur `image_url` variant ke existing `attributes` (Mixed) me store hote hain. `variant_description` variant ke `description` me jata hai (na ho to product description fallback). `image_url` ko product `primary_image` me nahi likhte kyunki `refreshAsync` read-model sirf variant `images` se primary image banata hai aur usay overwrite kar deta hai; URL variant attributes me safely retained rehta hai.
@@ -130,12 +130,12 @@ Saare endpoints `/api/products/bulk` ke neeche hain, admin auth aur `products` p
 
 - 3 tabs: Import Products, Export Products, Import/Export History.
 - Import wizard (manual mapping UI hata di gayi hai): upload (drag-drop, browse, replace/remove, template downloads, client-side extension/size check, import mode selection) → automatic column detection + preview/validation → final confirmation → result.
-- **Preview dashboard:** 5 compact cards (Total Rows, Valid, Needs Fix, Total Errors, Auto-create) + ek attention line. Missing Excel columns ke liye alag warning panel (kitni rows affected, kaunsa fix inline ho sakta hai, category/brand auto-create wala), unrecognized columns ka apna panel, duplicate-columns panel, aur auto-create names ki short notice. Koi decorative clutter nahi.
-- **Compact rows table:** checkbox, row number, product name, SKU, category (naye naam par `New` badge), brand (`New` badge), 2-line error summary + "+N more", status, **Fix Errors / Collapse**. Search (name/SKU/category/brand/row), filter (All / Needs Fix / Valid / Corrected), sort (row/status), page size (20/50/100), server-side pagination.
+- **Preview dashboard:** four compact cards (Total Products, Valid Products, Needs Fix, Updated Products). One green ready message appears when there are no product errors; otherwise a short attention message points admins to highlighted fields. Missing, unrecognized, duplicate, and auto-create notices appear only when applicable and keep their details concise.
+- **Compact rows table:** checkbox, row number, product name, SKU, category/brand (`New` badge), error summary, status, **Fix Errors / Collapse**. Search is labeled for product name or SKU; filters are Needs Fix, Valid, and All. Sorting and page-size controls are omitted from the UI; server-side pagination remains at its existing default page size.
 - **Fix Errors** row ko inline expand karta hai aur sirf error wale fields ka editor dikhata hai: required star, readable error, suggested/example value, category/brand ke liye store names ki datalist (naya naam bhi allowed), status select, numeric/URL inputs. Unsaved count rows ke upar dikhta hai.
 - **Save & Validate** sirf changed rows backend ko bhejta hai; success par summary + duplicate checks refresh, expanded editor collapse, draft clear, aur row status `Needs Fix → Corrected/Valid`.
 - Bulk toolbar: selected rows par category/brand apply (sirf jab us field ka error ho), selection clear. Invalid rows skip hoti hain aur partial import hota hai.
-- **Confirm panel:** "X valid rows import honge", naye categories/brands, skipped rows, duplicate rows, aur auto-create note. Confirm button tab tak disabled jab tak saved `validRows > 0`, koi unsaved correction pending na ho, ya background fetch na chal raha ho; blocked hone par reason text dikhta hai. Inline fixes ke baad missing mapped column block nahi karta.
+- **Preview confirmation summary:** compact counts for New Products, Products to Update, and Invalid Products. Start Import keeps the existing saved-valid-rows and pending-correction requirements; when blocked, the reason remains visible.
 - Export form: filters, column checkboxes, CSV/XLSX selection, export job polling aur secure file download; empty result par message.
 - History: search/filter wali paginated table, status badges, detail dialog, original/error/export downloads.
 - Har action existing TanStack Query pattern se `["products"]` cache invalidate karta hai; errors `toUserMessage` + sonner toast se dikhte hain.
@@ -209,8 +209,7 @@ Har tab `role="tab"` + `aria-selected` rakhta hai; active tab blue (`bg-accent`)
 | Trash icon (**Remove File**) | File hataana | `file = null`, preview/job/error clear, step 1 par wapas. |
 | **Download CSV Template** | Sample CSV | `GET /api/products/bulk/template?format=csv` → `product-import-template.csv` download. DB change nahi. |
 | **Download Excel Template** | Sample XLSX | `GET .../template?format=xlsx` → `product-import-template.xlsx`. |
-| **Create Only / Update Only / Create + Update** | Import mode | Upload step par hi select hota hai. Existing SKU rules wahi rehte hain. |
-| **Next** | Automatic detection + preview | `POST /api/products/bulk/preview` (multipart file + `importMode`). Backend parse + auto-map + validate karta hai, **job create karta hai par import nahi karta**. Response: `jobId`, `headers`, `mapping`, `unmatchedColumns`, `duplicateColumns`, `missingRequiredFields`, `missingColumns`, `autoCreateSummary`, summary, 50 preview rows → Step 2. File na ho ya error ho to button disabled / toast. |
+| **Next** | Automatic detection + preview | `POST /api/products/bulk/preview` (multipart file + `matchField`). Backend parse + auto-map + validate karta hai, **job create karta hai par import nahi karta**. Response: `jobId`, `headers`, `mapping`, `unmatchedColumns`, `duplicateColumns`, `missingRequiredFields`, `missingColumns`, `autoCreateSummary`, summary, 50 preview rows → Step 2. File na ho ya error ho to button disabled / toast. |
 
 **Backend me kya hota hai:** `bulkFileUpload` → `parseUploadedFile` (xlsx) → `analyzeColumnMapping` (normalize + synonyms + duplicate/unmatched report) → tenant-scoped `Category`/`Brand` lookup → `validateRows` → `BulkImportJob.create({status:"pending"})` → uploaded buffer store-scoped folder me save → response.
 
@@ -218,23 +217,20 @@ Har tab `role="tab"` + `aria-selected` rakhta hai; active tab blue (`bg-accent`)
 
 | Control | Kis kaam ke liye | Agla step / behaviour |
 |---|---|---|
-| Missing columns panel | Required Excel column detect na ho | Har missing column ke saath affected rows, inline-fix hint, aur category/brand ke liye "auto-create hoga" note. Confirm hard-block nahi karta. |
-| Unrecognized columns panel | Jo columns match nahi hue | Alag panel me list; wo import nahi hote, silently drop nahi hote. |
-| Duplicate columns panel | Ek hi target par do columns | Pehla match import hota hai, baaki ignore + report. |
-| Auto-create notice | Naye category/brand names | Kitne naye categories/brands banenge aur unke naam (short list). Record sirf import par banta hai. |
-| Summary cards (Total / Valid / Needs Fix / Errors / Auto-create) | Count ek nazar me | Saved corrections ke baad `/jobs/:id/rows` ka fresh summary + meta. |
-| **Filter buttons** (All / Needs Fix / Valid / Corrected) | Rows narrow karna | Server-side `filter` param; page 1 par reset. |
-| Search box | Name/SKU/category/brand/row search | Server-side `search` param. |
-| Sort + page size | Rows ka order aur count | `sort=row\|status`, `order`, `limit=20/50/100`; server-side. |
+| Validation notices | Missing, unrecognized, or duplicate columns; auto-created categories/brands | Only applicable notices show concise field details and outcomes; row-level errors remain in the table and editor. |
+| Summary cards | Total Products, Valid Products, Needs Fix, Updated Products | Four counts summarize file rows and existing products scheduled for update. Total Errors and Corrected Products cards are omitted to avoid redundant counts. |
+| Status message | Ready state or product issues | One green “All products are ready to import.” message when there are no errors; otherwise a short attention message directs admins to highlighted row fields. |
+| **Filter buttons** (Needs Fix / Valid / All) | Rows narrow karna | Server-side `filter` param; page 1 par reset. |
+| Search box | Product name or SKU search | Server-side `search` param; existing broader match behavior remains unchanged. |
 | Compact rows table | Har row ka overview | Checkbox, row #, name, SKU, category/brand (+ `New` badge), 2-line error summary, status, **Fix Errors**. |
 | **Fix Errors** | Row ke errors theek karna | Row inline expand hoti hai; sirf error wale fields editable: category/brand text + datalist, status select, numeric/URL inputs, message + suggestion. Row badge `Needs Fix → Unsaved → Corrected/Valid`. |
 | Checkbox + bulk category/brand | Kai rows ek saath fix karna | Sirf selected rows par apply, aur sirf jahan us field ka error hai; valid values overwrite nahi hotin. |
-| **Save & Validate** | Draft corrections persist karna | `POST /jobs/:id/correct` `{corrections}` → merge + revalidate + updated summary. Kuch import nahi hota. Success par editor collapse + draft clear. |
-| **Download Error Report** | Errors CSV | `GET /api/products/bulk/history/:jobId/errors` → CSV blob (`Row, Product Name, SKU, Field, Error, Suggested Correction`), formula-injection escape. |
+| **Save & Validate** | Draft corrections persist karna; shown only when edits need saving | `POST /jobs/:id/correct` `{corrections}` → merge + revalidate + updated summary. Kuch import nahi hota. Success par editor collapse + draft clear. |
+| **Download Error Report** | Errors CSV; shown only while errors exist | `GET /api/products/bulk/history/:jobId/errors` → CSV blob (`Row, Product Name, SKU, Field, Error, Suggested Correction`), formula-injection escape. |
 | Table footer | Pagination | `GET /jobs/:id/rows?page=&limit=`; total rows count. |
-| Confirm summary | Final review | Valid rows, naye categories/brands, skipped/duplicate rows, auto-create note. |
+| Compact confirmation summary | Final review before importing | New Products, Products to Update, and Invalid Products; total and valid counts remain in the cards above. |
 | **Back** | Upload | Step 1; file/mode safe rehte hain. |
-| **Start Import** | Import shuru | Sirf tab enabled jab saved `validRows > 0`, koi unsaved draft na ho aur fetch na chal raha ho; warna reason text. `POST /api/products/bulk/confirm` `{jobId, importMode, matchField}` → `202` → Step 3. Worker saved corrections ke saath job ko `processing` karta hai. |
+| **Start Import** | Import shuru | Sirf tab enabled jab saved `validRows > 0`, koi unsaved draft na ho aur fetch na chal raha ho; warna reason text. `POST /api/products/bulk/confirm` `{jobId, matchField}` → `202` → Step 3. Worker saved corrections ke saath job ko `processing` karta hai. |
 
 ### 9.4 Import wizard — Step 3: Processing
 
@@ -292,23 +288,43 @@ Yahan extra button nahi hota — confirmation Step 2 ke **Start Import** par ho 
 - Loading me spinner; disabled buttons double clicks rokhte hain.
 - Backend validation fail → `400/404/409` safe message ke saath; 5xx me internal details leak nahi.
 
-### Automatic SKU generation
-- If the uploaded Excel/CSV **does not contain a SKU column**, the backend will automatically generate a unique SKU for every new product.
-- The generated format is `CM-<rowNumber>-<timestamp>-<6-char random>`, e.g. `CM-3-1724895623-a9b2d`. The random component makes collisions extremely unlikely; if a clash is ever detected the import will simply retry with a new candidate.
-- **Uniqueness checks** – before finalising a generated SKU the backend verifies:
-  1. **Job‑internal** – no other row in the same import has received the same SKU (tracked in a `generatedSkus` Set).
-  2. **Store‑level** – the SKU does not already exist in the current store’s Variant/Product collection (queried via `existingMap`).
-  3. If a duplicate is found, a new candidate is generated until a unique one is found (maximum 50 attempts, then a simple sequential fallback `AUTO<rowNumber>`).
-- **Import‑mode behaviour**
-  * **Create Only** – an auto‑generated SKU is assigned to every new product.
-  * **Create + Update** – existing matching SKUs are kept; new products with missing SKU receive an auto‑generated one.
-  * **Update Only** – no new SKU is generated. If a row’s SKU is empty the error *“SKU is required for Update Only mode. Provide an existing SKU to match a product.”* is shown.
-- **Tenant isolation** – the uniqueness check is scoped to the store that is resolved from the request’s Host header; another store’s SKUs are not considered unless the existing database rules explicitly require global uniqueness.
-- **Frontend cues** – when a SKU was auto‑generated the preview table shows a **NEW** badge beside the SKU column, and the inline correction panel displays the SKU as read‑only “Auto‑generated: …”. The admin does not need to manually intervene.
-- **No unnecessary validation errors** – because the system proactively checks the database and the current import file, no “missing SKU” or “duplicate SKU” errors are raised for rows that receive an auto‑generated SKU.
+### Automatic SKU handling
+
+Ye behavior bulk import ke damdaar `create_update` mode me apply hota hai. Baki do modes (create_only, update_only) apne existing rules follow karte hain.
+
+#### SKU resolution flow (har row ke liye):
+
+1. **SKU present in uploaded file** → existing validation rules apply:
+   - Duplicate SKUs within the file flagged as `"duplicate"` error
+   - SKU lookup karta hai database me (existingMap) → agar already exist karta hai → action = "update", warna "create"
+   - Import mode checks (create_only / update_only) enforce banaye gaye rules
+
+2. **SKU missing from uploaded file** → naya behavior:
+
+   a. **Product match attempt** — backend product name (case-insensitive exact match) search karta hai current store me. Agar existing product mil jata hai jo already kisi SKU ke saath ho, to us SKU ko return kar deta hai aur naya generate nahi karta. Is se admin ko manually SKU enter nahi karna padta.
+
+   b. **No match found** → naya unique SKU auto-generate karta hai:
+      - Pehle `getNextSku()` (counter-based sequence) generate karta hai
+      - Usay Variant collection me check karta hai ke koi existing variant us SKU use kar raha ho (store-scoped)
+      - Fir usay current import job ke andar duplicate check karta hai (same job me do rows same SKU na payen)
+      - Duplicate mile to naya candidate generate karta hai (max 200 attempts)
+      - Fallback: `sku_<timestamp%10000>` agar poora attempt fail ho jaye
+
+   c. **Import mode interaction**:
+      - **Create + Update** (default): naya product banta hai uss auto-generated SKU ke saath
+      - **Create Only**: har naye product ko uss generated SKU milta hai (kyunki hum create kar rahe hain)
+- **Missing SKU** → pehle existing product dhundh kar uski SKU reuse kiya jata hai; agar match nahi ho to unique auto-generated SKU ban jata hai
+
+  3. **Tenant isolation** — har uniqueness check current store ke hisab se ki jati hai (Host header se resolve). Doosre store ke SKUs compare nahi kiye jaate bawaal ke tenantScope filter lagaya gaya ho.
+
+4. **Frontend cues** — jab kisi row ka SKU auto-generated ho:
+   - Preview table me SKU ke side me **NEW** badge dikhta hai
+   - Inline correction panel SKU ko read-only dikhata hai "Auto-generated: …"
+   - Admin ko manually enter nahi karna, kyunki system already check kar chuka ho aur unique bana chuka ho
+
+5. **Koi "missing SKU" error nahi** — kyunki system proactively database check karta hai aur agar match mile to existing SKU reuse karta hai; agar nahi mile to auto-generate karta hai. Sirf tab error tabta jab name bhi ho na ho (to koi product match nahi ho sakta).
 
 ---
-
 ## 10. Limitations / notes
 
 ---

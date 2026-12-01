@@ -197,9 +197,7 @@ const createImportJob = asyncHandler(async (req, res) => {
 
   const analysis = resolveMappingAnalysis(parsed.headers, parseJsonParam(req.body.mapping, null));
   const mapping = analysis.mapping;
-  const importMode = ["create_only", "update_only", "create_update"].includes(req.body.importMode)
-    ? req.body.importMode
-    : "create_update";
+  const importMode = "create_update";
   const validation = await validateRows({ rows: parsed.rows, mapping, importMode });
   const meta = buildValidationMeta(validation, mapping);
 
@@ -248,7 +246,7 @@ const confirmImport = asyncHandler(async (req, res) => {
     throw new AppError("This import job has already been processed.", { status: 409, code: "JOB_ALREADY_PROCESSED" });
   }
   if (req.body.mapping) job.mapping = parseJsonParam(req.body.mapping, job.mapping);
-  if (["create_only", "update_only", "create_update"].includes(req.body.importMode)) job.importMode = req.body.importMode;
+  job.importMode = "create_update";
 
   // Source file par independent revalidation (inline corrections ke saath).
   // Missing mapped column ab block nahi karta agar corrections us field ko
@@ -297,7 +295,7 @@ const saveCorrections = asyncHandler(async (req, res) => {
   const validation = await validateRows({
     rows: parsed.rows,
     mapping: job.mapping,
-    importMode: job.importMode,
+    importMode: "create_update",
     corrections: job.corrections,
   });
   applyValidationToJob(job, validation);
@@ -382,9 +380,7 @@ const createImportJobHandler = asyncHandler(async (req, res, internal = false) =
   const analysis = resolveMappingAnalysis(parsed.headers, parseJsonParam(req.body.mapping, null));
   const mapping = analysis.mapping;
   assertRequiredColumns(mapping);
-  const importMode = ["create_only", "update_only", "create_update"].includes(req.body.importMode)
-    ? req.body.importMode
-    : "create_update";
+  const importMode = "create_update";
   const validation = await validateRows({ rows: parsed.rows, mapping, importMode });
   const meta = buildValidationMeta(validation, mapping);
   const job = await BulkImportJob.create({
@@ -482,7 +478,7 @@ const downloadErrorReport = asyncHandler(async (req, res) => {
     const validation = await validateRows({
       rows: parsed.rows,
       mapping: job.mapping,
-      importMode: job.importMode,
+      importMode: "create_update",
       corrections: job.corrections,
     });
     const rowErrors = job.rowErrors?.length ? job.rowErrors : validation.rowErrors;

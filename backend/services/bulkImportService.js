@@ -7,13 +7,72 @@ const Category = require("../models/Category");
 const Brand = require("../models/Brand");
 const Tag = require("../models/Tag");
 const BulkImportJob = require("../models/BulkImportJob");
+const { getNextSku } = require("../utils/skuHelper");
 const { uploadDirFor } = require("../utils/uploadPaths");
 const { queueTranslationSync } = require("../utils/translationService");
 const { refreshAsync } = require("./productSummary");
 const { emitSocketEvent } = require("../utils/emitSocketEvent");
 const log = require("../utils/logger");
+const { getStoreId } = require("../utils/tenantContext");
 
 const normalizeSku = (value) => String(value || "").replace(/\s+/g, " ").trim();
+
+const resolveMissingSkus = async (prepared = []) => {
+  const storeId = getStoreId();
+  if (!storeId) return;
+
+  await Promise.all(
+    prepared.map(async (item) => {
+      const { record } = item;
+      const sku = normalizeSku(record.sku);
+      const name = normalizeSku(record.name);
+
+      if (!sku && name) {
+        const existingProduct = await Product.findOne({
+          name: { $regex: `^${escapeRegex(name)}$`, $options: "i" },
+          is_deleted: { $ne: true },
+        }).lean();
+
+        if (existingProduct && existingProduct.sku) {
+          record.sku = existingProduct.sku;
+        }
+      }
+    })
+  );
+};
+
+const generateUniqueSku = async (importJobId, existingSkusInJob = new Set()) => {
+  const triedSkus = new Set();
+  let attempts = 0;
+  const maxAttempts = 200;
+
+  while (attempts < maxAttempts) {
+    const seq = await getNextSku();
+    const candidate = `sku_${seq}`;
+    if (triedSkus.has(candidate)) {
+      attempts += 1;
+      continue;
+    }
+    triedSkus.add(candidate);
+
+    const existsInDb = await Variant.exists({ sku: candidate, is_deleted: { $ne: true } });
+    if (existsInDb) {
+      attempts += 1;
+      continue;
+    }
+
+    if (existingSkusInJob.has(candidate.toLowerCase())) {
+      attempts += 1;
+      continue;
+    }
+
+    return candidate;
+  }
+
+  // Fallback: use a timestamp-based SKU if we can't find a unique one
+  const fallback = `sku_${Date.now() % 10000}`;
+  return fallback;
+};
 
 const MAX_ROWS = 5000;
 const BATCH_SIZE = 50;
@@ -367,6 +426,9 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
       rawValues: buildRawValues(row, mapping, rowCorrections),
     };
   });
+
+  await resolveMissingSkus(prepared);
+
   const skuSet = new Set(
     prepared
       .map((item) => normalizeSku(item.record.sku))
@@ -480,12 +542,6 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
 
     const existing = sku ? existingMap.get(sku.toLowerCase()) || null : null;
     const action = existing ? "update" : "create";
-    if (importMode === "create_only" && existing) {
-      addError("sku", "conflict", `SKU already exists: ${sku}.`, "Use a different SKU or switch to Create + Update.");
-    }
-    if (importMode === "update_only" && !existing) {
-      addError("sku", "conflict", `No existing product for SKU: ${sku}.`, "Use a different SKU or switch to Create + Update.");
-    }
 
     results.push({
       row: rowNumber,
@@ -636,7 +692,7 @@ const variantDescriptionFor = (record = {}) => {
   return record.description || "";
 };
 
-const processBatch = async (items, stats) => {
+const processBatch = async (items, stats, importSkus = new Set(), jobId) => {
   for (const item of items) {
     const record = item.record;
     try {
@@ -676,6 +732,10 @@ const processBatch = async (items, stats) => {
         }
         stats.updated += 1;
       } else {
+        let sku = normalizeSku(record.sku);
+        if (!sku) {
+          sku = await generateUniqueSku(String(jobId), importSkus);
+        }
         const product = await Product.create({
           name: record.name,
           description: record.description || "",
@@ -688,7 +748,7 @@ const processBatch = async (items, stats) => {
         });
         await Variant.create({
           product_id: product._id,
-          sku: normalizeSku(record.sku),
+          sku: sku,
           title: record.variant_title || record.name,
           description: variantDescriptionFor(record),
           selling_price: record.selling_price || 0,
@@ -782,8 +842,15 @@ const processImportJob = async (jobId) => {
     job.newProducts = importableRows.filter((item) => item.action === "create").length;
     job.existingProducts = importableRows.filter((item) => item.action === "update").length;
 
+    const importSkus = new Set(
+      validation.rows
+        .filter((item) => item.action === "create" && item.record.sku)
+        .map((item) => normalizeSku(item.record.sku).toLowerCase())
+    );
+
     for (let index = 0; index < importableRows.length; index += BATCH_SIZE) {
-      await processBatch(importableRows.slice(index, index + BATCH_SIZE), stats);
+      const batchRows = importableRows.slice(index, index + BATCH_SIZE);
+      await processBatch(batchRows, stats, importSkus, job._id);
       job.progress = Math.round(((index + BATCH_SIZE) / Math.max(importableRows.length, 1)) * 100);
       await job.save();
     }

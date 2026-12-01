@@ -4316,5 +4316,6 @@
   "admin.bulkProducts.upload.csv": "CSV",
   "admin.bulkProducts.upload.xlsx": "XLSX",
   "admin.bulkProducts.upload.maxSize": "Max {size}",
-  "admin.bulkProducts.upload.maxRows": "{count} rows"
+  "admin.bulkProducts.upload.maxRows": "{count} rows",
+  "admin.bulkProducts.editor.rowLabel": "Row {row}"
 }
