@@ -78,6 +78,7 @@ export default function VariantQuickBuyDrawer() {
       />
 
       <div
+        data-sf-part="bar"
         ref={drawerRef}
         tabIndex={-1}
         role="dialog"
@@ -205,11 +206,12 @@ function QuickBuyBody({ product, dealInfo }) {
             <FallbackImage src={headerImage} alt={productName} loading="lazy" decoding="async" className="h-full w-full object-cover" />
           </span>
           <span className="min-w-0">
-            <h2 className="line-clamp-1 text-base font-semibold text-user-fg">{productName}</h2>
-            <p className="mt-0.5 break-words text-xs text-user-fg-muted">{fieldOf(selected, "title") || selected?.sku || t("admin.shared.label.selectOption")}</p>
+            <h2 data-sf-part="title" className="line-clamp-1 text-base font-semibold text-user-fg">{productName}</h2>
+            <p data-sf-part="subtitle" className="mt-0.5 break-words text-xs text-user-fg-muted">{fieldOf(selected, "title") || selected?.sku || t("admin.shared.label.selectOption")}</p>
           </span>
         </div>
         <button
+          data-sf-part="close"
           type="button"
           onClick={closeQuickBuy}
           aria-label={t("common.close")}
@@ -222,7 +224,7 @@ function QuickBuyBody({ product, dealInfo }) {
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5" aria-live="polite">
         <div className="flex flex-col gap-5">
           <section aria-label={t("admin.categories.detail.options")}>
-            <p className="mb-2 text-xs font-medium text-user-fg-muted">{t("admin.categories.detail.options")} ({variants.length})</p>
+            <p data-sf-part="label" className="mb-2 text-xs font-medium text-user-fg-muted">{t("admin.categories.detail.options")} ({variants.length})</p>
             <div
               role="radiogroup"
               aria-label={t("admin.categories.detail.options")}
@@ -236,6 +238,7 @@ function QuickBuyBody({ product, dealInfo }) {
                 const price = toNum(variant.selling_price);
                 return (
                   <button
+                    data-sf-part="option"
                     key={variant._id || index}
                     ref={(element) => { optionButtonsRef.current[index] = element; }}
                     type="button"
@@ -254,16 +257,16 @@ function QuickBuyBody({ product, dealInfo }) {
                         : "border-user-line bg-user-card hover:bg-user-hover"
                     } ${variantOut ? "cursor-not-allowed opacity-50" : ""}`}
                   >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-user-hover">
+                    <span data-sf-part="optionImage" className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-user-hover">
                       <FallbackImage src={image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                     </span>
-                    <span className="min-w-0 flex-1 break-words text-sm font-medium text-user-fg">
+                    <span data-sf-part="optionName" className="min-w-0 flex-1 break-words text-sm font-medium text-user-fg">
                       {fieldOf(variant, "title") || variant.sku || `${t("admin.shared.label.selectOption")} ${index + 1}`}
                     </span>
                     <span className="flex shrink-0 flex-wrap items-center gap-2">
                       {variantOut && <span className="rounded bg-user-hover px-1.5 py-0.5 text-[10px] text-user-fg-muted">{t("admin.shared.status.outOfStock")}</span>}
                       {!variantOut && variantStock < 5 && <span className="text-[10px] text-user-fg-muted">{t("admin.productDetail.page.lowStock")}: {variantStock}</span>}
-                      <span className="text-sm font-medium tabular-nums text-user-fg">{fmt(price)}</span>
+                      <span data-sf-part="optionPrice" className="text-sm font-medium tabular-nums text-user-fg">{fmt(price)}</span>
                     </span>
                     <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${isSelected ? "border-user-accent bg-user-accent" : "border-user-line"}`}>
                       {isSelected && <Check size={11} strokeWidth={2.5} className="text-user-accent-fg" aria-hidden="true" />}
@@ -275,8 +278,8 @@ function QuickBuyBody({ product, dealInfo }) {
           </section>
 
           <section className="flex items-center justify-between gap-4" aria-label={t("admin.shared.label.quantity")}>
-            <p className="text-xs font-medium text-user-fg-muted">{t("admin.shared.label.quantity")}</p>
-            <div className="flex h-9 items-center rounded-lg border border-user-line bg-user-card">
+            <p data-sf-part="label" className="text-xs font-medium text-user-fg-muted">{t("admin.shared.label.quantity")}</p>
+            <div data-sf-part="quantity" className="flex h-9 items-center rounded-lg border border-user-line bg-user-card">
               <button
                 type="button"
                 onClick={() => clampQty(qty - 1)}
@@ -308,7 +311,7 @@ function QuickBuyBody({ product, dealInfo }) {
 
           <div className="flex items-center justify-between border-t border-user-line pt-4">
             <span className="text-sm font-medium text-user-fg-muted">{t("admin.shared.label.total")}</span>
-            <span className="text-lg font-semibold tabular-nums text-user-fg">
+            <span data-sf-part="total" className="text-lg font-semibold tabular-nums text-user-fg">
               {fmt(selectedPrice * qty)}
               {selectedOld > selectedPrice && <span className="ml-2 text-xs font-normal text-user-fg-muted line-through">{fmt(selectedOld * qty)}</span>}
             </span>
@@ -318,8 +321,9 @@ function QuickBuyBody({ product, dealInfo }) {
 
       <footer className="sticky bottom-0 z-10 shrink-0 border-t border-user-line bg-user-elevated pb-[env(safe-area-inset-bottom)]">
         <div className="px-5 py-4">
-          <div className="grid grid-cols-2 gap-2">
+          <div data-sf-part="buttonRow" className="grid grid-cols-2 gap-2">
             <button
+              data-sf-part="primaryButton"
               type="button"
               onClick={handleAddToCart}
               disabled={out}
@@ -330,6 +334,7 @@ function QuickBuyBody({ product, dealInfo }) {
               {added ? t("admin.shared.toast.created") : t("product.addToCart")}
             </button>
             <button
+              data-sf-part="secondaryButton"
               type="button"
               onClick={handleBuyNow}
               disabled={out}

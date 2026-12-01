@@ -36,6 +36,11 @@ const TEXT = (part, size, range = [8, 40]) => [
 // mx = surface (card / section / bar) ki width ka % · y = px — dono ki hadd preview naap kar deta hai (surface se bahar nahi)
 const MOVE = (part) => [S(part, "mx", "Move left / right", { fallback: 0 }), S(part, "y", "Move up / down", { fallback: 0 })];
 const HIDE = (part) => S(part, "hidden", "Show");
+// Popup ka ek element = list ki ek entry (part id hi item id)
+// Popups: andar ki jagah (padding) — horizontal = left & right, vertical = top & bottom
+const GAP_H = (part, label = "Horizontal gap (inside)") => ({ part, prop: "padding", sides: ["l", "r"], label, range: [0, 48] });
+const GAP_V = (part, label = "Vertical gap (inside)") => ({ part, prop: "padding", sides: ["t", "b"], label, range: [0, 48] });
+const ONE = (part, label, controls) => ({ id: part, label, parts: [part], controls });
 const ICON = (part) => [{ headerItem: true }, S(part, "scale", "Size"), S(part, "color", "Color")];
 
 // ── Fixed areas (har page par) ──
@@ -199,9 +204,102 @@ export const AREAS = {
       },
     ],
   },
+  // ── Popups (drawers) — editor me chuno to preview khud khol deta hai (storefront/EditorDrawerOpener.js) ──
+  // Har element ki apni entry: click karo to right side sirf USI ki controls (pehle groups the → sab dikhte the)
+  cart: {
+    label: "Cart drawer",
+    anchor: "a:cart",
+    root: "bar",
+    controls: [
+      S("bar", "background", "Background color"),
+      S("bar", "color", "Text color"),
+      S("bar", "width", "Width (desktop)", { fallback: 420, range: [320, 640] }),
+    ],
+    children: [
+      ONE("title", "Title", [...TEXT("title", 16, [12, 28]), HIDE("title")]),
+      ONE("badge", "Item count", [S("badge", "background", "Background color"), S("badge", "color", "Text color"), S("badge", "fontSize", "Text size", { fallback: 12, range: [9, 20] }), HIDE("badge")]),
+      ONE("close", "Close button", [S("close", "scale", "Size"), S("close", "color", "Color"), S("close", "background", "Background color")]),
+      ONE("lineItem", "Item rows", [
+        S("lineItem", "background", "Background color"),
+        S("lineItem", "radius", "Rounded corners", { fallback: 0, range: [0, 24] }),
+        S("lineItem", "borderColor", "Border color"),
+        GAP_V("lineItem", "Vertical gap (row height)"),
+        GAP_H("lineItem", "Horizontal gap (row sides)"),
+        S("lineItem", "gapX", "Gap between image, name and price", { fallback: 8, range: [0, 40] }),
+      ]),
+      ONE("lineImage", "Item images", [S("lineImage", "scale", "Size"), S("lineImage", "radius", "Rounded corners", { fallback: 8, range: [0, 32] }), S("lineImage", "background", "Background color"), HIDE("lineImage")]),
+      ONE("lineName", "Item names", [...TEXT("lineName", 14, [10, 22]), ...MOVE("lineName")]),
+      ONE("price", "Prices", [...TEXT("price", 14, [10, 24]), ...MOVE("price")]),
+      ONE("quantity", "Quantity box", [S("quantity", "background", "Background color"), S("quantity", "color", "Text color"), S("quantity", "borderColor", "Border color"), S("quantity", "radius", "Rounded corners", { fallback: 6, range: [0, 20] }), S("quantity", "scale", "Size")]),
+      ONE("iconButton", "Remove button", [S("iconButton", "scale", "Size"), S("iconButton", "color", "Color"), S("iconButton", "background", "Background color"), HIDE("iconButton")]),
+      ONE("summaryRow", "Subtotal / shipping / tax", [S("summaryRow", "fontSize", "Text size", { fallback: 14, range: [10, 20] }), S("summaryRow", "color", "Text color"), S("summaryRow", "fontWeight", "Thickness")]),
+      ONE("total", "Total", [S("total", "fontSize", "Text size", { fallback: 16, range: [12, 28] }), S("total", "color", "Color"), S("total", "fontWeight", "Thickness")]),
+      ONE("primaryButton", "Checkout button", [
+        S("primaryButton", "background", "Button color"),
+        S("primaryButton", "color", "Text color"),
+        S("primaryButton", "fontSize", "Text size", { fallback: 14, range: [10, 22] }),
+        S("primaryButton", "radius", "Rounded corners", { fallback: 8, range: [0, 30] }),
+        S("primaryButton", "height", "Height", { fallback: 44, range: [32, 64] }),
+        GAP_H("primaryButton"),
+      ]),
+      ONE("pageText", "Messages", [S("pageText", "fontSize", "Text size", { fallback: 13, range: [10, 20] }), S("pageText", "color", "Color"), HIDE("pageText")]),
+      ONE("emptyState", "Empty cart box", [S("emptyState", "background", "Background color"), S("emptyState", "color", "Text color"), GAP_H("emptyState"), GAP_V("emptyState")]),
+      ONE("secondaryButton", "“Start shopping” button", [S("secondaryButton", "background", "Button color"), S("secondaryButton", "color", "Text color"), S("secondaryButton", "borderColor", "Border color"), S("secondaryButton", "radius", "Rounded corners", { fallback: 8, range: [0, 30] }), GAP_H("secondaryButton"), GAP_V("secondaryButton")]),
+    ],
+  },
+  quickbuy: {
+    label: "Options popup (View options)",
+    anchor: "a:quickbuy",
+    root: "bar",
+    controls: [
+      S("bar", "background", "Background color"),
+      S("bar", "color", "Text color"),
+      S("bar", "width", "Width (desktop)", { fallback: 420, range: [320, 640] }),
+    ],
+    children: [
+      ONE("title", "Product title", [...TEXT("title", 16, [12, 28]), HIDE("title")]),
+      ONE("subtitle", "Selected option line", [S("subtitle", "fontSize", "Text size", { fallback: 12, range: [9, 20] }), S("subtitle", "color", "Color"), HIDE("subtitle")]),
+      ONE("close", "Close button", [S("close", "scale", "Size"), S("close", "color", "Color"), S("close", "background", "Background color")]),
+      ONE("label", "Labels (Options, Quantity)", [...TEXT("label", 12, [9, 20])]),
+      ONE("option", "Option cards", [
+        S("option", "background", "Background color"),
+        S("option", "borderColor", "Border color"),
+        S("option", "radius", "Rounded corners", { fallback: 10, range: [0, 24] }),
+        GAP_H("option"),
+        GAP_V("option"),
+        S("option", "gapX", "Gap between image, name and price", { fallback: 12, range: [0, 40] }),
+        { part: "option", prop: "margin", sides: ["b"], label: "Vertical gap between options", range: [0, 32] },
+      ]),
+      ONE("optionImage", "Option images", [S("optionImage", "scale", "Size"), S("optionImage", "radius", "Rounded corners", { fallback: 8, range: [0, 24] }), HIDE("optionImage")]),
+      ONE("optionName", "Option names", [...TEXT("optionName", 14, [10, 22])]),
+      ONE("optionPrice", "Option prices", [...TEXT("optionPrice", 14, [10, 22])]),
+      ONE("quantity", "Quantity box", [S("quantity", "background", "Background color"), S("quantity", "color", "Text color"), S("quantity", "borderColor", "Border color"), S("quantity", "radius", "Rounded corners", { fallback: 8, range: [0, 20] })]),
+      ONE("total", "Total", [S("total", "fontSize", "Text size", { fallback: 18, range: [12, 32] }), S("total", "color", "Color"), S("total", "fontWeight", "Thickness")]),
+      ONE("primaryButton", "Add to cart button", [
+        S("primaryButton", "background", "Button color"),
+        S("primaryButton", "color", "Text color"),
+        S("primaryButton", "fontSize", "Text size", { fallback: 14, range: [10, 22] }),
+        S("primaryButton", "radius", "Rounded corners", { fallback: 8, range: [0, 30] }),
+        S("primaryButton", "height", "Height", { fallback: 44, range: [32, 64] }),
+        GAP_H("primaryButton"),
+        S("buttonRow", "gapX", "Horizontal gap between the two buttons", { fallback: 8, range: [0, 40] }),
+      ]),
+      ONE("secondaryButton", "Buy now button", [
+        S("secondaryButton", "background", "Button color"),
+        S("secondaryButton", "color", "Text color"),
+        S("secondaryButton", "borderColor", "Border color"),
+        S("secondaryButton", "radius", "Rounded corners", { fallback: 8, range: [0, 30] }),
+        S("secondaryButton", "height", "Height", { fallback: 44, range: [32, 64] }),
+        GAP_H("secondaryButton"),
+        S("buttonRow", "gapX", "Horizontal gap between the two buttons", { fallback: 8, range: [0, 40] }),
+      ]),
+    ],
+  },
 };
 
 export const TOP_AREAS = ["announcement", "header", "nav"];
+// Har page par list ke neeche "Popups"
+export const POPUP_AREAS = ["cart", "quickbuy"];
 
 // Tabs ka style — har tab button "tab" part hai → ek control sab tabs par ek saath lagta hai
 // (tabActive = abhi khula tab, tabLine = uske neeche ki line, tabs = poori row)
@@ -277,7 +375,7 @@ export const CARD_PARTS = ["cardImage", "cardBadge", "cardWishlist", "cardBrand"
 
 // Area ke DOM parts → list ka item (footer, filters: { title: "titles" } …)
 const PART_ITEM = Object.fromEntries(
-  ["footer", "filters"].map((area) => [area, Object.fromEntries(AREAS[area].children.flatMap((c) => c.parts.map((p) => [p, c.id])))]),
+  ["footer", "filters", "cart", "quickbuy"].map((area) => [area, Object.fromEntries(AREAS[area].children.flatMap((c) => c.parts.map((p) => [p, c.id])))]),
 );
 
 // ── Page parts (product / category / cart / checkout … — <main> ke andar, section ke bahar) ──
@@ -365,7 +463,7 @@ export const PAGE_PART_ORDER = Object.keys(PAGE_PARTS).filter((p) => !CARD_PARTS
    { kind: "section", id } · { kind: "sectionPart", id, part } · { kind: "block", id, blockId }
    (section ke blocks: Featured products ke apne tabs, slides …) · { kind: "productBlock", ... } */
 
-const ANCHOR_AREA = { "a:announcement": "announcement", "a:header": "header", "a:nav": "nav", "a:filters": "filters", "a:footer": "footer" };
+const ANCHOR_AREA = { "a:announcement": "announcement", "a:header": "header", "a:nav": "nav", "a:filters": "filters", "a:footer": "footer", "a:cart": "cart", "a:quickbuy": "quickbuy" };
 
 /** Selection → preview me kaun sa element highlight ho (element key) */
 export function selectionKey(sel, pageScope = "home") {

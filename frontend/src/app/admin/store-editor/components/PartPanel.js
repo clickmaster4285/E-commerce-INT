@@ -159,9 +159,9 @@ function StyleControl({ control, selection, pageScope }) {
       </Row>
     );
   }
-  if (prop === "padding") {
-    // Sirf di gayi sides (left & right / top & bottom / ek side)
-    const cur = style.padding || {};
+  if (prop === "padding" || prop === "margin") {
+    // Sirf di gayi sides (left & right / top & bottom / ek side) — padding = andar ki jagah, margin = bahar ka faasla
+    const cur = style[prop] || {};
     const value = control.sides.map((s) => cur[s]).find((v) => v !== undefined);
     return (
       <Slider
@@ -175,7 +175,7 @@ function StyleControl({ control, selection, pageScope }) {
             if (v === null) delete next[s];
             else next[s] = v;
           }
-          patch({ padding: Object.keys(next).length ? next : null });
+          patch({ [prop]: Object.keys(next).length ? next : null });
         }}
       />
     );

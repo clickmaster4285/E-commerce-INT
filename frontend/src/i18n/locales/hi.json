@@ -359,7 +359,6 @@
   "checkout.review.title": "अपने आदेश की समीक्षा करें",
   "checkout.reviewOrder": "आदेश की समीक्षा",
   "checkout.secureCheckout": "सुरक्षित चेकआउट",
-  "checkout.secureSsl": "SSL चेकअप",
   "checkout.shipping.days": "{min}-{max} दिन",
   "checkout.shipping.deliveryRate": "डिलीवरी शुल्क",
   "checkout.shipping.express": "एक्सप्रेस वितरण",

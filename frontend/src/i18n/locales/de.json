@@ -359,7 +359,6 @@
   "checkout.review.title": "Überprüfen Sie Ihre Bestellung",
   "checkout.reviewOrder": "Überprüfung von Ordnung",
   "checkout.secureCheckout": "Sicherer Checkout",
-  "checkout.secureSsl": "Sicher SSL-Checkout",
   "checkout.shipping.days": "{min} bis {max} Tage",
   "checkout.shipping.deliveryRate": "Liefergebühr",
   "checkout.shipping.express": "Express Lieferung",

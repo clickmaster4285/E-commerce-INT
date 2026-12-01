@@ -359,7 +359,6 @@
   "checkout.review.title": "Revue votre commande",
   "checkout.reviewOrder": "Révision de l'ordre",
   "checkout.secureCheckout": "Paiement sécurisé",
-  "checkout.secureSsl": "Sécurité SSL",
   "checkout.shipping.days": "De {min} à {max} jours",
   "checkout.shipping.deliveryRate": "Tarif de livraison",
   "checkout.shipping.express": "Livraison Express",

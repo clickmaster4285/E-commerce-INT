@@ -418,7 +418,6 @@
   "checkout.review.title": "Review your order",
   "checkout.reviewOrder": "Review order",
   "checkout.secureCheckout": "Secure checkout",
-  "checkout.secureSsl": "Secure SSL checkout",
   "checkout.shipping.days": "{min}-{max} days",
   "checkout.shipping.deliveryRate": "Delivery rate",
   "checkout.shipping.express": "Express delivery",

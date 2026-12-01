@@ -1321,8 +1321,6 @@ function CheckoutContent() {
                     {t("checkout.proceedDelivery")}
                   </PrimaryButton>
                   <div className="flex items-center justify-center gap-2 text-xs text-user-fg-muted">
-                    <ShieldCheck size={14} className="text-user-success" />
-                    <span className="font-semibold">{t("checkout.secureSsl")}</span>
                   </div>
                 </div>
               )})}

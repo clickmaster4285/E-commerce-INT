@@ -391,7 +391,6 @@
   "checkout.review.title": "مراجعة أمرك",
   "checkout.reviewOrder": "مراجعة أمر",
   "checkout.secureCheckout": "إتمام شراء آمن",
-  "checkout.secureSsl": "تأمين SSL Checkout",
   "checkout.shipping.days": "من {min} إلى {max} أيام",
   "checkout.shipping.deliveryRate": "رسوم التوصيل",
   "checkout.shipping.express": "التسليم السريع",

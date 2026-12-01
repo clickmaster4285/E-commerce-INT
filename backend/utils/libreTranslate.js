@@ -64,6 +64,59 @@ function enqueue(task) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/* ── Insaan ke padhne layak errors ──
+   Pehle raw Node message log hota tha ("Unexpected token '<', "<!DOCTYPE "... is not valid JSON")
+   jis se pata nahi chalta tha ke asal masla kya hai. Ab har failure ek saaf jumla hai. */
+class TranslateError extends Error {}
+
+const NETWORK_REASONS = {
+  ECONNREFUSED: "nothing is running at this address (connection refused)",
+  ENOTFOUND: "this host name could not be found (check the URL)",
+  EAI_AGAIN: "this host name could not be looked up (DNS / internet problem)",
+  ETIMEDOUT: "the server did not respond (connection timed out)",
+  UND_ERR_CONNECT_TIMEOUT: "the server did not respond (connection timed out)",
+  ECONNRESET: "the server closed the connection",
+  CERT_HAS_EXPIRED: "the server's HTTPS certificate has expired",
+};
+
+function readableReason(error) {
+  if (error instanceof TranslateError) return error.message;
+  if (error?.name === "AbortError") return `no answer within ${Math.round(TIMEOUT_MS / 1000)}s (service too slow or stuck)`;
+  const code = error?.cause?.code || error?.code;
+  if (code && NETWORK_REASONS[code]) return NETWORK_REASONS[code];
+  if (code) return `network error (${code})`;
+  return error?.message || "unknown error";
+}
+
+/** Response ko JSON ki tarah padho — HTML / khali / toota hua ho to saaf wajah ke saath TranslateError */
+async function readJson(response) {
+  const text = await response.text().catch(() => "");
+  const trimmed = text.trim();
+  if (/^</.test(trimmed)) {
+    throw new TranslateError(
+      `got a web page (HTML, HTTP ${response.status}) instead of a translation — this URL is not a working LibreTranslate API`
+    );
+  }
+  if (!trimmed) throw new TranslateError(`got an empty reply (HTTP ${response.status})`);
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    throw new TranslateError(`got a reply that is not JSON (HTTP ${response.status}): ${trimmed.slice(0, 80)}`);
+  }
+}
+
+// Same wajah har batch par log na ho (spam) — ek hi wajah 5 minute me ek baar
+const lastLogged = new Map();
+function logFailure(reason, count, target) {
+  const now = Date.now();
+  if (now - (lastLogged.get(reason) || 0) < 5 * 60 * 1000) return;
+  lastLogged.set(reason, now);
+  log.error(
+    `[translation] Could not translate ${count} text(s) to "${target}": ${reason}. ` +
+      `Service URL: ${API_URL}. Shoppers see English until this is fixed (similar errors are hidden for 5 minutes).`
+  );
+}
+
 /** Configured hai? Nahi to translation silently skip ho jaati hai. */
 function isEnabled() {
   return Boolean(API_URL);
@@ -121,8 +174,9 @@ async function translateBatch(texts, target = TARGET_LOCALES[0]) {
     });
   } catch (error) {
     // Service down / unreachable — caller English par fall back karega.
-    log.error("[libreTranslate] batch failed:", error?.message || error);
-    warnUnreachableOnce(error?.message || "unknown error");
+    const reason = readableReason(error);
+    logFailure(reason, batch.length, target);
+    warnUnreachableOnce(reason);
     return null;
   }
 }
@@ -157,17 +211,26 @@ async function requestWithRetry(batch, target) {
 
       if (response.status === 429 || response.status >= 500) {
         // Rate-limited ya server-side hiccup → retry worth hai.
-        lastError = new Error(`LibreTranslate HTTP ${response.status}`);
+        lastError = new TranslateError(
+          response.status === 429
+            ? "the service is rate-limiting us (HTTP 429, too many requests)"
+            : `the service had an internal error (HTTP ${response.status})`
+        );
         continue;
       }
 
       if (!response.ok) {
         // 4xx (bad key, unknown target) — retry se kuch nahi hoga.
         const body = await response.text().catch(() => "");
-        throw new Error(`LibreTranslate HTTP ${response.status}: ${body.slice(0, 200)}`);
+        const detail = /^s*</.test(body) ? "it answered with a web page, so this URL is probably wrong" : body.slice(0, 160);
+        throw new TranslateError(
+          response.status === 403 || response.status === 401
+            ? `the service refused the request (HTTP ${response.status}) — API key missing or wrong`
+            : `the service rejected the request (HTTP ${response.status}): ${detail}`
+        );
       }
 
-      const data = await response.json();
+      const data = await readJson(response);
       const items = Array.isArray(data?.translations) ? data.translations : [];
 
       // LibreTranslate array input par array deta hai, string input par string.
@@ -176,14 +239,16 @@ async function requestWithRetry(batch, target) {
       );
 
       if (out.length !== batch.length) {
-        throw new Error(
-          `LibreTranslate returned ${out.length} results for ${batch.length} inputs`
+        throw new TranslateError(
+          `the service returned ${out.length} translations for ${batch.length} texts`
         );
       }
 
       return out;
     } catch (error) {
       lastError = error;
+      // HTML / galat URL / bad key — retry se kuch nahi badlega
+      if (error instanceof TranslateError) break;
       // Non-retryable (abort par bhi retry karte hain — network hiccup ho
       // sakta hai), lekin MAX_RETRIES ke baad give up.
     } finally {
@@ -191,7 +256,7 @@ async function requestWithRetry(batch, target) {
     }
   }
 
-  throw lastError || new Error("LibreTranslate request failed");
+  throw lastError || new TranslateError("the request failed for an unknown reason");
 }
 
 /**
@@ -213,10 +278,10 @@ async function checkAvailability() {
     const response = await fetch(url, { signal: controller.signal });
 
     if (!response.ok) {
-      return { ok: false, targets: [], error: `HTTP ${response.status}` };
+      return { ok: false, targets: [], error: `${API_URL} answered HTTP ${response.status}` };
     }
 
-    const data = await response.json();
+    const data = await readJson(response);
     const languages = Array.isArray(data) ? data : [];
     const byCode = new Map(languages.map((l) => [String(l.code).toLowerCase(), l]));
     const english = byCode.get(SOURCE_LANG);
@@ -247,7 +312,7 @@ async function checkAvailability() {
       error: null,
     };
   } catch (error) {
-    return { ok: false, targets: [], error: error?.message || "unreachable" };
+    return { ok: false, targets: [], error: `${API_URL}: ${readableReason(error)}` };
   } finally {
     clearTimeout(timer);
   }

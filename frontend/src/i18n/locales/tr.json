@@ -359,7 +359,6 @@
   "checkout.review.title": "Siparişinizi inceleyin",
   "checkout.reviewOrder": "İnceleme Siparişi",
   "checkout.secureCheckout": "Güvenli ödeme",
-  "checkout.secureSsl": "Güvenli SSL Çekme",
   "checkout.shipping.days": "{min}-{max} gün",
   "checkout.shipping.deliveryRate": "Teslimat ücreti",
   "checkout.shipping.express": "Express teslimat",

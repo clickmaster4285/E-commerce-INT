@@ -18,6 +18,7 @@ import { initThemeFromCookie } from "@/lib/theme";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import AnnouncementBar from "@/storefront/AnnouncementBar";
 import FloatingWhatsApp from "@/storefront/FloatingWhatsApp";
+import EditorDrawerOpener from "@/storefront/EditorDrawerOpener";
 import StorePopup from "@/storefront/StorePopup";
 import SharePreviewBar from "@/storefront/SharePreviewBar";
 import MockDataBar from "@/storefront/MockDataBar";
@@ -209,6 +210,8 @@ export default function UserLayoutClient({ children, initialStore = null }) {
             </div>
           )}
           {isPreview ? <VisualEditor /> : null}
+          {/* Editor me Popups (Cart drawer / Options popup) chuna → preview me khud khule */}
+          {isPreview ? <EditorDrawerOpener /> : null}
           {/* Drawers bhi Edit mode me editable (anchor ke bina select hi nahi hote the) */}
           <div data-sf-anchor="cart" className="contents">
             <CartDrawer />

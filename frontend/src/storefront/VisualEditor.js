@@ -520,7 +520,20 @@ export default function VisualEditor() {
       roomSent.current = "";
       return;
     }
-    const room = moveRoom(sel.el);
+    // Ek key kai elements par lagti hai (har card ka price …) → hadd sabse TANG wale ki
+    // (pehle sirf selected card naapa jata tha: deal wale card me jagah zyada → baaki cards me price kat jata)
+    const els = (sel.key.includes("~@") || sel.group ? elementsForKey(sel.key) : [sel.el]).slice(0, 60);
+    let room = null;
+    for (const el of els.length ? els : [sel.el]) {
+      const r = moveRoom(el);
+      if (!r) continue;
+      room = room
+        ? {
+            x: [Math.max(room.x[0], r.x[0]), Math.min(room.x[1], r.x[1])],
+            y: [Math.max(room.y[0], r.y[0]), Math.min(room.y[1], r.y[1])],
+          }
+        : r;
+    }
     const payload = JSON.stringify({ key: sel.key, room });
     if (payload === roomSent.current) return;
     roomSent.current = payload;

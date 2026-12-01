@@ -359,7 +359,6 @@
   "checkout.review.title": "查看您的命令",
   "checkout.reviewOrder": "审查命令",
   "checkout.secureCheckout": "安全结账",
-  "checkout.secureSsl": "安全的SSL支票",
   "checkout.shipping.days": "{min}-{max} 天",
   "checkout.shipping.deliveryRate": "配送费率",
   "checkout.shipping.express": "快速交付",

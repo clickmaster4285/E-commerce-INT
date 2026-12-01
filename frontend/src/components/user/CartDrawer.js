@@ -417,15 +417,15 @@ import { shippingApi } from "@/apis/user/shippingApi";
       <>
         <div aria-hidden="true" onClick={closeCart} className={`fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] transition-opacity duration-200 ease-out ${isCartOpen ? "opacity-100" : "pointer-events-none opacity-0"}`} />
 
-        <div ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t("cart.title")} className={`fixed top-0 right-0 z-50 flex h-full w-full flex-col overflow-hidden bg-user-elevated font-normal text-user-fg shadow-[var(--user-shadow-md)] outline-none transition-transform duration-200 ease-out sm:w-[420px] ${isCartOpen ? "translate-x-0" : "translate-x-full"}`}>
+        <div data-sf-part="bar" ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t("cart.title")} className={`fixed top-0 right-0 z-50 flex h-full w-full flex-col overflow-hidden bg-user-elevated font-normal text-user-fg shadow-[var(--user-shadow-md)] outline-none transition-transform duration-200 ease-out sm:w-[420px] ${isCartOpen ? "translate-x-0" : "translate-x-full"}`}>
           <span className="sr-only" aria-live="polite">{t("cart.itemsCount", { count })}</span>
 
           <header className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b border-user-line bg-user-elevated px-5 py-3">
             <div className="flex min-w-0 items-center gap-2.5">
-              <h2 className="break-words text-base font-semibold leading-6 text-user-fg">{t("cart.title")}</h2>
-              <span aria-label={t("cart.itemsCount", { count })} className="inline-flex min-w-6 items-center justify-center rounded-full bg-user-hover px-2 py-0.5 text-xs font-normal tabular-nums text-user-fg-muted">{count}</span>
+              <h2 data-sf-part="title" className="break-words text-base font-semibold leading-6 text-user-fg">{t("cart.title")}</h2>
+              <span data-sf-part="badge" aria-label={t("cart.itemsCount", { count })} className="inline-flex min-w-6 items-center justify-center rounded-full bg-user-hover px-2 py-0.5 text-xs font-normal tabular-nums text-user-fg-muted">{count}</span>
             </div>
-            <button type="button" onClick={closeCart} aria-label={t("common.close")} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-user-fg-muted transition-colors duration-150 hover:bg-user-hover hover:text-user-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-line-hover">
+            <button data-sf-part="close" type="button" onClick={closeCart} aria-label={t("common.close")} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-user-fg-muted transition-colors duration-150 hover:bg-user-hover hover:text-user-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-line-hover">
               <X size={18} aria-hidden="true" />
             </button>
           </header>
@@ -433,13 +433,13 @@ import { shippingApi } from "@/apis/user/shippingApi";
           {hasItems && freeShippingThreshold > 0 && (
             <section aria-label="Free shipping progress" className="shrink-0 border-b border-user-line px-5 py-3">
               {totals.shipping === 0 ? (
-                <p className="flex items-center gap-2 text-sm font-normal text-user-fg-muted">
+                <p data-sf-part="pageText" className="flex items-center gap-2 text-sm font-normal text-user-fg-muted">
                   <Check size={14} aria-hidden="true" />
                   {t("admin.promotions.ui.generated.36abd54d7de4")}
                 </p>
               ) : (
                 <>
-                  <p className="text-sm font-normal text-user-fg-muted">{fmt(freeShippingRemaining)} · {t("admin.promotions.ui.generated.36abd54d7de4")}</p>
+                  <p data-sf-part="pageText" className="text-sm font-normal text-user-fg-muted">{fmt(freeShippingRemaining)} · {t("admin.promotions.ui.generated.36abd54d7de4")}</p>
                   <div className="mt-2 h-1 overflow-hidden rounded-full bg-user-hover" role="progressbar" aria-label={t("admin.promotions.ui.generated.36abd54d7de4")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(freeShippingProgress)}>
                     <div className="h-full rounded-full bg-user-fg-muted transition-[width] duration-300 ease-out" style={{ width: `${freeShippingProgress}%` }} />
                   </div>
@@ -554,13 +554,13 @@ import { shippingApi } from "@/apis/user/shippingApi";
                 )}
               </div>
             ) : (
-              <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center">
+              <div data-sf-part="emptyState" className="flex h-full flex-col items-center justify-center px-6 py-12 text-center">
                 <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-user-hover">
                   <ShoppingBag size={28} aria-hidden="true" className="text-user-fg-muted" />
                 </div>
                 <h3 className="break-words text-base font-semibold text-user-fg">{t("cart.empty")}</h3>
                 <p className="mt-2 max-w-[16.25rem] text-sm leading-relaxed text-user-fg-muted">{t("cart.emptyBody")}</p>
-                <button type="button" onClick={startShopping} className="mt-5 inline-flex h-10 items-center justify-center rounded-lg border border-user-line px-5 text-sm font-medium text-user-fg transition-colors duration-150 hover:bg-user-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-line-hover">
+                <button data-sf-part="secondaryButton" type="button" onClick={startShopping} className="mt-5 inline-flex h-10 items-center justify-center rounded-lg border border-user-line px-5 text-sm font-medium text-user-fg transition-colors duration-150 hover:bg-user-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-line-hover">
                   {t("cart.continueShopping")}
                 </button>
               </div>
@@ -596,23 +596,24 @@ import { shippingApi } from "@/apis/user/shippingApi";
                 </div>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-sm text-user-fg-muted">{t("cart.subtotal")}</span>
-                    <span key={totals.subtotal} className="cart-qty-pop text-sm tabular-nums text-user-fg-muted">{fmt(totals.subtotal)}</span>
+                    <span data-sf-part="summaryRow" className="text-sm text-user-fg-muted">{t("cart.subtotal")}</span>
+                    <span data-sf-part="summaryRow" key={totals.subtotal} className="cart-qty-pop text-sm tabular-nums text-user-fg-muted">{fmt(totals.subtotal)}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-sm text-user-fg-muted">{t("cart.shipping")}</span>
-                    <span className="text-sm tabular-nums text-user-fg-muted">{totals.shipping === 0 ? t("admin.promotions.ui.generated.36abd54d7de4") : fmt(totals.shipping)}</span>
+                    <span data-sf-part="summaryRow" className="text-sm text-user-fg-muted">{t("cart.shipping")}</span>
+                    <span data-sf-part="summaryRow" className="text-sm tabular-nums text-user-fg-muted">{totals.shipping === 0 ? t("admin.promotions.ui.generated.36abd54d7de4") : fmt(totals.shipping)}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-sm text-user-fg-muted">{t("cart.tax")}</span>
-                    <span className="text-sm tabular-nums text-user-fg-muted">{fmt(totals.tax)}</span>
+                    <span data-sf-part="summaryRow" className="text-sm text-user-fg-muted">{t("cart.tax")}</span>
+                    <span data-sf-part="summaryRow" className="text-sm tabular-nums text-user-fg-muted">{fmt(totals.tax)}</span>
                   </div>
                 </div>
                 <div className="flex items-center justify-between border-t border-user-line pt-3">
-                  <span className="text-sm font-medium text-user-fg">{t("admin.shared.label.total")}</span>
-                  <span key={totals.grandTotal} className="cart-qty-pop text-lg font-semibold tabular-nums text-user-fg">{fmt(totals.grandTotal)}</span>
+                  <span data-sf-part="total" className="text-sm font-medium text-user-fg">{t("admin.shared.label.total")}</span>
+                  <span data-sf-part="total" key={totals.grandTotal} className="cart-qty-pop text-lg font-semibold tabular-nums text-user-fg">{fmt(totals.grandTotal)}</span>
                 </div>
                 <button
+                  data-sf-part="primaryButton"
                   type="button"
                   onClick={goCheckout}
                   disabled={!hasItems || selectedLineCount === 0}
@@ -622,7 +623,7 @@ import { shippingApi } from "@/apis/user/shippingApi";
                   {selectedLineCount === 0 ? t("admin.shared.action.select") : dealRequirementIssues.length ? t("admin.deals.page.offer") : t("cart.checkout")}
                 </button>
                 {dealRequirementIssues.length > 0 && (
-                  <p role="alert" className="text-center text-xs text-user-warning">
+                  <p data-sf-part="pageText" role="alert" className="text-center text-xs text-user-warning">
                     {formatDealRequirementIssue(dealRequirementIssues[0], { t, localizedName: text(dealRequirementIssues[0].item?.name, dealRequirementIssues[0].item?.translations?.name) })}
                   </p>
                 )}
@@ -649,6 +650,7 @@ import { shippingApi } from "@/apis/user/shippingApi";
     }) || []).length > 0;
     return (
       <li
+        data-sf-part="lineItem"
         aria-busy={isCommitting}
         className={`relative grid grid-cols-[24px_64px_minmax(0,1fr)_72px] items-center gap-2 overflow-hidden border-b border-user-line py-4 transition-colors duration-150 ease-out last:border-b-0 hover:bg-user-hover/40 ${openDealPicker ? "z-10 min-h-[15rem]" : ""} ${!isSelected ? "opacity-60" : ""} ${isRemoving ? "-translate-x-6 opacity-0" : ""}`}
         style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
@@ -665,12 +667,12 @@ import { shippingApi } from "@/apis/user/shippingApi";
           </span>
         </button>
 
-        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-user-hover">
+        <div data-sf-part="lineImage" className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-user-hover">
           <FallbackImage src={imgUrl} alt={rowName} loading="lazy" decoding="async" className="h-full w-full object-cover" />
         </div>
 
         <div className="flex min-w-0 flex-col">
-          <h3 className="line-clamp-2 text-sm font-medium leading-snug text-user-fg">{rowName}</h3>
+          <h3 data-sf-part="lineName" className="line-clamp-2 text-sm font-medium leading-snug text-user-fg">{rowName}</h3>
           <p className="mt-1 truncate text-xs text-user-fg-muted">{row.variantTitle || "Default"}{brandName ? ` · ${brandName}` : ""}</p>
 
           {(row.isGift || row.bundleAppliedRule || (!row.isGift && row.bundleProgress)) && (
@@ -682,7 +684,7 @@ import { shippingApi } from "@/apis/user/shippingApi";
           )}
 
           <div className="mt-2 flex items-center gap-2">
-            <div className={`flex h-8 items-center overflow-hidden rounded-md border border-user-line bg-user-card transition-opacity duration-150 ${isCommitting ? "opacity-70" : ""}`}>
+            <div data-sf-part="quantity" className={`flex h-8 items-center overflow-hidden rounded-md border border-user-line bg-user-card transition-opacity duration-150 ${isCommitting ? "opacity-70" : ""}`}>
               <button type="button" onClick={() => onQtyChange(row.key, row.qty - 1)} disabled={row.qty <= 1 || isCommitting} aria-label={`Decrease quantity of ${row.name}`} className="flex h-8 w-8 items-center justify-center text-user-fg-muted transition-colors duration-150 hover:bg-user-hover hover:text-user-fg disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-user-line-hover">
                 <Minus size={14} aria-hidden="true" />
               </button>
@@ -705,13 +707,13 @@ import { shippingApi } from "@/apis/user/shippingApi";
 
         <div className="flex w-[72px] shrink-0 flex-col items-end justify-center gap-1">
           <div className="text-right leading-5">
-            <p className="whitespace-nowrap text-sm font-semibold tabular-nums text-user-fg">{row.isGift ? "FREE" : fmt(row.lineTotal)}</p>
+            <p data-sf-part="price" className="whitespace-nowrap text-sm font-semibold tabular-nums text-user-fg">{row.isGift ? "FREE" : fmt(row.lineTotal)}</p>
             {row.hasDiscount && row.originalPrice * row.qty > row.lineTotal && (
               <p className="whitespace-nowrap text-xs tabular-nums text-user-fg-muted line-through">{fmt(row.originalPrice * row.qty)}</p>
             )}
             {row.freeItems > 0 && <p className="mt-0.5 whitespace-nowrap text-[10px] text-user-fg-muted">{row.payableItems} paid + {row.freeItems} FREE</p>}
           </div>
-          <button type="button" onClick={(e) => { e.stopPropagation(); onRemove(row); }} aria-label={`Remove ${row.name} from cart`} title={`Remove ${row.name}`} className="flex h-8 w-8 items-center justify-center rounded-md text-user-fg-muted transition-colors duration-150 hover:bg-user-hover hover:text-user-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-danger">
+          <button data-sf-part="iconButton" type="button" onClick={(e) => { e.stopPropagation(); onRemove(row); }} aria-label={`Remove ${row.name} from cart`} title={`Remove ${row.name}`} className="flex h-8 w-8 items-center justify-center rounded-md text-user-fg-muted transition-colors duration-150 hover:bg-user-hover hover:text-user-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-danger">
             <Trash2 size={15} aria-hidden="true" />
           </button>
         </div>

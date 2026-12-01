@@ -12,7 +12,7 @@ import { useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
 import { ArrowDown, ArrowUp, ChevronRight, Eye, EyeOff, GripVertical, Plus } from "lucide-react";
 import { useThemeEditorStore, defaultsOf, randomId } from "../useThemeEditorStore";
-import { AREAS, CARD_PARTS, PAGE_PARTS, PAGE_PART_ORDER, SECTION_PARTS, SECTION_PART_ORDER, TOP_AREAS } from "../structure";
+import { AREAS, CARD_PARTS, PAGE_PARTS, PAGE_PART_ORDER, POPUP_AREAS, SECTION_PARTS, SECTION_PART_ORDER, TOP_AREAS } from "../structure";
 import { blockTitle, catalogOf, sectionLabel } from "./sectionCatalog";
 import { isVisible, useHeaderLayout } from "./PartPanel";
 import { zoneOf } from "@/storefront/headerLayout";
@@ -438,6 +438,14 @@ export default function StructurePanel({ schema, pageLabel, middle = null, onAdd
       <GroupTitle>Footer</GroupTitle>
       <ul className="space-y-0.5">
         <AreaNode area="footer" selected={selected} open={isOpen("footer")} onToggle={() => toggle("footer")} />
+      </ul>
+
+      {/* Drawers — chuno to preview me khud khulte hain */}
+      <GroupTitle>Popups</GroupTitle>
+      <ul className="space-y-0.5">
+        {POPUP_AREAS.map((area) => (
+          <AreaNode key={area} area={area} selected={selected} open={isOpen(area)} onToggle={() => toggle(area)} />
+        ))}
       </ul>
     </div>
   );

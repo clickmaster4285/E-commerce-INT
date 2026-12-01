@@ -418,7 +418,6 @@
   "checkout.review.title": "آپ کے حکم کا جائزہ لیں",
   "checkout.reviewOrder": "تجزیہ حکم",
   "checkout.secureCheckout": "محفوظ چیک آؤٹ",
-  "checkout.secureSsl": "محفوظ SSL چیک کریں",
   "checkout.shipping.days": "{min} سے {max} دن",
   "checkout.shipping.deliveryRate": "ترسیل کی شرح",
   "checkout.shipping.express": "فوری ترسیل",
