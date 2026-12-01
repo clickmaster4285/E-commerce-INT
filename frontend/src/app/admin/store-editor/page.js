@@ -50,6 +50,7 @@ import {
   Boxes,
   Palette,
   Redo2,
+  RotateCcw,
   Smartphone,
   Tablet,
   Undo2,
@@ -58,7 +59,7 @@ import {
 } from "lucide-react";
 import { themeApi, apiError } from "@/apis/admin/themeApi";
 import { useAdminSocket } from "@/hooks/admin/useAdminSocket";
-import { useThemeEditorStore } from "./useThemeEditorStore";
+import { selectionIsCustomized, useThemeEditorStore } from "./useThemeEditorStore";
 import { draftIssues } from "./draftIssues";
 import { SectionSettings, ThemeSettings, MenuEditor, VersionsPanel } from "./components/panels";
 import PartPanel, { BlockPanel, OldStylesNotice } from "./components/PartPanel";
@@ -563,6 +564,7 @@ export default function StoreEditorPage() {
 
   // ── Right sidebar: selected item ki simple controls — kuch select na ho to chhupa ──
   const closeInspector = () => store.select(null);
+  const previewScope = store.previewScope || "home";
   let inspector = null;
   let inspectorTitle = null;
   if (selected?.kind === "area" && AREAS[selected.area]) {
@@ -643,6 +645,8 @@ export default function StoreEditorPage() {
     );
     inspectorTitle = sectionLabel(schema, draft.sections[selected.id]);
   }
+
+  const canRestoreDefaults = Boolean(inspector && schema && selected && selectionIsCustomized(draft, selected, schema, previewScope));
 
   // ── Left sidebar: Header · page sections · Footer (selection isay replace nahi karta) ──
   let panel;
@@ -907,12 +911,23 @@ export default function StoreEditorPage() {
             aria-label={inspectorTitle}
             className="fixed inset-x-0 bottom-0 top-14 z-30 flex flex-col bg-card md:static md:z-auto md:w-[340px] md:shrink-0 md:border-s md:border-line"
           >
-            <div className="flex h-11 shrink-0 items-center border-b border-line px-4">
-              <h2 className="truncate text-sm font-bold text-fg">{inspectorTitle}</h2>
+            <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line px-3">
+              <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-fg">{inspectorTitle}</h2>
+              <button
+                type="button"
+                onClick={() => store.restoreSelectionDefaults(schema)}
+                disabled={!canRestoreDefaults}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-fg-secondary transition hover:bg-subtle hover:text-fg disabled:pointer-events-none disabled:opacity-35"
+                title="Restore as default"
+                aria-label="Restore as default"
+              >
+                <RotateCcw size={12} />
+                Restore as default
+              </button>
               <button
                 type="button"
                 onClick={closeInspector}
-                className="ms-auto rounded-md p-1 text-fg-muted hover:bg-subtle hover:text-fg"
+                className="rounded-md p-1 text-fg-muted hover:bg-subtle hover:text-fg"
                 title="Close (Esc)"
                 aria-label="Close"
               >

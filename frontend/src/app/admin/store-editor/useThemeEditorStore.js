@@ -10,14 +10,79 @@
 import { create } from "zustand";
 import { buildDefaultProductTemplate } from "@/storefront/themeDefaults";
 import { compactStyle } from "@/storefront/elementStyles";
+import { AREAS, controlKey, controlsOf, partsForSelection } from "./structure";
 
 const HISTORY_LIMIT = 50;
 
 const clone = (v) => (typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
 const randomId = (prefix) => `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
+const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const fieldDefault = (field) => (field?.default === undefined ? null : clone(field.default));
+const styleHasValue = (style) =>
+  Boolean(style && Object.values(style).some((v) => v !== null && v !== undefined && v !== "" && v !== "none" && v !== "all"));
+const elementKeysForAnchor = (elements, anchor) =>
+  Object.keys(elements || {}).filter((key) => {
+    const [, a] = key.split("~");
+    return a === anchor;
+  });
 
 export const defaultsOf = (fields = []) =>
   Object.fromEntries(fields.map((f) => [f.key, f.default === undefined ? null : clone(f.default)]));
+
+/** Selection par koi custom style / setting bachi hai? (Restore button enable) */
+export function selectionIsCustomized(draft, selection, schema, pageScope = "home") {
+  if (!draft || !selection || !schema) return false;
+
+  if (selection.kind === "section") {
+    const sec = draft.sections?.[selection.id];
+    const def = schema.sectionTypes?.[sec?.type];
+    if (!sec || !def) return false;
+    if (!sameJson(sec.settings || {}, defaultsOf(def.settings))) return true;
+    if (styleHasValue(sec.style)) return true;
+    return elementKeysForAnchor(draft.elements, `s:${selection.id}`).length > 0;
+  }
+
+  if (selection.kind === "block") {
+    const sec = draft.sections?.[selection.id];
+    const def = schema.sectionTypes?.[sec?.type]?.blocks;
+    const block = (sec?.blocks || []).find((b) => b.id === selection.blockId);
+    if (!block || !def) return false;
+    return !sameJson(block.settings || {}, defaultsOf(def.settings));
+  }
+
+  if (selection.kind === "productBlock") {
+    const block = draft.templates?.product?.[selection.zone]?.blocks?.[selection.id];
+    const def = schema.product?.blockTypes?.[block?.type];
+    if (!block || !def) return false;
+    return !sameJson(block.settings || {}, defaultsOf(def.settings));
+  }
+
+  // Parent (Boxes / Cards / Header …) → child parts ki edits bhi gin
+  for (const part of partsForSelection(selection)) {
+    if (draft.elements?.[controlKey(selection, part, pageScope)]) return true;
+  }
+
+  for (const control of controlsOf(selection)) {
+    if (control.setting) {
+      const [group, key] = control.setting;
+      const field = schema.globalSettings?.[group]?.find((f) => f.key === key);
+      if (field && !sameJson(draft.settings?.[group]?.[key], fieldDefault(field))) return true;
+    }
+    if (control.sectionSetting) {
+      const sec = draft.sections?.[selection.id];
+      const field = schema.sectionTypes?.[sec?.type]?.settings?.find((f) => f.key === control.sectionSetting);
+      if (field && !sameJson(sec?.settings?.[control.sectionSetting], fieldDefault(field))) return true;
+    }
+  }
+
+  // Poori area → uske saare element styles (children + purane path keys)
+  if (selection.kind === "area") {
+    const anchor = AREAS[selection.area]?.anchor;
+    if (anchor && elementKeysForAnchor(draft.elements, anchor).length > 0) return true;
+  }
+
+  return false;
+}
 
 export const useThemeEditorStore = create((set, get) => ({
   draft: null,
@@ -231,6 +296,70 @@ export const useThemeEditorStore = create((set, get) => ({
     get().update((d) => {
       d.menus = { ...(d.menus || {}), [menuKey]: items };
     }),
+
+  // Selected cheez (section / part / block) → schema defaults + uske element styles hatao
+  restoreSelectionDefaults: (schema) => {
+    const { selected, previewScope } = get();
+    if (!selected || !schema) return;
+    const pageScope = previewScope || "home";
+
+    get().update((d) => {
+      if (selected.kind === "section") {
+        const sec = d.sections?.[selected.id];
+        const def = schema.sectionTypes?.[sec?.type];
+        if (!sec || !def) return;
+        sec.settings = defaultsOf(def.settings);
+        delete sec.style;
+        for (const key of elementKeysForAnchor(d.elements, `s:${selected.id}`)) delete d.elements[key];
+        return;
+      }
+
+      if (selected.kind === "block") {
+        const sec = d.sections?.[selected.id];
+        const def = schema.sectionTypes?.[sec?.type]?.blocks;
+        const block = (sec?.blocks || []).find((b) => b.id === selected.blockId);
+        if (!block || !def) return;
+        block.settings = defaultsOf(def.settings);
+        return;
+      }
+
+      if (selected.kind === "productBlock") {
+        const block = d.templates?.product?.[selected.zone]?.blocks?.[selected.id];
+        const def = schema.product?.blockTypes?.[block?.type];
+        if (!block || !def) return;
+        block.settings = defaultsOf(def.settings);
+        return;
+      }
+
+      d.elements = d.elements && typeof d.elements === "object" ? d.elements : {};
+      // Parent + nested children (Boxes › price / button, Cards › brand …)
+      for (const part of partsForSelection(selected)) {
+        delete d.elements[controlKey(selected, part, pageScope)];
+      }
+      for (const control of controlsOf(selected)) {
+        if (control.setting) {
+          const [group, key] = control.setting;
+          const field = schema.globalSettings?.[group]?.find((f) => f.key === key);
+          if (!field) continue;
+          d.settings[group] = { ...(d.settings[group] || {}), [key]: fieldDefault(field) };
+        }
+        if (control.sectionSetting) {
+          const sec = d.sections?.[selected.id];
+          const field = schema.sectionTypes?.[sec?.type]?.settings?.find((f) => f.key === control.sectionSetting);
+          if (!sec || !field) continue;
+          sec.settings = { ...(sec.settings || {}), [control.sectionSetting]: fieldDefault(field) };
+        }
+      }
+
+      // Poori area → har child part / purani path key saaf
+      if (selected.kind === "area") {
+        const anchor = AREAS[selected.area]?.anchor;
+        if (anchor) {
+          for (const key of elementKeysForAnchor(d.elements, anchor)) delete d.elements[key];
+        }
+      }
+    });
+  },
 }));
 
 export { randomId };

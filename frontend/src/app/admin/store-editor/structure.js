@@ -510,3 +510,81 @@ export const controlKey = (sel, part, pageScope = "home") =>
   sel.kind === "pagePart"
     ? partKey(sel.scope, "a:main", part)
     : sel.kind === "sectionPart" || sel.kind === "section" ? partKey(pageScope, `s:${sel.id}`, part) : partKey("*", AREAS[sel.area].anchor, part);
+
+/** Right sidebar me jo controls dikhti hain — restore / dirty check ke liye */
+export function controlsOf(selection) {
+  if (!selection) return [];
+  if (selection.kind === "area") {
+    // Parent area → apni + children items ki controls (Header › Logo …)
+    const area = AREAS[selection.area];
+    if (!area) return [];
+    return [...area.controls, ...area.children.flatMap((c) => c.controls)];
+  }
+  if (selection.kind === "areaItem") {
+    return AREAS[selection.area]?.children.find((c) => c.id === selection.item)?.controls || [];
+  }
+  if (selection.kind === "pagePart") return PAGE_PARTS[selection.part]?.controls || [];
+  if (selection.kind === "sectionPart") return SECTION_PARTS[selection.part]?.controls || [];
+  return [];
+}
+
+/* Parent part → andar ke child parts (DOM me nested data-sf-part).
+   Parent "Restore as default" tab enable ho jab koi child edit ho, aur click par sab saaf. */
+export const PART_CHILDREN = {
+  card: CARD_PARTS,
+  // Bundle / checkout / listing boxes — andar image, name, price, buttons …
+  panel: [
+    "image",
+    "badge",
+    "lineItem",
+    "lineImage",
+    "lineName",
+    "lineBrand",
+    "lineVariant",
+    "lineQty",
+    "lineStatus",
+    "link",
+    "price",
+    "oldPrice",
+    "discount",
+    "primaryButton",
+    "secondaryButton",
+    "iconButton",
+    "pageText",
+    "sectionTitle",
+    "heading",
+    "text",
+    "button",
+    "label",
+    "input",
+    "quantity",
+    "summaryRow",
+    "total",
+  ],
+  lineItem: ["lineImage", "lineName", "lineBrand", "lineVariant", "lineQty", "lineStatus", "price", "oldPrice", "quantity", "iconButton", "badge"],
+  deal: ["heading", "text", "price", "oldPrice", "discount", "badge", "primaryButton", "secondaryButton"],
+  sidebar: ["label", "input", "link", "pageText", "primaryButton", "secondaryButton"],
+  emptyState: ["pageText", "image", "primaryButton", "secondaryButton"],
+  toolbar: ["label", "input", "link", "primaryButton", "secondaryButton", "iconButton"],
+  tabs: TAB_PARTS,
+};
+
+/** Selection ke apne + nested child parts (restore / dirty) */
+export function partsForSelection(selection) {
+  const parts = new Set();
+  for (const control of controlsOf(selection)) {
+    if (control.part) parts.add(control.part);
+  }
+  if (selection?.kind === "pagePart" || selection?.kind === "sectionPart") {
+    parts.add(selection.part);
+    for (const child of PART_CHILDREN[selection.part] || []) parts.add(child);
+    // Nested: panel › lineItem › lineName …
+    for (const child of PART_CHILDREN[selection.part] || []) {
+      for (const nested of PART_CHILDREN[child] || []) parts.add(nested);
+    }
+  }
+  if (selection?.kind === "sectionPart" && selection.part === "card") {
+    for (const child of CARD_PARTS) parts.add(child);
+  }
+  return [...parts];
+}
