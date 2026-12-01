@@ -1109,17 +1109,17 @@ function CheckoutContent() {
             <ItemThumb item={i} size="w-14 h-14" />
             <div className="flex-1 min-w-0">
               <p data-sf-part="lineName" className="text-[0.8125rem] font-bold text-user-fg leading-snug line-clamp-2">{text(i.name, i.translations?.name)}</p>
-              {i.variantTitle && <p className="text-xs text-user-fg-muted mt-0.5 truncate">{text(i.variantTitle, i.variantTranslations?.title)}</p>}
+              {i.variantTitle && <p data-sf-part="lineVariant" className="text-xs text-user-fg-muted mt-0.5 truncate">{text(i.variantTitle, i.variantTranslations?.title)}</p>}
               {i.dealActive && i.dealId && (
                 <span data-sf-part="badge" className="inline-flex items-center gap-1 text-[0.625rem] font-bold text-user-accent mt-1">
                   <Tag size={10} /> {t("checkout.item.deal")}
                 </span>
               )}
-              <p className="text-xs text-user-fg-muted mt-0.5">{t("checkout.item.quantity", { count: i.qty })}{i.freeItems > 0 ? ` (${t("checkout.item.paidCount", { count: i.payableItems })})` : ""}</p>
+              <p data-sf-part="lineQty" className="text-xs text-user-fg-muted mt-0.5">{t("checkout.item.quantity", { count: i.qty })}{i.freeItems > 0 ? ` (${t("checkout.item.paidCount", { count: i.payableItems })})` : ""}</p>
             </div>
             <div className="text-right shrink-0">
               {i.hasDiscount && i.originalPrice * i.qty > i.lineTotal && (
-                <p data-sf-part="price" className="text-[0.625rem] text-user-fg-subtle line-through">Rs. {(i.originalPrice * i.qty).toLocaleString()}</p>
+                <p data-sf-part="oldPrice" className="text-[0.625rem] text-user-fg-subtle line-through">Rs. {(i.originalPrice * i.qty).toLocaleString()}</p>
               )}
               <p data-sf-part="price" className="text-[0.8125rem] font-black text-user-fg">Rs. {i.lineTotal.toLocaleString()}</p>
             </div>
@@ -1257,13 +1257,13 @@ function CheckoutContent() {
                           </div>
                           <div className="flex-1 min-w-0 self-center flex flex-col items-start py-1">
                             <p data-sf-part="lineName" className="text-lg font-normal text-user-fg line-clamp-2">{text(item.name, item.translations?.name)}</p>
-                            {item.brand && <p className="checkout-item-brand mt-1 text-[0.6875rem] uppercase tracking-wide">{text(item.brand, item.brandTranslations?.name)}</p>}
-                            {item.variantTitle && <p className="checkout-item-variant mt-0.5 text-xs">{text(item.variantTitle, item.variantTranslations?.title)}</p>}
-                            <p className="checkout-item-stock mt-1 text-xs">{t("product.inStock")}</p>
+                            {item.brand && <p data-sf-part="lineBrand" className="checkout-item-brand mt-1 text-[0.6875rem] uppercase tracking-wide">{text(item.brand, item.brandTranslations?.name)}</p>}
+                            {item.variantTitle && <p data-sf-part="lineVariant" className="checkout-item-variant mt-0.5 text-xs">{text(item.variantTitle, item.variantTranslations?.title)}</p>}
+                            <p data-sf-part="stock" className="checkout-item-stock mt-1 text-xs">{t("product.inStock")}</p>
                             {item.freeItems > 0 ? (
-                              <p className="checkout-item-savings mt-1 text-xs">{t("checkout.item.freeQuantitySummary", { paid: item.payableItems, free: item.freeItems })}</p>
+                              <p data-sf-part="lineStatus" className="checkout-item-savings mt-1 text-xs">{t("checkout.item.freeQuantitySummary", { paid: item.payableItems, free: item.freeItems })}</p>
                             ) : item.savings + item.dealSavings > 0 ? (
-                              <p className="checkout-item-savings mt-1 text-xs">{t("checkout.summary.youSave")}: Rs. {(item.savings * item.qty + item.dealSavings).toLocaleString()}</p>
+                              <p data-sf-part="lineStatus" className="checkout-item-savings mt-1 text-xs">{t("checkout.summary.youSave")}: Rs. {(item.savings * item.qty + item.dealSavings).toLocaleString()}</p>
                             ) : null}
                             {item.dealId && (
                               <span data-sf-part="badge" className="checkout-item-deal inline-flex items-center gap-1 text-[0.625rem] mt-1.5">
@@ -1300,7 +1300,7 @@ function CheckoutContent() {
                             </div>
                           </div>
                           <div className="shrink-0 self-start flex flex-col items-end gap-1 min-w-24">
-                            {item.hasDiscount && item.originalPrice * item.qty > item.lineTotal && <p data-sf-part="price" className="text-xs text-user-fg-subtle line-through">Rs. {(item.originalPrice * item.qty).toLocaleString()}</p>}
+                            {item.hasDiscount && item.originalPrice * item.qty > item.lineTotal && <p data-sf-part="oldPrice" className="text-xs text-user-fg-subtle line-through">Rs. {(item.originalPrice * item.qty).toLocaleString()}</p>}
                             <p data-sf-part="price" className="text-base font-semibold text-user-fg">Rs. {item.lineTotal.toLocaleString()}</p>
                           </div>
                         </div>
@@ -1660,7 +1660,7 @@ function CheckoutContent() {
                                 </span>
                               </div>
                             )}
-                            <p className="text-[0.625rem] sm:text-xs text-user-fg-muted">{t("checkout.item.quantity", { count: i.qty })} {i.freeItems > 0 && `(${t("checkout.item.freeQuantitySummary", { paid: i.payableItems, free: i.freeItems })})`}</p>
+                            <p data-sf-part="lineQty" className="text-[0.625rem] sm:text-xs text-user-fg-muted">{t("checkout.item.quantity", { count: i.qty })} {i.freeItems > 0 && `(${t("checkout.item.freeQuantitySummary", { paid: i.payableItems, free: i.freeItems })})`}</p>
                           </div>
                           <p data-sf-part="price" className="text-xs sm:text-sm font-black text-user-fg">Rs. {Number(i.lineTotal || 0).toLocaleString()}</p>
                         </div>
@@ -1914,8 +1914,8 @@ function CheckoutContent() {
                     <div className="flex-1 min-w-0">
                       <p data-sf-part="lineName" className="text-[0.75rem] font-bold text-user-fg line-clamp-1">{text(i.name, i.translations?.name)}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        {i.variantTitle && <p className="text-[0.625rem] text-user-fg-muted truncate">{text(i.variantTitle, i.variantTranslations?.title)}</p>}
-                        <p className="text-[0.625rem] text-user-fg-muted">×{i.qty}{i.freeItems > 0 ? ` (${t("checkout.item.paidCount", { count: i.payableItems })})` : ""}</p>
+                        {i.variantTitle && <p data-sf-part="lineVariant" className="text-[0.625rem] text-user-fg-muted truncate">{text(i.variantTitle, i.variantTranslations?.title)}</p>}
+                        <p data-sf-part="lineQty" className="text-[0.625rem] text-user-fg-muted">×{i.qty}{i.freeItems > 0 ? ` (${t("checkout.item.paidCount", { count: i.payableItems })})` : ""}</p>
                       </div>
                     </div>
                     <p data-sf-part="price" className="text-[0.75rem] font-black text-user-fg shrink-0">Rs. {i.lineTotal.toLocaleString()}</p>

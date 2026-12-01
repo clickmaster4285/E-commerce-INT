@@ -369,7 +369,7 @@ export default function CartPage() {
               alt={displayName}
               className="w-24 h-24 rounded-xl object-cover border-2 border-user-line bg-user-hover group-hover/img:scale-105 transition-transform duration-300"
             />
-            <div className="absolute -top-1.5 -right-1.5 min-w-[1.5rem] h-6 px-1.5 rounded-full bg-user-accent text-user-accent-fg text-[0.625rem] font-black flex items-center justify-center border-2 border-user-card shadow-sm">
+            <div data-sf-part="lineQty" className="absolute -top-1.5 -right-1.5 min-w-[1.5rem] h-6 px-1.5 rounded-full bg-user-accent text-user-accent-fg text-[0.625rem] font-black flex items-center justify-center border-2 border-user-card shadow-sm">
               ×{row.qty}
             </div>
           </div>
@@ -379,8 +379,8 @@ export default function CartPage() {
           <Link data-sf-part="lineName" href={`/product/${row.raw.productId || row.raw.id}`} className="text-sm sm:text-base font-bold text-user-fg hover:text-user-accent transition-colors line-clamp-2 leading-snug">
             {displayName}
           </Link>
-          {displayBrand && <p className="text-[0.625rem] font-black uppercase tracking-wider text-user-fg-subtle mt-1">{displayBrand}</p>}
-          {row.variantTitle && <p className="text-xs text-user-fg-muted mt-0.5 truncate">{row.variantTitle}</p>}
+          {displayBrand && <p data-sf-part="lineBrand" className="text-[0.625rem] font-black uppercase tracking-wider text-user-fg-subtle mt-1">{displayBrand}</p>}
+          {row.variantTitle && <p data-sf-part="lineVariant" className="text-xs text-user-fg-muted mt-0.5 truncate">{row.variantTitle}</p>}
           
           <div className="flex flex-wrap items-center gap-1.5 mt-2">
             {/* ✅ Discount sirf EK dafa row pe: price-drop pill (-X%) already deal discount
@@ -436,7 +436,7 @@ export default function CartPage() {
               {row.isGift ? "FREE" : fmt(row.displayPrice)}
             </p>
             {row.hasDiscount && row.originalPrice * row.qty > row.lineTotal && (
-              <p data-sf-part="price" className="text-xs text-user-fg-subtle line-through">{fmt(row.originalPrice * row.qty)}</p>
+              <p data-sf-part="oldPrice" className="text-xs text-user-fg-subtle line-through">{fmt(row.originalPrice * row.qty)}</p>
             )}
           </div>
 
@@ -477,10 +477,10 @@ export default function CartPage() {
         <div className="text-right">
           <p data-sf-part="price" className="text-lg font-black text-user-accent">{fmt(row.lineTotal)}</p>
           {row.freeItems > 0 && (
-            <p className="text-[0.625rem] text-user-success font-semibold mt-0.5">{row.payableItems} paid + {row.freeItems} free</p>
+            <p data-sf-part="lineStatus" className="text-[0.625rem] text-user-success font-semibold mt-0.5">{row.payableItems} paid + {row.freeItems} free</p>
           )}
           {row.savings > 0 && (
-            <p className="text-[0.625rem] font-black text-user-success flex items-center justify-end gap-1 mt-0.5">
+            <p data-sf-part="lineStatus" className="text-[0.625rem] font-black text-user-success flex items-center justify-end gap-1 mt-0.5">
               <Tag size={10} /> Save {fmt(row.savings * row.qty)}
             </p>
           )}
@@ -968,7 +968,7 @@ function MobileCartCard({ row, onDec, onInc, onRemove, isDeal = false, dealBadge
         </div>
 
         {row.variantTitle && (
-          <p className="text-[0.625rem] text-user-fg-muted mt-0.5 truncate">{row.variantTitle}</p>
+          <p data-sf-part="lineVariant" className="text-[0.625rem] text-user-fg-muted mt-0.5 truncate">{row.variantTitle}</p>
         )}
 
         {(isDeal && dealBadge) || row.freeItems > 0 || row.hasDiscount ? (
@@ -1021,7 +1021,7 @@ function MobileCartCard({ row, onDec, onInc, onRemove, isDeal = false, dealBadge
           <div className="flex items-baseline gap-1.5 min-w-0">
             <p data-sf-part="price" className="text-[0.8125rem] font-black text-user-accent">{fmt(row.displayPrice)}</p>
             {row.hasDiscount && row.originalPrice * row.qty > row.lineTotal && (
-              <p data-sf-part="price" className="text-[0.625rem] text-user-fg-muted line-through">{fmt(row.originalPrice * row.qty)}</p>
+              <p data-sf-part="oldPrice" className="text-[0.625rem] text-user-fg-muted line-through">{fmt(row.originalPrice * row.qty)}</p>
             )}
           </div>
           <div data-sf-part="quantity" className="inline-flex items-center rounded-lg border border-user-line bg-user-elevated overflow-hidden shrink-0">
