@@ -10,15 +10,10 @@ import { bulkProductApi } from "@/apis/admin/bulkProductApi";
 import { Button } from "@/components/admin/ui";
 import {
   AlertTriangle,
-  CheckCircle2,
   Download,
   FileSpreadsheet,
   FileText,
-  History,
-  Info,
   Loader2,
-  RefreshCw,
-  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -28,7 +23,7 @@ const REQUIRED_COLUMNS = [
   "Category",
   "Brand",
   "SKU",
-  "Variant name",
+  "Variant Title",
   "Price",
   "Stock",
 ];
@@ -126,14 +121,14 @@ export function ImportProductsModal({ open, onClose }) {
   const canContinue = Boolean(file) && !busy;
 
   return (
-    <ModalShell open={open} onClose={busy ? undefined : onClose} label={t("import.title")}>
+    <ModalShell open={open} onClose={busy ? undefined : onClose} label={t("import.title")} width="max-w-[460px]">
       <div className="flex items-start gap-3 border-b border-line px-5 py-4">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
-          <Upload size={18} aria-hidden="true" />
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+          <Upload size={16} aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[17px] font-semibold text-fg">{t("import.title")}</h2>
-          <p className="mt-0.5 text-[13px] text-fg-muted">{t("import.description")}</p>
+          <h2 className="text-[16px] font-semibold tracking-tight text-fg">{t("import.title")}</h2>
+          <p className="mt-0.5 text-[13px] leading-5 text-fg-secondary">{t("import.description")}</p>
         </div>
         <button
           type="button"
@@ -146,40 +141,19 @@ export function ImportProductsModal({ open, onClose }) {
         </button>
       </div>
 
-      <div className="space-y-4 px-5 py-4">
-        <section className="rounded-lg border border-line bg-input/40 px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[13px] font-semibold text-fg">{t("import.requiredTitle")}</p>
-              <p className="mt-0.5 text-[12px] text-fg-muted">{t("import.supportedFormats")}</p>
-            </div>
-          </div>
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {REQUIRED_COLUMNS.map((column) => (
-              <span
-                key={column}
-                className="inline-flex h-6 items-center rounded-full border border-line bg-card px-2.5 text-[11px] font-medium text-fg-secondary"
-              >
-                {column}
-              </span>
-            ))}
-          </div>
-          <p className="mt-2 flex items-center gap-1.5 text-[12px] text-fg-muted">
-            <Info size={13} className="shrink-0" aria-hidden="true" />
-            {t("import.skuHint")}
-          </p>
-          <Button
-            variant="secondary"
-            icon={templateMutation.isPending ? undefined : Download}
-            className="mt-3 h-9"
+      <div className="space-y-3 px-5 py-4">
+        <section className="space-y-1.5 text-[12px] leading-5 text-fg-secondary">
+          <p><span className="font-semibold text-fg-secondary">{t("import.supportedLabel")}:</span> XLSX, CSV</p>
+          <p><span className="font-semibold text-fg-secondary">{t("import.requiredLabel")}:</span> {REQUIRED_COLUMNS.join(", ")}.</p>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 pt-0.5 text-[13px] font-medium text-accent transition hover:underline disabled:opacity-60"
             disabled={templateMutation.isPending}
             onClick={() => templateMutation.mutate()}
           >
-            {templateMutation.isPending ? (
-              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-            ) : null}
+            {templateMutation.isPending ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}
             {t("import.downloadTemplate")}
-          </Button>
+          </button>
         </section>
 
         <section>
@@ -194,67 +168,45 @@ export function ImportProductsModal({ open, onClose }) {
               setDragActive(false);
               pickFile(event.dataTransfer.files?.[0]);
             }}
-            className={`flex min-h-[150px] flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed px-5 py-6 text-center transition-colors ${
+            className={`flex min-h-[150px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-5 py-5 text-center transition-colors duration-150 ${
               file
-                ? "border-success/50 bg-success-soft/60"
+                ? "border-line bg-card"
                 : dragActive
                   ? "border-accent bg-accent/10"
-                  : "border-line bg-input/30 hover:border-accent/50 hover:bg-accent/5"
+                  : "border-line bg-subtle/30 hover:border-accent/50 hover:bg-accent/5"
             }`}
           >
             {file ? (
-              <>
-                <span className="flex h-11 w-11 items-center justify-center rounded-full border border-success/40 bg-card text-success">
-                  <CheckCircle2 size={20} aria-hidden="true" />
+              <div className="flex w-full items-center gap-3 text-left">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                  {file.name.toLowerCase().endsWith(".csv") ? <FileText size={17} aria-hidden="true" /> : <FileSpreadsheet size={17} aria-hidden="true" />}
                 </span>
-                <p className="w-full max-w-full truncate text-[14px] font-medium text-fg" title={file.name}>
-                  {file.name}
-                </p>
-                <p className="text-[12px] text-fg-muted">
-                  {file.name.split(".").pop()?.toUpperCase()} · {formatBytes(file.size)}
-                </p>
-                <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
-                  <Button
-                    variant="secondary"
-                    icon={RefreshCw}
-                    className="h-8 px-3 text-[12px]"
-                    disabled={busy}
-                    onClick={() => inputRef.current?.click()}
-                  >
-                    {t("upload.change")}
-                  </Button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setFile(null)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-[12px] font-semibold text-danger transition hover:border-danger/30 hover:bg-danger-soft disabled:opacity-50"
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                    {t("upload.remove")}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-card text-accent shadow-sm">
-                  <Upload size={20} aria-hidden="true" />
-                </span>
-                <p className="text-[14px] font-medium text-fg">{t("import.dropTitle")}</p>
-                <p className="text-[12px] text-fg-muted">{t("import.dropHint")}</p>
-                <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
-                  <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-card px-2.5 text-[11px] font-medium text-fg-muted">
-                    <FileText size={12} aria-hidden="true" />
-                    {t("upload.csv")}
-                  </span>
-                  <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-card px-2.5 text-[11px] font-medium text-fg-muted">
-                    <FileSpreadsheet size={12} aria-hidden="true" />
-                    {t("upload.xlsx")}
-                  </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-semibold text-fg" title={file.name}>{file.name}</p>
+                  <p className="mt-0.5 text-[12px] text-fg-secondary">{file.name.split(".").pop()?.toUpperCase()} · {formatBytes(file.size)}</p>
                 </div>
                 <button
                   type="button"
+                  disabled={busy}
+                  onClick={() => setFile(null)}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-fg-muted transition hover:bg-danger-soft hover:text-danger disabled:opacity-50"
+                  aria-label={t("upload.remove")}
+                  title={t("upload.remove")}
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <span className="mb-1 flex h-8 w-8 items-center justify-center rounded-lg bg-card text-accent">
+                  <Upload size={17} aria-hidden="true" />
+                </span>
+                <p className="text-[13px] font-semibold text-fg">{t("import.dropTitle")}</p>
+                <p className="text-[12px] text-fg-secondary">{t("import.dropHint")}</p>
+                <button
+                  type="button"
                   onClick={() => inputRef.current?.click()}
-                  className="mt-2 inline-flex h-9 items-center gap-2 rounded-lg bg-accent px-4 text-[13px] font-semibold text-accent-fg transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                  className="mt-1 inline-flex h-8 items-center gap-2 rounded-lg bg-accent px-4 text-[13px] font-semibold text-accent-fg transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-card"
                 >
                   <Upload size={15} aria-hidden="true" />
                   {t("upload.browse")}
@@ -284,9 +236,8 @@ export function ImportProductsModal({ open, onClose }) {
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
         <Link
           href="/admin/products/bulk/history"
-          className="inline-flex items-center gap-1.5 text-[12px] font-medium text-fg-muted transition hover:text-fg"
+          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-fg-secondary transition hover:text-fg"
         >
-          <History size={14} aria-hidden="true" />
           {t("import.historyLink")}
         </Link>
         <div className="flex items-center gap-2">
@@ -310,14 +261,12 @@ export function ImportProductsModal({ open, onClose }) {
 export function ExportProductsModal({ open, onClose }) {
   const { t: __t } = useTranslation();
   const t = (key, params) => __t(`admin.bulkProducts.${key}`, params);
-  const [format, setFormat] = useState("xlsx");
   const [jobId, setJobId] = useState(null);
   const [phase, setPhase] = useState("idle");
   const downloadedRef = useRef(false);
 
   useEffect(() => {
     if (open) return;
-    setFormat("xlsx");
     setJobId(null);
     setPhase("idle");
     downloadedRef.current = false;
@@ -326,21 +275,22 @@ export function ExportProductsModal({ open, onClose }) {
   const exportMutation = useMutation({
     mutationFn: () =>
       bulkProductApi.exportProducts({
-        format,
+        format: "xlsx",
         columns: JSON.stringify([]),
         filters: JSON.stringify({}),
       }),
     onSuccess: (data) => {
       const id = data?.jobId;
       if (!id) {
-        setPhase("failed");
+        setPhase("idle");
+        toast.error(t("error.failed"));
         return;
       }
       setJobId(id);
-      setPhase("preparing");
       downloadedRef.current = false;
     },
     onError: (error) => {
+      setJobId(null);
       setPhase("idle");
       toast.error(errMessage(error, t("error.failed")));
     },
@@ -361,18 +311,29 @@ export function ExportProductsModal({ open, onClose }) {
     if (!job || !jobId) return;
     if (job.status === "completed" && !downloadedRef.current) {
       downloadedRef.current = true;
-      setPhase("ready");
-      bulkProductApi.downloadFile(jobId, "export").catch((error) => {
+      bulkProductApi.downloadFile(jobId, "export").then(() => {
+        toast.success(t("exportModal.ready"));
+        setJobId(null);
+        setPhase("idle");
+        onClose?.();
+      }).catch((error) => {
         downloadedRef.current = false;
-        setPhase("failed");
+        setJobId(null);
+        setPhase("idle");
         toast.error(errMessage(error, t("error.failed")));
       });
     } else if (job.status === "completed_with_errors" && !job.successCount) {
-      setPhase("empty");
+      downloadedRef.current = true;
+      setJobId(null);
+      setPhase("idle");
+      toast.info(job.message || t("export.empty"));
     } else if (job.status === "failed") {
-      setPhase("failed");
+      downloadedRef.current = true;
+      setJobId(null);
+      setPhase("idle");
+      toast.error(job.message || t("exportModal.failed"));
     }
-  }, [job, jobId, t]);
+  }, [job, jobId, onClose, t]);
 
   const busy = exportMutation.isPending || phase === "preparing";
 
@@ -402,117 +363,33 @@ export function ExportProductsModal({ open, onClose }) {
         </button>
       </div>
 
-      <div className="space-y-4 px-5 py-4">
-        {phase === "ready" ? (
-          <div className="flex flex-col items-center gap-2 py-2 text-center">
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-success bg-success-soft text-success">
-              <CheckCircle2 size={22} aria-hidden="true" />
-            </span>
-            <p className="text-[14px] font-semibold text-fg">{t("exportModal.ready")}</p>
-            <p className="text-[12px] text-fg-muted">{t("exportModal.readyHint")}</p>
-            <Button
-              variant="secondary"
-              icon={Download}
-              className="mt-1 h-9"
-              onClick={() =>
-                bulkProductApi
-                  .downloadFile(jobId, "export")
-                  .catch((error) => toast.error(errMessage(error, t("error.failed"))))
-              }
-            >
-              {t("exportModal.downloadAgain")}
-            </Button>
+      <div className="px-5 py-4">
+        <div className="flex items-start gap-3 rounded-lg border border-line bg-subtle/40 px-3.5 py-3">
+          <FileSpreadsheet size={18} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+          <div>
+            <p className="text-[12px] font-semibold text-fg">{t("exportModal.fileFormat")}: {t("exportModal.excel")}</p>
+            <p className="mt-1 text-[12px] leading-5 text-fg-secondary">{t("exportModal.includedInfo")}</p>
           </div>
-        ) : phase === "failed" ? (
-          <div className="flex flex-col items-center gap-2 py-2 text-center">
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-danger bg-danger-soft text-danger">
-              <AlertTriangle size={21} aria-hidden="true" />
-            </span>
-            <p className="text-[14px] font-semibold text-fg">{t("exportModal.failed")}</p>
-            <Button
-              variant="secondary"
-              icon={RefreshCw}
-              className="mt-1 h-9"
-              onClick={() => {
-                setJobId(null);
-                setPhase("idle");
-                exportMutation.mutate();
-              }}
-            >
-              {t("exportModal.tryAgain")}
-            </Button>
-          </div>
-        ) : phase === "empty" ? (
-          <div className="flex flex-col items-center gap-2 py-2 text-center">
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-subtle text-fg-muted">
-              <FileSpreadsheet size={21} aria-hidden="true" />
-            </span>
-            <p className="text-[14px] font-semibold text-fg">{t("export.empty")}</p>
-          </div>
-        ) : phase === "preparing" ? (
-          <div className="flex flex-col items-center gap-2 py-3 text-center">
-            <Loader2 size={24} className="animate-spin text-accent" aria-hidden="true" />
-            <p className="text-[14px] font-semibold text-fg">{t("exportModal.preparing")}</p>
-            <p className="text-[12px] text-fg-muted">{t("exportModal.preparingHint")}</p>
-          </div>
-        ) : (
-          <>
-            <p className="text-[13px] font-medium text-fg">{t("exportModal.format")}</p>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { value: "xlsx", label: t("exportModal.excel"), icon: FileSpreadsheet },
-                { value: "csv", label: t("exportModal.csv"), icon: FileText },
-              ].map(({ value, label, icon: Icon }) => {
-                const active = format === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setFormat(value)}
-                    aria-pressed={active}
-                    className={`flex h-[70px] flex-col items-center justify-center gap-1.5 rounded-lg border text-[12px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                      active
-                        ? "border-accent bg-accent-soft text-accent"
-                        : "border-line bg-input/40 text-fg-secondary hover:border-accent/40 hover:bg-accent/5"
-                    }`}
-                  >
-                    <Icon size={18} aria-hidden="true" />
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
+        </div>
       </div>
 
       <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
-        {phase === "idle" ? (
-          <>
-            <Button variant="secondary" className="h-9" onClick={onClose}>
-              {t("action.cancel")}
-            </Button>
-            <Button
-              className="h-9"
-              icon={Download}
-              disabled={exportMutation.isPending}
-              onClick={() => exportMutation.mutate()}
-            >
-              {exportMutation.isPending ? (
-                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-              ) : null}
-              {t("exportModal.start")}
-            </Button>
-          </>
-        ) : phase === "failed" ? (
-          <Button variant="secondary" className="h-9" onClick={onClose}>
-            {t("action.cancel")}
-          </Button>
-        ) : (
-          <Button className="h-9" disabled={phase === "preparing"} onClick={onClose}>
-            {phase === "preparing" ? t("exportModal.pleaseWait") : t("action.done")}
-          </Button>
-        )}
+        <Button variant="secondary" className="h-9" disabled={busy} onClick={onClose}>
+          {t("action.cancel")}
+        </Button>
+        <Button
+          className="h-9"
+          icon={busy ? undefined : Download}
+          disabled={busy}
+          onClick={() => {
+            setPhase("preparing");
+            downloadedRef.current = false;
+            exportMutation.mutate();
+          }}
+        >
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
+          {busy ? t("exportModal.preparing") : t("exportModal.start")}
+        </Button>
       </div>
     </ModalShell>
   );

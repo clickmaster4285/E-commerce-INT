@@ -13,8 +13,6 @@ import {
   Copy,
   Download,
   Eye,
-  Grid3x3,
-  List,
   MoreVertical,
   Package,
   Pencil,
@@ -43,7 +41,7 @@ import CategoryFormModal from "@/components/admin/CategoryFormModal";
 import ProductFormModal from "@/components/admin/ProductFormModal";
 import { ImportProductsModal, ExportProductsModal } from "@/components/admin/BulkProductModals";
 
-const DEFAULT_PRODUCTS_PER_PAGE = 10;
+const DEFAULT_PRODUCTS_PER_PAGE = 20;
 
 /**
  * ✅ Pagination ka page-number list — simple + predictable:
@@ -249,12 +247,7 @@ export default function ProductsPage() {
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterBrand, setFilterBrand] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
-const [viewMode, setViewMode] = useState(() => {
-  if (typeof window !== 'undefined') {
-    return window.innerWidth < 768 ? "grid" : "list";
-  }
-  return "list";
-});
+const viewMode = "list";
   const [currentPage, setCurrentPage] = useState(1);
   const [productsPerPage, setProductsPerPage] = useState(DEFAULT_PRODUCTS_PER_PAGE);
 
@@ -917,15 +910,35 @@ const [viewMode, setViewMode] = useState(() => {
         title={t("page.title")}
         subtitle={t("page.subtitle")}
         actions={
-          <>
-            <div className="flex items-center gap-1">
-              <button type="button" onClick={() => setViewMode("list")} aria-label={ts("action.listView")} title={ts("action.listView")} className="flex h-9 w-9 items-center justify-center rounded-lg transition" style={viewMode === "list" ? { backgroundColor: "var(--accent)", color: "var(--accent-text)" } : cardStyle}><List className="h-4 w-4" /></button>
-              <button type="button" onClick={() => setViewMode("grid")} aria-label={ts("action.gridView")} title={ts("action.gridView")} className="flex h-9 w-9 items-center justify-center rounded-lg transition" style={viewMode === "grid" ? { backgroundColor: "var(--accent)", color: "var(--accent-text)" } : cardStyle}><Grid3x3 className="h-4 w-4" /></button>
-            </div>
-            <button type="button" onClick={() => setShowImportModal(true)} className="flex h-9 items-center gap-2 rounded-lg border px-4 text-[13px] font-semibold transition hover:bg-row-hover" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}><Upload className="h-4 w-4" /> {t("page.importProducts")}</button>
-            <button type="button" onClick={() => setShowExportModal(true)} className="flex h-9 items-center gap-2 rounded-lg border px-4 text-[13px] font-semibold transition hover:bg-row-hover" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}><Download className="h-4 w-4" /> {t("page.exportProducts")}</button>
-            <button type="button" onClick={openNewProduct} className="flex h-9 items-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition hover:opacity-90" style={{ backgroundColor: "var(--accent)", color: "var(--accent-text)" }}><Plus className="h-4 w-4" /> {t("page.addProduct")}</button>
-          </>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border bg-card px-4 text-[13px] font-semibold text-accent transition-colors hover:bg-accent/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 active:scale-[0.98]"
+              style={{ borderColor: "color-mix(in srgb, var(--accent) 28%, var(--border-color))", color: "var(--accent)" }}
+            >
+              <Upload className="h-4 w-4" />
+              {t("page.importProducts")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowExportModal(true)}
+              className="inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border bg-card px-4 text-[13px] font-semibold text-fg transition-colors hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 active:scale-[0.98]"
+              style={{ borderColor: "var(--border-color)", color: "var(--text-primary)" }}
+            >
+              <Download className="h-4 w-4" />
+              {t("page.exportProducts")}
+            </button>
+            <button
+              type="button"
+              onClick={openNewProduct}
+              className="inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] px-4 text-[13px] font-semibold transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 active:scale-[0.98]"
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-text)" }}
+            >
+              <Plus className="h-4 w-4" />
+              {t("page.addProduct")}
+            </button>
+          </div>
         }
       />
 

@@ -378,9 +378,9 @@ export function Td({ children, className = "" }) {
 export function TdEnd({ children, className = "" }) {
   return <td className={`${TD_END_CLASS} ${className}`.trim()}>{children}</td>;
 }
-export function Tr({ children, className = "" }) {
+export function Tr({ children, className = "", rowRef }) {
   return (
-    <tr className={`h-[60px] border-b border-line transition-colors hover:bg-row-hover last:border-b-0 ${className}`.trim()}>
+    <tr ref={rowRef} className={`h-[60px] border-b border-line transition-colors hover:bg-row-hover last:border-b-0 ${className}`.trim()}>
       {children}
     </tr>
   );

@@ -27,10 +27,12 @@ import {
   FileSpreadsheet,
   History,
   Loader2,
+  Plus,
+  Trash2,
 } from "lucide-react";
 
 const PAGE_SIZE = 50;
-const REQUIRED_FIELDS = new Set(["name", "category", "brand", "variant_title", "selling_price", "quantity"]);
+const REQUIRED_FIELDS = new Set(["name", "category", "brand", "sku", "variant_title", "selling_price", "quantity"]);
 const NUMERIC_FIELDS = new Set([
   "selling_price",
   "cost_price",
@@ -42,15 +44,15 @@ const NUMERIC_FIELDS = new Set([
 const INTEGER_FIELDS = new Set(["quantity"]);
 
 const BASE_COLUMNS = [
-  { key: "name", labelKey: "table.productName", width: "w-[190px]", required: true },
-  { key: "category", labelKey: "table.category", width: "w-[140px]", required: true },
-  { key: "brand", labelKey: "table.brand", width: "w-[130px]", required: true },
-  { key: "description", labelKey: "table.description", width: "w-[180px]" },
-  { key: "sku", labelKey: "table.sku", width: "w-[130px]", required: true },
-  { key: "variant_title", labelKey: "table.variantName", width: "w-[130px]", required: true },
-  { key: "variant_description", labelKey: "table.variantDescription", width: "w-[160px]" },
-  { key: "selling_price", labelKey: "table.price", width: "w-[105px]", required: true },
-  { key: "quantity", labelKey: "table.stock", width: "w-[95px]", required: true },
+  { key: "name", labelKey: "table.productName", width: "w-[280px]", required: true },
+  { key: "category", labelKey: "table.category", width: "w-[180px]", required: true },
+  { key: "brand", labelKey: "table.brand", width: "w-[160px]", required: true },
+  { key: "description", labelKey: "table.description", width: "w-[280px]" },
+  { key: "sku", labelKey: "table.sku", width: "w-[190px]", required: true },
+  { key: "variant_title", labelKey: "table.variantName", width: "w-[190px]", required: true },
+  { key: "variant_description", labelKey: "table.variantDescription", width: "w-[280px]" },
+  { key: "selling_price", labelKey: "table.price", width: "w-[130px]", required: true },
+  { key: "quantity", labelKey: "table.stock", width: "w-[120px]", required: true },
 ];
 const BASE_KEYS = new Set(BASE_COLUMNS.map((column) => column.key));
 
@@ -95,12 +97,15 @@ function BulkProductsView() {
   const [saving, setSaving] = useState(false);
   const [importStarted, setImportStarted] = useState(false);
   const [result, setResult] = useState(null);
+  const [manualBusy, setManualBusy] = useState(false);
 
   const draftRef = useRef({});
   const savingRef = useRef(false);
   const flushRef = useRef(() => {});
   const failedSignatureRef = useRef("");
   const resultHandledRef = useRef(false);
+  const rowRefs = useRef({});
+  const pendingFocusRef = useRef(null);
 
   useEffect(() => {
     if (!jobId) router.replace("/admin/products");
@@ -155,6 +160,7 @@ function BulkProductsView() {
   const totalRows = summary.totalRows ?? pagination.total ?? 0;
   const validRows = summary.validRows ?? 0;
   const invalidRows = summary.invalidRows ?? 0;
+  const manualRows = previewJob?.manualRows || [];
 
   const fieldLabelFor = useCallback(
     (key) => {
@@ -164,6 +170,17 @@ function BulkProductsView() {
     },
     [fieldDefinitions, t]
   );
+
+  useEffect(() => {
+    if (!pendingFocusRef.current) return;
+    const target = rowItems.find((item) => item.manualId === pendingFocusRef.current);
+    if (!target) return;
+    const element = rowRefs.current[target.row];
+    if (!element) return;
+    element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    element.querySelector("input")?.focus({ preventScroll: true });
+    pendingFocusRef.current = null;
+  }, [rowItems]);
 
   const tableColumns = useMemo(() => {
     const extras = errorSummary
@@ -201,9 +218,9 @@ function BulkProductsView() {
   }, [importStarted, previewJob, queryClient]);
 
   const flushDraft = useCallback(async () => {
-    if (!jobId || savingRef.current) return;
+    if (!jobId || savingRef.current) return false;
     const snapshot = draftRef.current || {};
-    if (!Object.keys(snapshot).length) return;
+    if (!Object.keys(snapshot).length) return true;
 
     savingRef.current = true;
     setSaving(true);
@@ -222,9 +239,11 @@ function BulkProductsView() {
       });
       draftRef.current = remaining;
       setDraft(remaining);
+      return true;
     } catch (error) {
       failedSignatureRef.current = JSON.stringify(snapshot);
       toast.error(errMessage(error, t("error.failed")));
+      return false;
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -246,7 +265,7 @@ function BulkProductsView() {
   }, [draft, jobId, saving]);
 
   const valueOf = (row, key) => {
-    const draftRow = draft[String(row.row)];
+    const draftRow = draft[row.manualId ? `manual:${row.manualId}` : String(row.row)];
     if (draftRow && draftRow[key] !== undefined) return String(draftRow[key] ?? "");
 
     let value = row.rawValues?.[key];
@@ -289,7 +308,7 @@ function BulkProductsView() {
   };
 
   const cellErrorOf = (row, key) => {
-    const draftRow = draft[String(row.row)];
+    const draftRow = draft[row.manualId ? `manual:${row.manualId}` : String(row.row)];
     const edited = draftRow && draftRow[key] !== undefined;
     if (edited) return localErrorFor(key, valueOf(row, key));
     const serverError = (row.rowErrors || []).find((error) => error.field === key);
@@ -297,7 +316,7 @@ function BulkProductsView() {
   };
 
   const rowIssueCount = (row) => {
-    const draftRow = draft[String(row.row)];
+    const draftRow = draft[row.manualId ? `manual:${row.manualId}` : String(row.row)];
     return (row.rowErrors || []).filter((error) => {
       if (draftRow && draftRow[error.field] !== undefined && !localErrorFor(error.field, valueOf(row, error.field))) {
         return false;
@@ -306,12 +325,65 @@ function BulkProductsView() {
     }).length;
   };
 
-  const setCell = (rowNumber, key, value) => {
+  const setCell = (row, key, value) => {
+    const rowKey = row.manualId ? `manual:${row.manualId}` : String(row.row);
     failedSignatureRef.current = "";
     setDraft((previous) => ({
       ...previous,
-      [String(rowNumber)]: { ...(previous[String(rowNumber)] || {}), [key]: value },
+      [rowKey]: { ...(previous[rowKey] || {}), [key]: value },
     }));
+  };
+
+  const addManualProduct = async () => {
+    if (manualBusy || importStarted) return;
+    setManualBusy(true);
+    try {
+      if (draftRef.current && Object.keys(draftRef.current).length) {
+        const saved = await flushRef.current();
+        if (!saved) return;
+      }
+      const id = globalThis.crypto?.randomUUID?.() || `manual-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const values = Object.fromEntries(BASE_COLUMNS.map((column) => [column.key, ""]));
+      const response = await bulkProductApi.saveCorrections(jobId, {
+        __manualRows: [...manualRows, { id, values }],
+      });
+      pendingFocusRef.current = id;
+      queryClient.setQueryData(["bulk-preview-job", jobId], (current) => ({
+        ...current,
+        job: response.job,
+      }));
+      const nextTotal = response.summary?.totalRows || totalRows + 1;
+      setFilter("all");
+      setPage(Math.max(1, Math.ceil(nextTotal / PAGE_SIZE)));
+      await queryClient.invalidateQueries({ queryKey: ["bulk-preview-rows", jobId] });
+    } catch (error) {
+      toast.error(errMessage(error, t("error.failed")));
+    } finally {
+      setManualBusy(false);
+    }
+  };
+
+  const removeManualProduct = async (manualId) => {
+    if (manualBusy || saving) return;
+    setManualBusy(true);
+    try {
+      const response = await bulkProductApi.saveCorrections(jobId, {
+        __manualRows: manualRows.filter((item) => item.id !== manualId),
+      });
+      const rowKey = `manual:${manualId}`;
+      const nextDraft = { ...draftRef.current };
+      delete nextDraft[rowKey];
+      draftRef.current = nextDraft;
+      setDraft(nextDraft);
+      queryClient.setQueryData(["bulk-preview-job", jobId], (current) => ({ ...current, job: response.job }));
+      const pages = Math.max(1, Math.ceil((response.summary?.totalRows || 0) / PAGE_SIZE));
+      if (page > pages) setPage(pages);
+      await queryClient.invalidateQueries({ queryKey: ["bulk-preview-rows", jobId] });
+    } catch (error) {
+      toast.error(errMessage(error, t("error.failed")));
+    } finally {
+      setManualBusy(false);
+    }
   };
 
   const dirty = Object.keys(draft).length > 0;
@@ -358,7 +430,7 @@ function BulkProductsView() {
     const value = valueOf(row, key);
     const error = cellErrorOf(row, key);
     const className = `${cellInputClass} ${error ? errorCellBorder : normalCellBorder}`;
-    const onChange = (event) => setCell(row.row, key, event.target.value);
+    const onChange = (event) => setCell(row, key, event.target.value);
 
     let control;
     if (key === "category" || key === "brand") {
@@ -493,7 +565,7 @@ function BulkProductsView() {
       </header>
 
       <Card className="overflow-hidden rounded-xl shadow-sm">
-        <div className="space-y-3 border-b border-line px-4 py-3 sm:px-5">
+        <div className="space-y-4 border-b border-line px-5 py-4 sm:px-6">
           {invalidRows > 0 ? (
             <div className="rounded-lg border border-danger/30 bg-danger-soft/50 px-4 py-3">
               <p className="flex items-center gap-2 text-[13px] font-semibold text-danger-text">
@@ -522,7 +594,7 @@ function BulkProductsView() {
             </p>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("preview.filterLabel")}>
               {[
                 { key: "all", label: t("preview.filterAll"), count: totalRows },
@@ -552,19 +624,28 @@ function BulkProductsView() {
                 );
               })}
             </div>
-            <div className="flex items-center gap-2 text-[12px] text-fg-muted" aria-live="polite">
-              {saving ? (
-                <>
-                  <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-                  {t("preview.validating")}
-                </>
-              ) : dirty ? (
-                <>{t("preview.pendingChanges")}</>
-              ) : (
-                <>
-                  {t("preview.validCount", { valid: validRows, total: totalRows })}
-                </>
-              )}
+            <div className="flex flex-wrap items-center justify-end gap-3 sm:gap-4">
+              <div className="flex items-center gap-2 text-[12px] text-fg-muted" aria-live="polite">
+                {saving || manualBusy ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                    {t("preview.validating")}
+                  </>
+                ) : dirty ? (
+                  <>{t("preview.pendingChanges")}</>
+                ) : (
+                  <>{t("preview.validCount", { valid: validRows, total: totalRows })}</>
+                )}
+              </div>
+              <Button
+                variant="secondary"
+                icon={Plus}
+                className="h-9 border-accent/30 text-accent hover:bg-accent-soft/60"
+                disabled={manualBusy || saving || importStarted}
+                onClick={addManualProduct}
+              >
+                {t("preview.addProduct")}
+              </Button>
             </div>
           </div>
         </div>
@@ -596,11 +677,12 @@ function BulkProductsView() {
           </div>
         ) : rowItems.length ? (
           <TableScroll>
-            <table className="w-full min-w-[1180px] table-fixed border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:normal-case [&_th]:tracking-normal">
+            <table className="w-full min-w-[2000px] table-fixed border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:normal-case [&_th]:tracking-normal">
               <TableHead>
-                <Th className="w-12 normal-case tracking-normal">{t("table.row")}</Th>
+                <Th className="!w-[56px] !px-3 !py-3 normal-case tracking-normal">{t("table.row")}</Th>
+                <Th className="!w-[140px] !px-3 !py-3 normal-case tracking-normal">{t("table.action")}</Th>
                 {tableColumns.map((column) => (
-                  <Th key={column.key} className={`${column.width} normal-case tracking-normal`}>
+                  <Th key={column.key} className={`${column.width} !px-3 !py-3 whitespace-normal normal-case tracking-normal`}>
                     <span className="inline-flex min-w-0 items-center gap-1">
                       <span className="truncate">{column.labelKey ? t(column.labelKey) : column.label}</span>
                       {column.required ? (
@@ -616,7 +698,11 @@ function BulkProductsView() {
                 {rowItems.map((row) => {
                   const issues = rowIssueCount(row);
                   return (
-                    <Tr key={row.row} className="!h-auto align-top">
+                    <Tr
+                      key={row.manualId || row.row}
+                      className="!h-auto align-top [&>td]:!px-3 [&>td]:!py-3"
+                      rowRef={(element) => { rowRefs.current[row.row] = element; }}
+                    >
                       <Td className="align-top">
                         <span
                           className={`inline-flex h-9 items-center gap-1 text-[12px] tabular-nums ${
@@ -627,6 +713,27 @@ function BulkProductsView() {
                           {issues ? <AlertTriangle size={12} aria-hidden="true" /> : null}
                           {row.row}
                         </span>
+                      </Td>
+                      <Td className="align-top">
+                        <div className="flex min-h-9 items-center justify-between gap-2">
+                          <span className={`inline-flex h-7 items-center rounded-md px-2 text-[11px] font-semibold ${
+                            row.action === "update" ? "bg-accent-soft text-accent" : "bg-subtle text-fg-secondary"
+                          }`}>
+                            {t(row.action === "update" ? "table.willUpdate" : "table.willCreate")}
+                          </span>
+                          {row.manual ? (
+                            <button
+                              type="button"
+                              aria-label={t("preview.removeProduct")}
+                              title={t("preview.removeProduct")}
+                              onClick={() => removeManualProduct(row.manualId)}
+                              disabled={manualBusy || saving || importStarted}
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fg-muted transition hover:bg-danger-soft hover:text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+                            >
+                              <Trash2 size={15} aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
                       </Td>
                       {tableColumns.map((column) => (
                         <Td key={column.key} className="align-top">

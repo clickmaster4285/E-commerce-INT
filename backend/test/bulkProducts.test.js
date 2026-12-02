@@ -369,6 +369,120 @@ test("validateRows re-checks duplicate SKUs after corrections", async (t) => {
   assert.equal(after.summary.correctedRows, 1);
 });
 
+test("SKU preview and final import agree for existing, new, and duplicate spreadsheet SKUs", async (t) => {
+  if (!connected) return t.skip("MongoMemoryServer unavailable");
+  const storeId = new mongoose.Types.ObjectId();
+  const seeded = await runWithStore(storeId, async () => {
+    const category = await Category.create({ name: "SKU Test Category", category_code: "SKU-CAT" });
+    const brand = await Brand.create({ name: "SKU Test Brand", brand_code: "SKU-BRAND" });
+    const product = await Product.create({ name: "Original Product", category_id: category._id, brand_id: brand._id });
+    await Variant.create({
+      product_id: product._id,
+      sku: "Sku 1",
+      title: "Original Variant",
+      cost_price: 5,
+      selling_price: 10,
+      quantity: 1,
+    });
+    return { category, brand, product };
+  });
+
+  const headers = ["Product Name", "Category", "Brand", "SKU", "Variant Title", "Price", "Stock"];
+  const data = [
+    ["Updated Existing Product", "SKU Test Category", "SKU Test Brand", "SKU 1", "Updated Variant", "20", "7"],
+    ["New Product", "SKU Test Category", "SKU Test Brand", "NEW-1", "Default", "15", "3"],
+    ["Duplicate One", "SKU Test Category", "SKU Test Brand", "DUP-1", "Default", "12", "2"],
+    ["Duplicate Two", "SKU Test Category", "SKU Test Brand", "dup-1", "Default", "12", "2"],
+  ];
+  const rows = data.map((values) => Object.fromEntries(headers.map((header, index) => [header, values[index]])));
+  const mapping = service.autoDetectMapping(headers);
+
+  const preview = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
+  assert.equal(preview.summary.validRows, 2);
+  assert.equal(preview.summary.invalidRows, 2);
+  assert.equal(preview.rows[0].action, "update");
+  assert.equal(preview.rows[0].existingProductId, String(seeded.product._id));
+  assert.equal(preview.rows[1].action, "create");
+  assert.equal(preview.rows[2].rowErrors.some((error) => error.field === "sku"), true);
+  assert.equal(preview.rows[3].rowErrors.some((error) => error.field === "sku"), true);
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headers, ...data]), "Products");
+  const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+  const job = await runWithStore(storeId, () => BulkImportJob.create({
+    operationType: "import",
+    status: "pending",
+    importMode: "create_update",
+    fileName: "sku-consistency.xlsx",
+    format: "xlsx",
+    mapping,
+  }));
+  const sourcePath = service.storeUploadedFile(job, buffer);
+  await job.save();
+
+  try {
+    const result = await runWithStore(storeId, () => service.processImportJob(job._id));
+    await queue.whenIdle();
+    assert.equal(result.status, "completed_with_errors");
+    assert.equal(result.successCount, 1);
+    assert.equal(result.updatedCount, 1);
+    assert.equal(result.skippedCount, 2);
+    assert.equal(result.rowErrors.filter((error) => error.field === "sku").length, 2);
+
+    const updatedProduct = await runWithStore(storeId, async () => await Product.findById(seeded.product._id).lean());
+    assert.equal(updatedProduct.name, "Updated Existing Product");
+    const updatedVariant = await runWithStore(storeId, async () => await Variant.findOne({ sku: "Sku 1" }).lean());
+    assert.equal(updatedVariant.title, "Updated Variant");
+    assert.equal(updatedVariant.selling_price, 20);
+    assert.equal(updatedVariant.quantity, 7);
+    assert.ok(await runWithStore(storeId, async () => await Product.findOne({ name: "New Product" }).lean()));
+    assert.equal(await runWithStore(storeId, async () => await Product.countDocuments({})), 2);
+  } finally {
+    fs.rmSync(path.dirname(sourcePath), { recursive: true, force: true });
+  }
+});
+
+test("SKU matching remains scoped to the current store", async (t) => {
+  if (!connected) return t.skip("MongoMemoryServer unavailable");
+  const storeA = new mongoose.Types.ObjectId();
+  const storeB = new mongoose.Types.ObjectId();
+  await runWithStore(storeA, async () => {
+    const category = await Category.create({ name: "Store A Category", category_code: "A-CAT" });
+    const brand = await Brand.create({ name: "Store A Brand", brand_code: "A-BRAND" });
+    const product = await Product.create({ name: "Store A Product", category_id: category._id, brand_id: brand._id });
+    await Variant.create({
+      product_id: product._id,
+      sku: "SHARED-SKU",
+      title: "Default",
+      cost_price: 5,
+      selling_price: 10,
+      quantity: 1,
+    });
+  });
+  await runWithStore(storeB, async () => {
+    await Category.create({ name: "Store B Category", category_code: "B-CAT" });
+    await Brand.create({ name: "Store B Brand", brand_code: "B-BRAND" });
+  });
+
+  const row = {
+    "Product Name": "Store B Product",
+    Category: "Store B Category",
+    Brand: "Store B Brand",
+    SKU: "shared-sku",
+    "Variant Title": "Default",
+    Price: "12",
+    Stock: "2",
+  };
+  const validation = await runWithStore(storeB, () => service.validateRows({
+    rows: [row],
+    mapping: service.autoDetectMapping(Object.keys(row)),
+  }));
+
+  assert.equal(validation.summary.validRows, 1);
+  assert.equal(validation.rows[0].existing, false);
+  assert.equal(validation.rows[0].action, "create");
+});
+
 test("mergeCorrections merges rows and deletes fields set to null", () => {
   const merged = service.mergeCorrections(
     { "2": { category: "Cat" }, "3": { sku: "S3" } },

@@ -7,8 +7,6 @@ const Category = require("../models/Category");
 const Brand = require("../models/Brand");
 const Tag = require("../models/Tag");
 const BulkImportJob = require("../models/BulkImportJob");
-const BulkImportError = require("../models/BulkImportError");
-const { getNextSku } = require("../utils/skuHelper");
 const { uploadDirFor } = require("../utils/uploadPaths");
 const { queueTranslationSync } = require("../utils/translationService");
 const { refreshAsync } = require("./productSummary");
@@ -17,66 +15,10 @@ const log = require("../utils/logger");
 const { getStoreId } = require("../utils/tenantContext");
 
 const normalizeSku = (value) => String(value || "").replace(/\s+/g, " ").trim();
+const SKU_COLLATION = { locale: "en", strength: 2 };
 const normalizeImportStatus = (value, fallback = "active") => {
   const status = String(value || "").trim().toLowerCase();
   return ["active", "inactive"].includes(status) ? status : fallback;
-};
-
-const resolveMissingSkus = async (prepared = []) => {
-  const storeId = getStoreId();
-  if (!storeId) return;
-
-  await Promise.all(
-    prepared.map(async (item) => {
-      const { record } = item;
-      const sku = normalizeSku(record.sku);
-      const name = normalizeSku(record.name);
-
-      if (!sku && name) {
-        const existingProduct = await Product.findOne({
-          name: { $regex: `^${escapeRegex(name)}$`, $options: "i" },
-          is_deleted: { $ne: true },
-        }).lean();
-
-        if (existingProduct && existingProduct.sku) {
-          record.sku = existingProduct.sku;
-        }
-      }
-    })
-  );
-};
-
-const generateUniqueSku = async (importJobId, existingSkusInJob = new Set()) => {
-  const triedSkus = new Set();
-  let attempts = 0;
-  const maxAttempts = 200;
-
-  while (attempts < maxAttempts) {
-    const seq = await getNextSku();
-    const candidate = `sku_${seq}`;
-    if (triedSkus.has(candidate)) {
-      attempts += 1;
-      continue;
-    }
-    triedSkus.add(candidate);
-
-    const existsInDb = await Variant.exists({ sku: candidate, is_deleted: { $ne: true } });
-    if (existsInDb) {
-      attempts += 1;
-      continue;
-    }
-
-    if (existingSkusInJob.has(candidate.toLowerCase())) {
-      attempts += 1;
-      continue;
-    }
-
-    return candidate;
-  }
-
-  // Fallback: use a timestamp-based SKU if we can't find a unique one
-  const fallback = `sku_${Date.now() % 10000}`;
-  return fallback;
 };
 
 const MAX_ROWS = 5000;
@@ -308,7 +250,18 @@ const buildRawValues = (row, mapping = {}, corrections = {}) => {
 // value us field ki correction hata deti hai (original cell wapas).
 const mergeCorrections = (existing = {}, incoming = {}) => {
   const merged = { ...(existing || {}) };
+  if (Object.prototype.hasOwnProperty.call(incoming || {}, "__manualRows")) {
+    merged.__manualRows = Array.isArray(incoming.__manualRows)
+      ? incoming.__manualRows.map((row) => ({
+          id: String(row?.id || ""),
+          values: Object.fromEntries(Object.entries(row?.values || {}).filter(([key]) =>
+            FIELD_DEFINITIONS.some((field) => field.key === key)
+          )),
+        })).filter((row) => row.id)
+      : [];
+  }
   Object.entries(incoming || {}).forEach(([rowKey, fields]) => {
+    if (rowKey === "__manualRows") return;
     if (!fields || typeof fields !== "object" || Array.isArray(fields)) return;
     const current = { ...(merged[rowKey] || {}) };
     Object.entries(fields).forEach(([field, value]) => {
@@ -482,10 +435,11 @@ const rowSaveErrors = (error, item) => {
   }];
 };
 
-const validateRows = async ({ rows = [], mapping = {}, importMode = "create_update", corrections = {} }) => {
+const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
   const lookups = await buildLookups();
+  const manualRows = Array.isArray(corrections?.__manualRows) ? corrections.__manualRows : [];
   const mappedTargets = new Set(Object.values(mapping || {}).filter(Boolean));
-  const seenSkus = new Set();
+  manualRows.forEach((item) => Object.keys(item?.values || {}).forEach((key) => mappedTargets.add(key)));
   const results = [];
   // Corrections pehle apply karo taake duplicate-SKU check bhi corrected
   // values par ho, aur missing required fields inline fix ho sakein.
@@ -500,16 +454,29 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
       record,
       correctedFields,
       rawValues: buildRawValues(row, mapping, rowCorrections),
+      manual: false,
+      manualId: null,
     };
   });
+  manualRows.forEach((manualRow, index) => {
+    const manualId = String(manualRow?.id || "");
+    if (!manualId) return;
+    const rowNumber = rows.length + index + 2;
+    const record = {};
+    Object.entries(manualRow.values || {}).forEach(([key, value]) => {
+      if (FIELD_DEFINITIONS.some((field) => field.key === key)) record[key] = value;
+    });
+    const rowCorrections = correctionsForRow(corrections, `manual:${manualId}`);
+    const correctedFields = applyCorrections(record, rowCorrections);
+    const rawValues = { ...record };
+    prepared.push({
+      row: {}, rowNumber, record, correctedFields, rawValues,
+      manual: true, manualId,
+    });
+  });
 
-  await resolveMissingSkus(prepared);
-
-  const mappedSku = mappedTargets.has("sku");
-
-  // ==========================================================
-  // Step 1: Collect all SKUs from prepared rows and identify duplicates
-  // ==========================================================
+  // SKU is required and must be unique inside the file. Do not auto-fill or
+  // auto-generate: an empty/duplicate SKU is a row error the admin must fix.
   const allSkus = prepared.map((item) => normalizeSku(item.record.sku)).filter(Boolean);
   const skuCountMap = new Map();
   allSkus.forEach((sku) => {
@@ -517,129 +484,22 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
     skuCountMap.set(key, (skuCountMap.get(key) || 0) + 1);
   });
 
-  // Identify SKUs that appear more than once in the file (case-insensitive)
-  const duplicateSkusInFile = new Set();
-  skuCountMap.forEach((count, key) => {
-    if (count > 1) duplicateSkusInFile.add(key);
-  });
-
-  // ==========================================================
-  // Step 2: Check existing SKUs in database for current store
-  // ==========================================================
+  // Existing SKUs in this store are valid update targets; they are not
+  // duplicates. Only repeated values within the uploaded file are errors.
   const storeId = getStoreId();
-  const existingDbSkus = new Set();
   const existingMap = new Map();
-  if (storeId) {
+  if (storeId && allSkus.length) {
     const dbSkus = await Variant.find({
       sku: { $in: [...new Set(allSkus)] },
       is_deleted: { $ne: true },
-    }).lean();
+    }).collation(SKU_COLLATION).lean();
     dbSkus.forEach((variant) => {
-      const key = String(variant.sku).toLowerCase();
-      existingDbSkus.add(key);
-      existingMap.set(key, variant);
+      existingMap.set(String(variant.sku).toLowerCase(), variant);
     });
   }
 
-  // ==========================================================
-  // Step 3: Build a set of all SKUs that must be unique
-  //    - file SKUs (first occurrence kept)
-  //    - database SKUs
-  //    - will generate new SKUs for any duplicates
-  // ==========================================================
-  const allRequiredSkus = new Set(); // SKUs that must remain unique
-  const skuToGenerate = new Map(); // lower-case sku -> reason for generation
-
-  // Add first occurrences from file
-  const fileFirstOccurrences = new Set();
-  prepared.forEach((item) => {
-    const sku = normalizeSku(item.record.sku);
-    if (sku && !fileFirstOccurrences.has(sku.toLowerCase())) {
-      fileFirstOccurrences.add(sku.toLowerCase());
-      allRequiredSkus.add(sku.toLowerCase());
-    }
-  });
-
-  // Add database SKUs
-  existingDbSkus.forEach((sku) => allRequiredSkus.add(sku));
-
-  // ==========================================================
-  // Step 2: Generate unique SKUs for duplicates and database conflicts
-  // ==========================================================
-  const generatedUniqueSkus = new Map(); // original_sku (lower) -> new_unique_sku
-
-  // Helper: generate a unique SKU for a given original SKU value
-  const generateUniqueSkuForOriginal = async (originalSkuLower) => {
-    // First, try the existing generateUniqueSku logic
-    // but we need to avoid duplicates with already-seen SKUs
-    const triedSkus = new Set();
-    const maxAttempts = 200;
-    let attempts = 0;
-
-    while (attempts < maxAttempts) {
-      const seq = await getNextSku();
-      const candidate = `sku_${seq}`;
-      if (triedSkus.has(candidate)) {
-        attempts += 1;
-        continue;
-      }
-      triedSkus.add(candidate);
-
-      // Check against database
-      const existsInDb = await Variant.exists({ sku: candidate, is_deleted: { $ne: true } });
-      if (existsInDb) {
-        attempts += 1;
-        continue;
-      }
-
-      // Check against all SKUs we're tracking (file first-occurrences + already-generated)
-      // We'll check broadly below, just ensure it's not already in triedSkus
-      return candidate;
-    }
-
-    // Fallback: timestamp-based
-    return `sku_${Date.now() % 10000}`;
-  };
-
-  // Identify all SKUs that need unique generation:
-  // 1. Duplicates within the file (case-insensitive)
-  // 2. SKUs that conflict with database for current store
-  // 3. Preserve first occurrence of each unique SKU
-
-  // Track file SKUs and their first occurrences
-  const fileSkuFirstOccurrence = new Map(); // lower-case sku -> first row index
-  const fileSkuCounts = new Map(); // lower-case sku -> count
-
-  prepared.forEach((item, idx) => {
-    const sku = normalizeSku(item.record.sku);
-    if (sku) {
-      const key = sku.toLowerCase();
-      if (!fileSkuFirstOccurrence.has(key)) {
-        fileSkuFirstOccurrence.set(key, idx);
-      }
-      fileSkuCounts.set(key, (fileSkuCounts.get(key) || 0) + 1);
-    }
-  });
-
-  // Collect SKUs that need generation
-  const skusToGenerate = new Set(); // lower-case SKUs that need new values
-
-  // 1. File duplicates: if count > 1, all but first occurrence need generation
-  fileSkuCounts.forEach((count, key) => {
-    if (count > 1) {
-      // All occurrences need generation except the first one
-      // But we'll handle this by marking all and letting the processing below
-      // keep the first and generate for duplicates
-      if (fileSkuFirstOccurrence.has(key)) {
-        // Mark the first occurrence as kept, others need generation
-        // We'll handle this in the loop below
-      }
-    }
-  });
-
-  // Process: for each row, determine if its SKU needs generation
   for (const item of prepared) {
-    const { record, rawValues, rowNumber, correctedFields } = item;
+    const { record, rawValues, rowNumber, correctedFields, manual, manualId } = item;
     const rowErrors = [];
     const autoCreate = {};
     const sku = normalizeSku(record.sku);
@@ -663,6 +523,10 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
 
     if (isEmptyValue(record.name)) addError("name", isMissingColumn("name") ? "missing_column" : "empty", columnMissingMessage("Product Name", "name"));
     if (isEmptyValue(record.variant_title)) addError("variant_title", isMissingColumn("variant_title") ? "missing_column" : "empty", columnMissingMessage("Variant Title", "variant_title"));
+    if (!sku) addError("sku", isMissingColumn("sku") ? "missing_column" : "empty", columnMissingMessage("SKU", "sku"));
+    if (sku && (skuCountMap.get(sku.toLowerCase()) || 0) > 1) {
+      addError("sku", "duplicate", `Duplicate SKU in file: ${sku}.`);
+    }
 
     const categoryId = resolveReference(record.category, lookups.categories);
     if (isEmptyValue(record.category)) {
@@ -678,22 +542,6 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
     } else if (!brandId) {
       if (looksLikeObjectId(record.brand)) addError("brand", "invalid", "Brand ID was not found in this store.");
       else autoCreate.brand = normalizeReferenceName(record.brand);
-    }
-
-    // ==========================================================
-    // Generate unique SKU if needed
-    // ==========================================================
-    const originalSku = normalizeSku(rawValues?.sku || "");
-    const originalLower = originalSku.toLowerCase();
-
-    // Check if this SKU appears more than once in the file (case-insensitive)
-    const skuCount = fileSkuCounts.get(originalLower) || 0;
-    const isFileDuplicate = skuCount > 1;
-
-    // Keep the first occurrence and flag later rows with the same SKU.
-    const firstOccurrence = fileSkuFirstOccurrence.get(originalLower);
-    if (isFileDuplicate && firstOccurrence !== rowNumber - 2) {
-      addError("sku", "duplicate", `Duplicate SKU in file: ${originalSku}.`);
     }
 
     const sellingPriceEmpty = isEmptyValue(record.selling_price);
@@ -749,6 +597,8 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
 
     results.push({
       row: rowNumber,
+      manual: Boolean(manual),
+      manualId: manualId || null,
       record: {
         ...record,
         category_id: categoryId,
@@ -817,17 +667,17 @@ const jobFilePath = (job, prefix) => {
 const storeUploadedFile = (job, buffer) => {
   const target = jobFilePath(job, "source");
   fs.writeFileSync(target, buffer);
-  job.originalPath = target;
   return target;
 };
 
 // Preview/corrections/confirm sab stored source file dobara parse karte hain;
-// client par trust nahi. File missing ho to throw karta hai.
+// client par trust nahi. File missing ho to throw karta hai. Path DB me store
+// nahi hota — job id se deterministic rehta hai.
 const parseJobFile = (job) => {
-  if (!job || !job.originalPath || !fs.existsSync(job.originalPath)) {
-    throw new Error("Source file is no longer available.");
-  }
-  return parseUploadedFile(fs.readFileSync(job.originalPath), job.fileName);
+  if (!job) throw new Error("Source file is no longer available.");
+  const target = jobFilePath(job, "source");
+  if (!fs.existsSync(target)) throw new Error("Source file is no longer available.");
+  return parseUploadedFile(fs.readFileSync(target), job.fileName);
 };
 
 const buildErrorReportRows = ({ rows = [], rowErrors = [] } = {}) => {
@@ -861,7 +711,6 @@ const writeErrorReport = async (job, validation) => {
   const rows = buildErrorReportRows(validation);
   const target = jobFilePath(job, "rowErrors");
   fs.writeFileSync(target, `\uFEFF${toCsv(rows)}`, "utf8");
-  job.errorReportPath = target;
   return target;
 };
 
@@ -896,7 +745,7 @@ const variantDescriptionFor = (record = {}) => {
   return record.description || "";
 };
 
-const processBatch = async (items, stats, importSkus = new Set(), jobId) => {
+const processBatch = async (items, stats) => {
   for (const item of items) {
     const record = item.record;
     let createdProductId = null;
@@ -918,7 +767,8 @@ const processBatch = async (items, stats, importSkus = new Set(), jobId) => {
         product.updatedby = stats.actorId || null;
         await product.save();
 
-        const variant = await Variant.findOne({ product_id: product._id, sku: normalizeSku(record.sku) });
+        const variant = await Variant.findOne({ product_id: product._id, sku: normalizeSku(record.sku) })
+          .collation(SKU_COLLATION);
         if (variant) {
           if (record.variant_title) variant.title = record.variant_title;
           // Sirf tab description chhedo jab file me description columns hon,
@@ -938,10 +788,7 @@ const processBatch = async (items, stats, importSkus = new Set(), jobId) => {
         }
         stats.updated += 1;
       } else {
-        let sku = normalizeSku(record.sku);
-        if (!sku) {
-          sku = await generateUniqueSku(String(jobId), importSkus);
-        }
+        const sku = normalizeSku(record.sku);
         const product = await Product.create({
           name: record.name,
           description: record.description || "",
@@ -992,14 +839,12 @@ const processImportJob = async (jobId) => {
   job.progress = 0;
   await job.save();
 
-  const stats = { created: 0, updated: 0, failed: 0, skipped: 0, actorId: job.createdby, rowErrors: [] };
+  const stats = { created: 0, updated: 0, failed: 0, skipped: 0, actorId: null, rowErrors: [] };
   try {
-    await BulkImportError.deleteMany({ jobId: job._id });
     const parsed = parseJobFile(job);
     const validation = await validateRows({
       rows: parsed.rows,
       mapping: job.mapping,
-      importMode: job.importMode,
       corrections: job.corrections,
     });
     // Missing category/brand sirf final import par banao (preview me nahi),
@@ -1014,7 +859,7 @@ const processImportJob = async (jobId) => {
       const cacheKey = normalizeReferenceName(raw).toLowerCase();
       const cache = key === "category" ? categoryCache : brandCache;
       if (!cache.has(cacheKey)) {
-        cache.set(cacheKey, await ensureReference({ model, codeField, name: raw, fallbackCode, actorId: job.createdby }));
+        cache.set(cacheKey, await ensureReference({ model, codeField, name: raw, fallbackCode, actorId: stats.actorId }));
       }
       const id = cache.get(cacheKey);
       if (id) record[idField] = id;
@@ -1042,20 +887,10 @@ const processImportJob = async (jobId) => {
     job.totalRows = finalRows.length;
     job.validRows = importableRows.length;
     job.invalidRows = finalRows.length - importableRows.length;
-    job.duplicateRows = allErrors.filter((error) => error.kind === "duplicate").length;
-    job.correctedRows = importableRows.filter((item) => item.corrected).length;
-    job.newProducts = importableRows.filter((item) => item.action === "create").length;
-    job.existingProducts = importableRows.filter((item) => item.action === "update").length;
-
-    const importSkus = new Set(
-      validation.rows
-        .filter((item) => item.action === "create" && item.record.sku)
-        .map((item) => normalizeSku(item.record.sku).toLowerCase())
-    );
 
     for (let index = 0; index < importableRows.length; index += BATCH_SIZE) {
       const batchRows = importableRows.slice(index, index + BATCH_SIZE);
-      await processBatch(batchRows, stats, importSkus, job._id);
+      await processBatch(batchRows, stats);
       job.progress = Math.round(((index + BATCH_SIZE) / Math.max(importableRows.length, 1)) * 100);
       await job.save();
     }
@@ -1067,7 +902,6 @@ const processImportJob = async (jobId) => {
       ...allErrors.map((error) => ({ ...error, status: "skipped" })),
       ...stats.rowErrors,
     ].map((error) => ({
-      jobId: job._id,
       row: Number(error.row) || 0,
       name: error.name || "",
       sku: error.sku || "",
@@ -1080,14 +914,13 @@ const processImportJob = async (jobId) => {
       suggested: error.suggested || ROW_ERROR_SUGGESTIONS[error.field] || "Review this row and try again.",
       status: error.status === "failed" ? "failed" : "skipped",
     }));
-    if (storedErrors.length) await BulkImportError.insertMany(storedErrors, { ordered: false });
     const countsByType = new Map();
     storedErrors.forEach((error) => countsByType.set(error.errorType, (countsByType.get(error.errorType) || 0) + 1));
     job.rowErrors = storedErrors.slice(0, MAX_ERRORS);
     job.rowErrorCount = storedErrors.length;
-    job.totalErrors = storedErrors.length;
     job.errorSummary = [...countsByType].map(([type, count]) => ({ type, count }));
-    await writeErrorReport(job, { rows: finalRows, rowErrors: storedErrors });
+    if (storedErrors.length) await writeErrorReport(job, { rows: finalRows, rowErrors: storedErrors });
+    job.corrections = {};
     job.status = job.rowErrors.length ? "completed_with_errors" : "completed";
     job.progress = 100;
     job.completedAt = new Date();
@@ -1190,13 +1023,15 @@ const processExportJob = async (jobId) => {
     const products = await Product.find(query).sort({ created_at: -1, _id: -1 }).limit(MAX_ROWS).lean();
     const columns = job.columns?.length ? job.columns : EXPORT_COLUMNS.map((column) => column.key);
     const rows = await buildExportRows(products, columns);
-    job.exportedPath = writeExportFile(job, rows, columns, job.format);
+    writeExportFile(job, rows, columns, job.format);
     job.totalRows = rows.length;
     job.successCount = rows.length;
     job.status = rows.length ? "completed" : "completed_with_errors";
     job.message = rows.length ? "" : "No products matched the selected filters.";
     job.completedAt = new Date();
     job.progress = 100;
+    job.filters = {};
+    job.columns = [];
     await job.save();
   } catch (error) {
     log.error({ err: error, jobId }, "[bulkExport] job failed");
@@ -1209,7 +1044,6 @@ const processExportJob = async (jobId) => {
 };
 
 const TEMPLATE_COLUMNS = [
-  { label: "#", key: null },
   { label: "Product name *", key: "name" },
   { label: "Category *", key: "category" },
   { label: "Brand *", key: "brand" },
@@ -1222,7 +1056,9 @@ const TEMPLATE_COLUMNS = [
 ];
 
 const buildTemplate = (format = "csv") => {
-  const headers = TEMPLATE_COLUMNS.map((column) => column.label);
+  const headers = TEMPLATE_COLUMNS.map(({ label }) => format === "xlsx"
+    ? label.replace(/\s*\*/g, "").replace(/\bname\b/g, "Name").replace(/\bdescription\b/g, "Description")
+    : label);
   if (format === "xlsx") {
     const sheet = XLSX.utils.aoa_to_sheet([headers]);
     sheet["!cols"] = headers.map((header) => ({ wch: Math.max(12, String(header).length + 2) }));

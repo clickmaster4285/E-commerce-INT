@@ -3,7 +3,6 @@ const path = require("path");
 const asyncHandler = require("../utils/asyncHandler");
 const AppError = require("../utils/AppError");
 const BulkImportJob = require("../models/BulkImportJob");
-const BulkImportError = require("../models/BulkImportError");
 const Product = require("../models/Product");
 const { add } = require("../jobs/queue");
 const {
@@ -39,6 +38,16 @@ const parseJsonParam = (value, fallback) => {
     return fallback;
   }
 };
+
+// File paths are derived from job id + format. Storing paths in MongoDB only
+// duplicated information that can drift when uploads are cleaned up.
+const jobDirFor = (job) => path.resolve(uploadDirFor({ store: { _id: job.storeId } }, "bulk-products", String(job._id)));
+const jobFilePathFor = (job, kind) => {
+  const ext = kind === "export" ? (job.format === "xlsx" ? "xlsx" : "csv") : "csv";
+  const prefix = kind === "original" ? "source" : kind === "error" ? "rowErrors" : "export";
+  return path.join(jobDirFor(job), `${prefix}-${job._id}.${ext}`);
+};
+const jobFileExists = (job, kind) => fs.existsSync(jobFilePathFor(job, kind));
 
 // Naya workflow mapping frontend se nahi aati: headers khud detect hoti hain.
 // Purane clients ke liye explicit mapping accept rehti hai, lekin us par bhi
@@ -113,6 +122,8 @@ const assertRequiredColumns = (mapping) => {
 
 const rowPreviewDto = (item) => ({
   row: item.row,
+  manual: Boolean(item.manual),
+  manualId: item.manualId || null,
   values: item.record,
   rawValues: item.rawValues || {},
   existing: item.existing,
@@ -156,21 +167,13 @@ const jobDto = (job, { includeRowErrors = false } = {}) => ({
   id: String(job._id),
   operationType: job.operationType,
   status: job.status,
-  importMode: job.importMode,
-  matchField: job.matchField,
   format: job.format,
   fileName: job.fileName,
-  fileSize: job.fileSize,
-  mimeType: job.mimeType,
+  manualRows: Array.isArray(job.corrections?.__manualRows) ? job.corrections.__manualRows : [],
   progress: job.progress,
   totalRows: job.totalRows,
   validRows: job.validRows,
   invalidRows: job.invalidRows,
-  newProducts: job.newProducts,
-  existingProducts: job.existingProducts,
-  duplicateRows: job.duplicateRows,
-  totalErrors: job.totalErrors || 0,
-  correctedRows: job.correctedRows || 0,
   successCount: job.successCount,
   updatedCount: job.updatedCount,
   failedCount: job.failedCount,
@@ -179,24 +182,15 @@ const jobDto = (job, { includeRowErrors = false } = {}) => ({
   errorSummary: job.errorSummary || [],
   message: job.message,
   rowErrors: includeRowErrors ? job.rowErrors || [] : [],
-  previewRows: job.previewRows || [],
-  createdBy: job.createdby || null,
   created_at: job.created_at,
   completedAt: job.completedAt,
-  hasOriginal: Boolean(job.originalPath),
-  hasErrorReport: Boolean(job.errorReportPath),
-  hasExport: Boolean(job.exportedPath),
+  hasOriginal: jobFileExists(job, "original"),
+  hasErrorReport: jobFileExists(job, "error"),
+  hasExport: jobFileExists(job, "export"),
 });
 
 const resolveJobFilePath = (job, kind) => {
-  const field = kind === "original" ? "originalPath" : kind === "export" ? "exportedPath" : "errorReportPath";
-  const target = job[field];
-  if (!target) throw new AppError("File is not available for this job.", { status: 404, code: "NOT_FOUND" });
-  const allowedDir = path.resolve(uploadDirFor({ store: { _id: job.storeId } }, "bulk-products", String(job._id)));
-  const resolved = path.resolve(target);
-  if (resolved !== allowedDir && !resolved.startsWith(`${allowedDir}${path.sep}`)) {
-    throw new AppError("File is not available for this job.", { status: 404, code: "NOT_FOUND" });
-  }
+  const resolved = jobFilePathFor(job, kind);
   if (!fs.existsSync(resolved)) throw new AppError("File is not available for this job.", { status: 404, code: "NOT_FOUND" });
   return resolved;
 };
@@ -222,31 +216,18 @@ const createImportJob = asyncHandler(async (req, res) => {
 
   const analysis = resolveMappingAnalysis(parsed.headers, parseJsonParam(req.body.mapping, null));
   const mapping = analysis.mapping;
-  const importMode = "create_update";
-  const validation = await validateRows({ rows: parsed.rows, mapping, importMode });
+  const validation = await validateRows({ rows: parsed.rows, mapping });
   const meta = buildValidationMeta(validation, mapping);
 
   const job = await BulkImportJob.create({
     operationType: "import",
-    status: "pending",
-    importMode,
-    matchField: req.body.matchField === "sku" ? "sku" : "sku",
+    status: "draft",
     format: String(req.file.originalname).toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv",
     fileName: req.file.originalname,
-    fileSize: req.file.size,
-    mimeType: req.file.mimetype,
     mapping,
     totalRows: validation.summary.totalRows,
     validRows: validation.summary.validRows,
     invalidRows: validation.summary.invalidRows,
-    newProducts: validation.summary.newProducts,
-    existingProducts: validation.summary.productsToUpdate,
-    duplicateRows: validation.summary.duplicateRows,
-    totalErrors: validation.summary.totalErrors,
-    correctedRows: validation.summary.correctedRows,
-    rowErrors: validation.rowErrors,
-    previewRows: validation.rows.slice(0, 50).map(rowPreviewDto),
-    createdby: req.user?._id || null,
   });
   storeUploadedFile(job, req.file.buffer);
   await job.save();
@@ -258,7 +239,7 @@ const createImportJob = asyncHandler(async (req, res) => {
     ...meta,
     fieldDefinitions: FIELD_DEFINITIONS,
     summary: validation.summary,
-    rows: job.previewRows,
+    rows: validation.rows.slice(0, 50).map(rowPreviewDto),
     rowErrors: validation.rowErrors,
     truncated: parsed.truncated,
     job: jobDto(job),
@@ -267,11 +248,10 @@ const createImportJob = asyncHandler(async (req, res) => {
 
 const confirmImport = asyncHandler(async (req, res) => {
   const job = await findImportJob(req.body.jobId);
-  if (["processing", "completed", "completed_with_errors"].includes(job.status)) {
-    throw new AppError("This import job has already been processed.", { status: 409, code: "JOB_ALREADY_PROCESSED" });
+  if (job.status !== "draft") {
+    throw new AppError("This import job has already been queued or processed.", { status: 409, code: "JOB_ALREADY_PROCESSED" });
   }
   if (req.body.mapping) job.mapping = parseJsonParam(req.body.mapping, job.mapping);
-  job.importMode = "create_update";
 
   // Source file par independent revalidation (inline corrections ke saath).
   // Missing mapped column ab block nahi karta agar corrections us field ko
@@ -280,7 +260,6 @@ const confirmImport = asyncHandler(async (req, res) => {
   const validation = await validateRows({
     rows: parsed.rows,
     mapping: job.mapping,
-    importMode: job.importMode,
     corrections: job.corrections,
   });
   if (validation.summary.validRows === 0) {
@@ -291,6 +270,9 @@ const confirmImport = asyncHandler(async (req, res) => {
     });
   }
   applyValidationToJob(job, validation);
+  job.status = "pending";
+  job.queuedAt = new Date();
+  job.progress = 0;
   await job.save();
 
   await add("bulkImport", { jobId: String(job._id) }, { jobId: `bulk-import-${job._id}`, attempts: 1 });
@@ -307,8 +289,8 @@ const confirmImport = asyncHandler(async (req, res) => {
 // karta hai taake admin ko turant naya valid/error count mile.
 const saveCorrections = asyncHandler(async (req, res) => {
   const job = await findImportJob(req.params.id);
-  if (["processing", "completed", "completed_with_errors"].includes(job.status)) {
-    throw new AppError("This import job has already been processed.", { status: 409, code: "JOB_ALREADY_PROCESSED" });
+  if (job.status !== "draft") {
+    throw new AppError("This import job has already been queued or processed.", { status: 409, code: "JOB_ALREADY_PROCESSED" });
   }
   const incoming = parseJsonParam(req.body.corrections, {});
   if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) {
@@ -320,7 +302,6 @@ const saveCorrections = asyncHandler(async (req, res) => {
   const validation = await validateRows({
     rows: parsed.rows,
     mapping: job.mapping,
-    importMode: "create_update",
     corrections: job.corrections,
   });
   applyValidationToJob(job, validation);
@@ -343,7 +324,6 @@ const getJobRows = asyncHandler(async (req, res) => {
   const validation = await validateRows({
     rows: parsed.rows,
     mapping: job.mapping,
-    importMode: job.importMode,
     corrections: job.corrections,
   });
 

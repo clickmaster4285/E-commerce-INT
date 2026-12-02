@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { bulkProductApi } from "@/apis/admin/bulkProductApi";
 import {
@@ -16,16 +15,7 @@ import {
   Th,
   Tr,
 } from "@/components/admin/ui";
-import {
-  Download,
-  FileSpreadsheet,
-  FileText,
-  Loader2,
-  RefreshCw,
-  Search,
-  Upload,
-  X,
-} from "lucide-react";
+import { Loader2, RefreshCw, Search } from "lucide-react";
 
 const inputClass =
   "h-9 w-full rounded-lg border border-line bg-input px-3 text-[13px] text-fg outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
@@ -38,8 +28,26 @@ const statusTone = (status) => {
   return "muted";
 };
 
-const errMessage = (error, fallback) =>
-  error?.userMessage || error?.response?.data?.message || fallback;
+const getHistoryResult = (item, t) => {
+  const imported = (Number(item.successCount) || 0) + (Number(item.updatedCount) || 0);
+  const unsuccessful = (Number(item.failedCount) || 0) + (Number(item.skippedCount) || 0);
+
+  if (item.operationType === "export") {
+    if (item.status === "completed") return t("history.resultExported");
+    if (item.status === "completed_with_errors" && !item.successCount) {
+      return item.message || t("history.resultNoMatches");
+    }
+    if (item.status === "failed") return item.message || t("history.resultExportFailed");
+    return t(item.status === "processing" ? "history.resultExporting" : "history.resultQueued");
+  }
+
+  if (item.status === "completed") return t("history.resultImported", { count: imported });
+  if (item.status === "completed_with_errors") {
+    return t("history.resultPartial", { successful: imported, failed: unsuccessful });
+  }
+  if (item.status === "failed") return item.message || t("history.resultImportFailed");
+  return t(item.status === "processing" ? "history.resultImporting" : "history.resultQueued");
+};
 
 export default function BulkImportHistory() {
   const { t: __t, locale } = useTranslation();
@@ -48,7 +56,6 @@ export default function BulkImportHistory() {
   const [search, setSearch] = useState("");
   const [operationType, setOperationType] = useState("");
   const [status, setStatus] = useState("");
-  const [detail, setDetail] = useState(null);
 
   const query = useQuery({
     queryKey: ["bulk-history", page, search, operationType, status],
@@ -100,7 +107,7 @@ export default function BulkImportHistory() {
           aria-label={t("history.status")}
         >
           <option value="">{t("export.all")}</option>
-          {["pending", "processing", "completed", "completed_with_errors", "failed"].map((value) => (
+          {["draft", "pending", "processing", "completed", "completed_with_errors", "failed"].map((value) => (
             <option key={value} value={value}>
               {t(`status.${value}`)}
             </option>
@@ -123,89 +130,34 @@ export default function BulkImportHistory() {
 
       {items.length ? (
         <TableScroll>
-          <table className="w-full min-w-[980px] border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
+          <table className="w-full min-w-[900px] border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
             <TableHead>
               <Th>{t("history.file")}</Th>
               <Th>{t("history.type")}</Th>
-              <Th>{t("history.mode")}</Th>
-              <Th>{t("history.total")}</Th>
-              <Th>{t("history.success")}</Th>
-              <Th>{t("history.failed")}</Th>
+              <Th className="w-20">{t("history.total")}</Th>
+              <Th className="w-24">{t("history.success")}</Th>
+              <Th className="w-20">{t("history.failed")}</Th>
+              <Th className="min-w-[220px]">{t("history.result")}</Th>
               <Th>{t("history.status")}</Th>
-              <Th>{t("history.date")}</Th>
-              <Th>{t("history.actions")}</Th>
+              <Th className="min-w-[170px]">{t("history.date")}</Th>
             </TableHead>
             <tbody>
               {items.map((item) => (
                 <Tr key={item.id}>
-                  <Td className="max-w-[220px] truncate font-medium">{item.fileName || "—"}</Td>
-                  <Td>{t(`tab.${item.operationType}`)}</Td>
-                  <Td>{item.operationType === "import" ? t("settings.createUpdate") : "—"}</Td>
-                  <Td className="tabular-nums">{item.totalRows || 0}</Td>
-                  <Td className="tabular-nums">
+                  <Td className="max-w-[200px] truncate py-2.5 text-[12px] font-medium" title={item.fileName || "—"}>{item.fileName || "—"}</Td>
+                  <Td className="whitespace-nowrap py-2.5 text-[12px]">{t(`tab.${item.operationType}`)}</Td>
+                  <Td className="w-20 py-2.5 text-[12px] tabular-nums">{item.totalRows || 0}</Td>
+                  <Td className="w-24 py-2.5 text-[12px] tabular-nums">
                     {(item.successCount || 0) + (item.updatedCount || 0)}
                   </Td>
-                  <Td className="tabular-nums">{item.failedCount || 0}</Td>
-                  <Td>
+                  <Td className="w-20 py-2.5 text-[12px] tabular-nums">{(item.failedCount || 0) + (item.skippedCount || 0)}</Td>
+                  <Td className="max-w-[280px] whitespace-normal py-2.5 text-[12px] leading-4 text-fg-secondary">{getHistoryResult(item, t)}</Td>
+                  <Td className="py-2.5">
                     <StatusBadge tone={statusTone(item.status)}>
                       {t(`status.${item.status}`)}
                     </StatusBadge>
                   </Td>
-                  <Td>{item.created_at ? new Date(item.created_at).toLocaleString(locale) : "—"}</Td>
-                  <Td>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setDetail(item)}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted transition hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        aria-label={t("history.details")}
-                      >
-                        <FileText size={15} aria-hidden="true" />
-                      </button>
-                      {item.hasErrorReport ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            bulkProductApi
-                              .downloadErrorReport(item.id)
-                              .catch((error) => toast.error(errMessage(error, t("error.failed"))))
-                          }
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted transition hover:bg-row-hover"
-                          aria-label={t("history.errorReport")}
-                        >
-                          <Download size={15} aria-hidden="true" />
-                        </button>
-                      ) : null}
-                      {item.hasOriginal ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            bulkProductApi
-                              .downloadFile(item.id, "original")
-                              .catch((error) => toast.error(errMessage(error, t("error.failed"))))
-                          }
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted transition hover:bg-row-hover"
-                          aria-label={t("history.original")}
-                        >
-                          <Upload size={15} aria-hidden="true" />
-                        </button>
-                      ) : null}
-                      {item.hasExport ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            bulkProductApi
-                              .downloadFile(item.id, "export")
-                              .catch((error) => toast.error(errMessage(error, t("error.failed"))))
-                          }
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted transition hover:bg-row-hover"
-                          aria-label={t("history.exported")}
-                        >
-                          <FileSpreadsheet size={15} aria-hidden="true" />
-                        </button>
-                      ) : null}
-                    </div>
-                  </Td>
+                  <Td className="whitespace-nowrap py-2.5 text-[12px] text-fg-secondary">{item.created_at ? new Date(item.created_at).toLocaleString(locale) : "—"}</Td>
                 </Tr>
               ))}
             </tbody>
@@ -224,55 +176,6 @@ export default function BulkImportHistory() {
         />
       ) : null}
 
-      {detail ? (
-        <div
-          className="fixed inset-0 z-[120] flex items-center justify-center p-4"
-          style={{ backgroundColor: "var(--sidebar-overlay)" }}
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-line bg-card p-5 shadow-lg">
-            <div className="mb-4 flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-[16px] font-semibold text-fg">{detail.fileName}</h2>
-                <p className="mt-1 text-[12px] text-fg-muted">
-                  {detail.created_at ? new Date(detail.created_at).toLocaleString(locale) : "—"}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetail(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted hover:bg-row-hover"
-                aria-label={t("action.cancel")}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                ["history.total", detail.totalRows],
-                ["history.success", (detail.successCount || 0) + (detail.updatedCount || 0)],
-                ["history.failed", detail.failedCount],
-                ["result.skipped", detail.skippedCount],
-              ].map(([label, value]) => (
-                <div key={label} className="rounded-lg bg-input p-3">
-                  <p className="text-[12px] text-fg-muted">{t(label)}</p>
-                  <p className="text-[18px] font-semibold tabular-nums text-fg">{value || 0}</p>
-                </div>
-              ))}
-            </div>
-            {detail.rowErrors?.length ? (
-              <ul className="mt-4 max-h-52 space-y-1 overflow-y-auto rounded-lg bg-danger-soft p-3 text-[12px] text-fg">
-                {detail.rowErrors.map((error, index) => (
-                  <li key={index}>
-                    #{error.row} · {error.field}: {error.message}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
     </Card>
   );
 }
