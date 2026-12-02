@@ -82,7 +82,7 @@ exports.list = async (req, res) => {
     if (req.query.status === "active") Object.assign(filter, { isActive: true, startDate: { $lte: now }, endDate: { $gte: now } });
     if (req.query.status === "inactive") (filter.$and ||= []).push({ $or: [{ isActive: false }, { startDate: { $gt: now } }, { endDate: { $lt: now } }] });
     const [data, total] = await Promise.all([
-      Coupon.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      Coupon.find(filter).populate("productIds", "name").populate("categoryIds", "name").populate("brandIds", "name").sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
       Coupon.countDocuments(filter),
     ]);
     const stats = { total: await Coupon.countDocuments({ isArchived: false }), active: await Coupon.countDocuments({ isArchived: false, isActive: true, startDate: { $lte: now }, endDate: { $gte: now } }) };

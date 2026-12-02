@@ -45,6 +45,8 @@ const ROUTE_PERMISSIONS = {
   '/admin/profile': 'profile',
   '/admin/employees': 'employees',
   '/admin/discounts': 'discounts',
+  '/admin/finance': 'finance',
+  '/admin/referrals': 'loyalty',
   '/admin/deals': 'deals',
   '/admin/banners': 'banners',
   '/admin/loyalty': 'loyalty',
@@ -750,7 +752,7 @@ export default function AdminLayout({ children }) {
       {sidebarOpen && (
         <div
           onClick={closeSidebar}
-          className="fixed inset-0 z-40 lg:hidden"
+          className="fixed inset-0 z-40 md:hidden"
           style={{ background: "var(--sidebar-overlay)" }}
           aria-hidden="true"
         />
@@ -764,13 +766,13 @@ export default function AdminLayout({ children }) {
           h-screen
           z-50
           fixed
-          lg:relative
+          md:relative
           top-0
           ${dir === 'rtl' ? 'right-0 left-auto' : 'left-0 right-auto'}
           transition-transform
           duration-300
           ease-in-out
-          lg:translate-x-0
+          md:translate-x-0
           ${
             sidebarOpen
               ? 'translate-x-0'
