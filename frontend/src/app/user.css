@@ -439,8 +439,67 @@
 }
 
 /* ==========================================
-   DEAL PICKER PANEL ANIMATION
-========================================== */
+   VOUCHER PAGE ANIMATIONS
+   ========================================== */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+
+.voucher-hero {
+  animation: fade-up 0.45s ease-out both;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--user-accent) 18%, var(--user-bg-card)), color-mix(in srgb, var(--user-accent) 6%, var(--user-bg-card)) 58%, var(--user-bg-card));
+}
+.fade-in-up { animation: fade-up 0.42s ease-out both; }
+.voucher-float { animation: float 5s ease-in-out infinite; }
+.voucher-ticket-offer { border-bottom: 1px dashed rgb(249 115 22 / 0.42); }
+.voucher-ticket-offer::before,
+.voucher-ticket-offer::after { position: absolute; z-index: 2; width: 14px; height: 14px; content: ""; border: 1px solid var(--user-border, #e5e7eb); border-radius: 50%; background: var(--user-bg-card, #fff); }
+.voucher-ticket-offer::before { bottom: -7px; left: -7px; }
+.voucher-ticket-offer::after { right: -7px; bottom: -7px; }
+.voucher-ticket-details { min-width: 0; }
+
+@media (min-width: 640px) {
+  .voucher-ticket-offer { border-right: 1px dashed rgb(249 115 22 / 0.42); border-bottom: 0; }
+  .voucher-ticket-offer::before { top: -7px; right: -7px; bottom: auto; left: auto; }
+  .voucher-ticket-offer::after { top: auto; right: -7px; bottom: -7px; }
+}
+
+@keyframes pulse-subtle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.8; }
+}
+
+/* Reduce motion support */
+@media (prefers-reduced-motion: reduce) {
+  .no-animate,
+  .fade-in-up > *,
+  .float-illustration svg,
+  .fade-in-up,
+  .voucher-hero,
+  .voucher-float,
+  .voucher-ticket,
+  .CouponFeaturedCard,
+  .CompactVoucherCard {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Hover elevation transition */
+.hover-elevate {
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.hover-elevate:hover {
+  box-shadow: var(--user-shadow-md);
+  transform: translateY(-2px);
+}
 @keyframes deal-picker-in {
   from {
     opacity: 0;

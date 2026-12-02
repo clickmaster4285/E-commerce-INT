@@ -386,8 +386,25 @@ const CardPreview = ({ number, name, expiry, t }) => (
 
 function CheckoutContent() {
   const router = useRouter();
-  const { text } = useLocalized();
-  const { t, locale } = useTranslation();
+  const { text, locale } = useLocalized();
+  const displayText = (value, translations) => {
+    const toText = (input, depth = 0) => {
+      if (input == null || depth > 3) return "";
+      if (typeof input === "string" || typeof input === "number") return String(input);
+      if (Array.isArray(input)) return input.map((entry) => toText(entry, depth + 1)).filter(Boolean).join(", ");
+      if (typeof input === "object") {
+        for (const key of [locale, "name", "title", "label", "text", "value", "id"]) {
+          if (input[key] != null) {
+            const result = toText(input[key], depth + 1);
+            if (result) return result;
+          }
+        }
+      }
+      return "";
+    };
+    return text(toText(value), translations);
+  };
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const urlDraftId = searchParams.get("draftId") || searchParams.get("draft");
@@ -606,7 +623,7 @@ function CheckoutContent() {
     if (draftCreateInFlight.current) return;
     if (!selectedCartItems.length) return toast.error(t("checkout.items.selectAtLeastOne"));
     const dealIssue = getDealRequirementIssues(selectedCartItems)[0];
-    if (dealIssue) return toast.error(formatDealRequirementIssue(dealIssue, { t, localizedName: text(dealIssue.item?.name, dealIssue.item?.translations?.name) }));
+    if (dealIssue) return toast.error(formatDealRequirementIssue(dealIssue, { t, localizedName: displayText(dealIssue.item?.name, dealIssue.item?.translations?.name) }));
 
     draftCreateInFlight.current = true;
     const snap = selectedCartItems.map((i) => ({ ...i }));
@@ -705,7 +722,7 @@ function CheckoutContent() {
     if (!draftReady || placing || step !== 1 || activeItems.length === 0) return;
     const dealIssue = getDealRequirementIssues(activeItems)[0];
     if (dealIssue) {
-      toast.error(formatDealRequirementIssue(dealIssue, { t, localizedName: text(dealIssue.item?.name, dealIssue.item?.translations?.name) }));
+      toast.error(formatDealRequirementIssue(dealIssue, { t, localizedName: displayText(dealIssue.item?.name, dealIssue.item?.translations?.name) }));
       router.replace("/cart");
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- i18n t identity; text helper unstable
@@ -1048,7 +1065,7 @@ function CheckoutContent() {
       setBankForm({ senderName: trimmedSenderName, transactionRef: trimmedTransactionRef });
     }
     const dealIssue = getDealRequirementIssues(itemsWithDiscounts)[0];
-    if (dealIssue) return toast.error(formatDealRequirementIssue(dealIssue, { t, localizedName: text(dealIssue.item?.name, dealIssue.item?.translations?.name) }));
+    if (dealIssue) return toast.error(formatDealRequirementIssue(dealIssue, { t, localizedName: displayText(dealIssue.item?.name, dealIssue.item?.translations?.name) }));
     // ✅ Order place karne se PEHLE wahi welcome-style claim popup (coins available ho to).
     if (pointsToEarn > 0) {
       const claimed = await requestRewardClaim(pointsToEarn);
@@ -1171,8 +1188,8 @@ function CheckoutContent() {
           <div key={i.key} className="flex items-start gap-3">
             <ItemThumb item={i} size="w-14 h-14" />
             <div className="flex-1 min-w-0">
-              <p className="text-[0.8125rem] font-bold text-user-fg leading-snug line-clamp-2">{text(i.name, i.translations?.name)}</p>
-              {i.variantTitle && <p className="text-xs text-user-fg-muted mt-0.5 truncate">{text(i.variantTitle, i.variantTranslations?.title)}</p>}
+              <p className="text-[0.8125rem] font-bold text-user-fg leading-snug line-clamp-2">{displayText(i.name, i.translations?.name)}</p>
+              {i.variantTitle && <p className="text-xs text-user-fg-muted mt-0.5 truncate">{displayText(i.variantTitle, i.variantTranslations?.title)}</p>}
               {i.dealActive && i.dealId && (
                 <span className="inline-flex items-center gap-1 text-[0.625rem] font-bold text-user-accent mt-1">
                   <Tag size={10} /> {t("checkout.item.deal")}
@@ -1214,7 +1231,7 @@ function CheckoutContent() {
         {couponDiscount > 0 && <div className="flex justify-between text-user-success"><span className="font-medium">Coupon ({appliedCoupon.coupon?.code})</span><span className="font-bold">− Rs. {couponDiscount.toLocaleString()}</span></div>}
         <div className="rounded-lg border border-user-line bg-user-hover/30 p-2.5">
           {appliedCoupon && couponDiscount > 0 ? (
-            <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[0.6875rem] font-semibold text-user-success">{appliedCoupon.coupon?.name || "Coupon applied"}</p><p className="mt-0.5 truncate text-[0.625rem] text-user-fg-muted">Code {appliedCoupon.coupon?.code}</p></div><div className="shrink-0 text-right"><p className="text-xs font-bold text-user-success">− Rs. {couponDiscount.toLocaleString()}</p><button type="button" onClick={() => { setAppliedCoupon(null); setCouponCode(""); toast.success("Coupon removed."); }} className="mt-1 text-[0.625rem] text-user-fg-muted underline">Remove</button></div></div>
+            <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[0.6875rem] font-semibold text-user-success">{displayText(appliedCoupon.coupon?.name) || "Coupon applied"}</p><p className="mt-0.5 truncate text-[0.625rem] text-user-fg-muted">Code {appliedCoupon.coupon?.code}</p></div><div className="shrink-0 text-right"><p className="text-xs font-bold text-user-success">− Rs. {couponDiscount.toLocaleString()}</p><button type="button" onClick={() => { setAppliedCoupon(null); setCouponCode(""); toast.success("Coupon removed."); }} className="mt-1 text-[0.625rem] text-user-fg-muted underline">Remove</button></div></div>
           ) : <><label htmlFor="checkout-coupon-summary" className="mb-1.5 block text-[0.6875rem] font-semibold text-user-fg">Apply coupon</label><div className="flex gap-2"><input id="checkout-coupon-summary" value={couponCode} onChange={(event) => setCouponCode(event.target.value.toUpperCase())} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon(); } }} placeholder="Enter coupon code" className="h-9 min-w-0 flex-1 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={() => applyCoupon()} disabled={couponApplying || !itemsWithDiscounts.length} className="h-9 shrink-0 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-50">{couponApplying ? "Applying…" : "Apply"}</button></div></>}
         </div>
         <div className="checkout-summary-total-row flex justify-between items-center pt-3 border-t border-user-line">
@@ -1232,7 +1249,7 @@ function CheckoutContent() {
     // ✅ Admin ke custom shipping methods (Add New se bane hue)
     ...(customShippingMethods || []).map((m) => ({
       id: m.code,
-      title: text(m.name, m.translations?.name),
+      title: displayText(m.name, m.translations?.name),
       time: t("checkout.shipping.days", { min: m.min_days, max: m.max_days }),
       rateDescriptionKey: "checkout.shipping.deliveryRate",
       icon: Package,
@@ -1325,9 +1342,9 @@ function CheckoutContent() {
                             <ItemThumb item={item} size="w-36 h-36 sm:w-40 sm:h-40" />
                           </div>
                           <div className="flex-1 min-w-0 self-center flex flex-col items-start py-1">
-                            <p className="text-lg font-normal text-user-fg line-clamp-2">{text(item.name, item.translations?.name)}</p>
-                            {item.brand && <p className="checkout-item-brand mt-1 text-[0.6875rem] uppercase tracking-wide">{text(item.brand, item.brandTranslations?.name)}</p>}
-                            {item.variantTitle && <p className="checkout-item-variant mt-0.5 text-xs">{text(item.variantTitle, item.variantTranslations?.title)}</p>}
+                            <p className="text-lg font-normal text-user-fg line-clamp-2">{displayText(item.name, item.translations?.name)}</p>
+                            {item.brand && <p className="checkout-item-brand mt-1 text-[0.6875rem] uppercase tracking-wide">{displayText(item.brand, item.brandTranslations?.name)}</p>}
+                            {item.variantTitle && <p className="checkout-item-variant mt-0.5 text-xs">{displayText(item.variantTitle, item.variantTranslations?.title)}</p>}
                             <p className="checkout-item-stock mt-1 text-xs">{t("product.inStock")}</p>
                             {item.freeItems > 0 ? (
                               <p className="checkout-item-savings mt-1 text-xs">{t("checkout.item.freeQuantitySummary", { paid: item.payableItems, free: item.freeItems })}</p>
@@ -1531,7 +1548,7 @@ function CheckoutContent() {
                             <IconComp size={18} className={active ? "text-user-accent" : "text-user-fg-muted"} />
                           </span>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold leading-5 text-user-fg">{m.titleKey ? t(m.titleKey) : m.title}</p>
+                            <p className="text-sm font-semibold leading-5 text-user-fg">{m.titleKey ? t(m.titleKey) : displayText(m.title)}</p>
                             <p className="mt-0.5 text-xs leading-4 text-user-fg-muted">{m.time}</p>
                             {showRateDescription && <p className="text-[0.625rem] leading-4 text-user-fg-muted">{rateDescription}</p>}
                             <div className="mt-1 min-h-4">
@@ -1720,12 +1737,12 @@ function CheckoutContent() {
                         <div key={i.key} className="flex items-start gap-4 py-1.5 first:pt-0 last:pb-0">
                           <ItemThumb item={i} size="w-14 h-14" />
                           <div className="flex-1 min-w-0 space-y-1.5">
-                            <p className="text-xs sm:text-sm font-bold text-user-fg line-clamp-2">{text(i.name, i.translations?.name)}</p>
+                            <p className="text-xs sm:text-sm font-bold text-user-fg line-clamp-2">{displayText(i.name, i.translations?.name)}</p>
 {i.dealActive && i.dealId && (
                               <div className="flex flex-wrap items-center gap-1.5 mt-2">
                                 <span className="inline-flex items-center gap-1 text-[0.5625rem] sm:text-[0.625rem] font-black text-user-accent bg-user-accent/10 border border-user-accent/20 px-2 py-1 rounded-full">
                                   <Gift size={9} />
-                                  {i.dealType === 'buy_x_get_y' ? t("checkout.item.buyGetFree", { buy: i.dealBuyQuantity, get: i.dealGetQuantity }) : text(i.dealName, i.dealTranslations?.name) || t("checkout.item.activeDeal")}
+                                  {i.dealType === 'buy_x_get_y' ? t("checkout.item.buyGetFree", { buy: i.dealBuyQuantity, get: i.dealGetQuantity }) : displayText(i.dealName, i.dealTranslations?.name) || t("checkout.item.activeDeal")}
                                 </span>
                               </div>
                             )}
@@ -1880,7 +1897,7 @@ function CheckoutContent() {
         // ✅ Admin ke custom shipping methods (Add New se bane hue)
         ...(customShippingMethods || []).map((m) => ({
           id: m.code,
-          title: text(m.name, m.translations?.name),
+          title: displayText(m.name, m.translations?.name),
           time: t("checkout.shipping.days", { min: m.min_days, max: m.max_days }),
           rateDescriptionKey: "checkout.shipping.deliveryRate",
           icon: Package,
@@ -1981,9 +1998,9 @@ function CheckoutContent() {
                       <ItemThumb item={i} size="w-12 h-12" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-[0.75rem] font-bold text-user-fg line-clamp-1">{text(i.name, i.translations?.name)}</p>
+                      <p className="text-[0.75rem] font-bold text-user-fg line-clamp-1">{displayText(i.name, i.translations?.name)}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        {i.variantTitle && <p className="text-[0.625rem] text-user-fg-muted truncate">{text(i.variantTitle, i.variantTranslations?.title)}</p>}
+                        {i.variantTitle && <p className="text-[0.625rem] text-user-fg-muted truncate">{displayText(i.variantTitle, i.variantTranslations?.title)}</p>}
                         <p className="text-[0.625rem] text-user-fg-muted">×{i.qty}{i.freeItems > 0 ? ` (${t("checkout.item.paidCount", { count: i.payableItems })})` : ""}</p>
                       </div>
                     </div>
@@ -2039,7 +2056,7 @@ function CheckoutContent() {
                         <IconComp size={17} className={active ? "text-user-accent" : "text-user-fg-muted"} />
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-[0.8125rem] font-semibold leading-5 text-user-fg">{m.titleKey ? t(m.titleKey) : m.title}</p>
+                        <p className="text-[0.8125rem] font-semibold leading-5 text-user-fg">{m.titleKey ? t(m.titleKey) : displayText(m.title)}</p>
                         <p className="text-xs leading-4 text-user-fg-muted">{m.time}</p>
                         <p className="text-[0.625rem] leading-4 text-user-fg-muted">{t(m.rateDescriptionKey || "checkout.shipping.deliveryRate")}</p>
                       </div>
@@ -2408,7 +2425,7 @@ function CheckoutContent() {
                     <div key={i.key} className="flex items-center gap-4 py-1.5 first:pt-0 last:pb-0">
                       <ItemThumb item={i} size="w-12 h-12" />
                       <div className="flex-1 min-w-0">
-                        <p className="text-[0.75rem] font-bold text-user-fg line-clamp-1">{text(i.name, i.translations?.name)}</p>
+                        <p className="text-[0.75rem] font-bold text-user-fg line-clamp-1">{displayText(i.name, i.translations?.name)}</p>
                         <p className="text-[0.625rem] text-user-fg-muted">×{i.qty}{i.freeItems > 0 ? ` (${t("checkout.item.paidCount", { count: i.payableItems })})` : ""}</p>
                       </div>
                       <p className="text-[0.75rem] font-black text-user-fg">Rs. {i.lineTotal.toLocaleString()}</p>
