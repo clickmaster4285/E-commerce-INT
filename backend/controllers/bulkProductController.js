@@ -140,6 +140,8 @@ const rowPreviewDto = (item) => ({
   values: item.record,
   rawValues: item.rawValues || {},
   existing: item.existing,
+  existingProductName: item.existingProductName || "",
+  existingSku: item.existingSku || "",
   action: item.action,
   autoCreate: item.autoCreate || {},
   rowErrors: item.rowErrors,
@@ -152,7 +154,7 @@ const applyValidationToJob = (job, validation) => {
   job.validRows = validation.summary.validRows;
   job.invalidRows = validation.summary.invalidRows;
   job.newProducts = validation.summary.newProducts;
-  job.existingProducts = validation.summary.productsToUpdate;
+  job.existingProducts = validation.summary.existingProducts;
   job.duplicateRows = validation.summary.duplicateRows;
   job.totalErrors = validation.summary.totalErrors;
   job.correctedRows = validation.summary.correctedRows;
@@ -524,7 +526,7 @@ const createImportJobHandler = asyncHandler(async (req, res, internal = false) =
   const analysis = resolveMappingAnalysis(parsed.headers, parseJsonParam(req.body.mapping, null));
   const mapping = analysis.mapping;
   assertRequiredColumns(mapping);
-  const importMode = "create_update";
+  const importMode = "create";
   const validation = await validateRows({ rows: parsed.rows, mapping, importMode });
   const meta = buildValidationMeta(validation, mapping);
   const job = await BulkImportJob.create({
@@ -541,7 +543,7 @@ const createImportJobHandler = asyncHandler(async (req, res, internal = false) =
     validRows: validation.summary.validRows,
     invalidRows: validation.summary.invalidRows,
     newProducts: validation.summary.newProducts,
-    existingProducts: validation.summary.productsToUpdate,
+    existingProducts: validation.summary.existingProducts,
     duplicateRows: validation.summary.duplicateRows,
     totalErrors: validation.summary.totalErrors,
     correctedRows: validation.summary.correctedRows,
@@ -628,7 +630,7 @@ const downloadErrorReport = asyncHandler(async (req, res) => {
       const validation = await validateRows({
         rows: parsed.rows,
         mapping: job.mapping,
-        importMode: "create_update",
+        importMode: "create",
         corrections: job.corrections,
       });
       matrix = buildErrorReportRows({ rows: validation.rows, rowErrors: validation.rowErrors });

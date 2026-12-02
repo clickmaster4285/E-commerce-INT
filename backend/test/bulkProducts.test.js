@@ -263,13 +263,9 @@ test("validateRows flags missing values and invalid numbers, and marks new refer
   const mapping = service.autoDetectMapping(Object.keys(rows[0]));
   const validation = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
   const fields = validation.rows[0].rowErrors.map((error) => error.field);
-  // SKU is auto-generated when column exists but value is empty (new behavior),
-  // so we only check for name, variant title, price, and quantity errors
-  for (const field of ["name", "variant_title", "selling_price", "quantity"]) {
+  for (const field of ["name", "sku", "variant_title", "selling_price", "quantity"]) {
     assert.ok(fields.includes(field), `expected error for ${field}`);
   }
-  // SKU should not have an error - it will be auto-generated
-  assert.ok(!fields.includes("sku"), `should not have error for sku (auto-generated)`);
   // Category/brand name mile nahi to error nahi — import par auto-create honge.
   assert.deepEqual(validation.rows[0].autoCreate, { category: "Nope", brand: "Nope" });
   assert.equal(validation.summary.autoCreateCategories, 1);
@@ -356,7 +352,9 @@ test("validateRows re-checks duplicate SKUs after corrections", async (t) => {
   const mapping = service.autoDetectMapping(Object.keys(rows[0]));
 
   const before = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
-  assert.equal(before.summary.duplicateRows, 1);
+  assert.equal(before.summary.duplicateRows, 2);
+  assert.equal(before.summary.invalidRows, 2);
+  assert.ok(before.rows[0].rowErrors.some((error) => error.message.startsWith("Duplicate SKU")));
   assert.ok(before.rows[1].rowErrors.some((error) => error.message.startsWith("Duplicate SKU")));
 
   const after = await runWithStore(storeId, () => service.validateRows({
@@ -369,7 +367,7 @@ test("validateRows re-checks duplicate SKUs after corrections", async (t) => {
   assert.equal(after.summary.correctedRows, 1);
 });
 
-test("SKU preview and final import agree for existing, new, and duplicate spreadsheet SKUs", async (t) => {
+test("SKU conflicts require corrections and import only new unique products", async (t) => {
   if (!connected) return t.skip("MongoMemoryServer unavailable");
   const storeId = new mongoose.Types.ObjectId();
   const seeded = await runWithStore(storeId, async () => {
@@ -389,7 +387,7 @@ test("SKU preview and final import agree for existing, new, and duplicate spread
 
   const headers = ["Product Name", "Category", "Brand", "SKU", "Variant Title", "Price", "Stock"];
   const data = [
-    ["Updated Existing Product", "SKU Test Category", "SKU Test Brand", "SKU 1", "Updated Variant", "20", "7"],
+    ["Updated Existing Product", "SKU Test Category", "SKU Test Brand", "  SKU 1  ", "Updated Variant", "20", "7"],
     ["New Product", "SKU Test Category", "SKU Test Brand", "NEW-1", "Default", "15", "3"],
     ["Duplicate One", "SKU Test Category", "SKU Test Brand", "DUP-1", "Default", "12", "2"],
     ["Duplicate Two", "SKU Test Category", "SKU Test Brand", "dup-1", "Default", "12", "2"],
@@ -402,23 +400,40 @@ test("SKU preview and final import agree for existing, new, and duplicate spread
     rows: [existingOnlyRow],
     mapping,
   }));
-  assert.equal(hydratedPreview.summary.validRows, 1);
+  assert.equal(hydratedPreview.summary.validRows, 0);
   assert.equal(hydratedPreview.rows[0].displayNumber, 1);
-  assert.equal(hydratedPreview.rows[0].record.name, "Original Product");
-  assert.equal(hydratedPreview.rows[0].record.variant_title, "Original Variant");
-  assert.equal(hydratedPreview.rows[0].record.selling_price, 10);
-  assert.equal(hydratedPreview.rows[0].record.quantity, 1);
+  assert.equal(hydratedPreview.rows[0].record.name, "");
+  assert.equal(hydratedPreview.rows[0].existing, true);
+  assert.equal(hydratedPreview.rows[0].existingProductName, "Original Product");
+  assert.equal(hydratedPreview.rows[0].existingSku, "Sku 1");
+  assert.ok(hydratedPreview.rows[0].rowErrors.some((error) =>
+    error.field === "sku" && error.message === "This SKU already exists in your database. Please change the SKU to import this as a new product."
+  ));
 
   const preview = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
-  assert.equal(preview.summary.validRows, 2);
-  assert.equal(preview.summary.invalidRows, 2);
-  assert.equal(preview.rows[0].action, "update");
+  assert.equal(preview.summary.validRows, 1);
+  assert.equal(preview.summary.invalidRows, 3);
+  assert.equal(preview.summary.existingProducts, 1);
+  assert.equal(preview.summary.readyToImport, 1);
+  assert.equal(preview.rows[0].action, "conflict");
+  assert.equal(preview.rows[0].existingProductName, "Original Product");
+  assert.equal(preview.rows[0].existingSku, "Sku 1");
   assert.equal(preview.rows[0].displayNumber, 1);
   assert.equal(preview.rows[0].existingProductId, String(seeded.product._id));
   assert.equal(preview.rows[1].action, "create");
   assert.equal(preview.rows[1].displayNumber, 2);
   assert.equal(preview.rows[2].rowErrors.some((error) => error.field === "sku"), true);
   assert.equal(preview.rows[3].rowErrors.some((error) => error.field === "sku"), true);
+  const correctedPreview = await runWithStore(storeId, () => service.validateRows({
+    rows,
+    mapping,
+    corrections: {
+      "2": { sku: "SKU-1-CORRECTED" },
+      "5": { sku: "DUP-2" },
+    },
+  }));
+  assert.equal(correctedPreview.summary.validRows, 4);
+  assert.equal(correctedPreview.summary.existingProducts, 0);
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headers, ...data]), "Products");
@@ -426,10 +441,14 @@ test("SKU preview and final import agree for existing, new, and duplicate spread
   const job = await runWithStore(storeId, () => BulkImportJob.create({
     operationType: "import",
     status: "pending",
-    importMode: "create_update",
+    importMode: "create",
     fileName: "sku-consistency.xlsx",
     format: "xlsx",
     mapping,
+    corrections: {
+      "2": { sku: "SKU-1-CORRECTED" },
+      "5": { sku: "DUP-2" },
+    },
   }));
   const sourcePath = service.storeUploadedFile(job, buffer);
   await job.save();
@@ -437,20 +456,72 @@ test("SKU preview and final import agree for existing, new, and duplicate spread
   try {
     const result = await runWithStore(storeId, () => service.processImportJob(job._id));
     await queue.whenIdle();
-    assert.equal(result.status, "completed_with_errors");
-    assert.equal(result.successCount, 1);
-    assert.equal(result.updatedCount, 1);
-    assert.equal(result.skippedCount, 2);
-    assert.equal(result.rowErrors.filter((error) => error.field === "sku").length, 2);
+    assert.equal(result.status, "completed");
+    assert.equal(result.successCount, 4);
+    assert.equal(result.updatedCount, 0);
+    assert.equal(result.skippedCount, 0);
+    assert.equal(result.rowErrors.length, 0);
 
-    const updatedProduct = await runWithStore(storeId, async () => await Product.findById(seeded.product._id).lean());
-    assert.equal(updatedProduct.name, "Updated Existing Product");
+    const originalProduct = await runWithStore(storeId, async () => await Product.findById(seeded.product._id).lean());
+    assert.equal(originalProduct.name, "Original Product");
     const updatedVariant = await runWithStore(storeId, async () => await Variant.findOne({ sku: "Sku 1" }).lean());
-    assert.equal(updatedVariant.title, "Updated Variant");
-    assert.equal(updatedVariant.selling_price, 20);
-    assert.equal(updatedVariant.quantity, 7);
+    assert.equal(updatedVariant.title, "Original Variant");
+    assert.equal(updatedVariant.selling_price, 10);
+    assert.equal(updatedVariant.quantity, 1);
+    assert.ok(await runWithStore(storeId, async () => await Variant.findOne({ sku: "SKU-1-CORRECTED" }).lean()));
     assert.ok(await runWithStore(storeId, async () => await Product.findOne({ name: "New Product" }).lean()));
-    assert.equal(await runWithStore(storeId, async () => await Product.countDocuments({})), 2);
+    assert.equal(await runWithStore(storeId, async () => await Product.countDocuments({})), 5);
+  } finally {
+    fs.rmSync(path.dirname(sourcePath), { recursive: true, force: true });
+  }
+});
+
+test("processImportJob catches a SKU inserted after the import preview", async (t) => {
+  if (!connected) return t.skip("MongoMemoryServer unavailable");
+  const storeId = new mongoose.Types.ObjectId();
+  const references = await runWithStore(storeId, async () => ({
+    category: await Category.create({ name: "Late SKU Category", category_code: "LATE-CAT" }),
+    brand: await Brand.create({ name: "Late SKU Brand", brand_code: "LATE-BRAND" }),
+  }));
+  const row = {
+    "Product Name": "Late Conflict",
+    Category: "Late SKU Category",
+    Brand: "Late SKU Brand",
+    SKU: "LATE-SKU",
+    "Variant Title": "Default",
+    Price: "12",
+    Stock: "2",
+  };
+  const mapping = service.autoDetectMapping(Object.keys(row));
+  const preview = await runWithStore(storeId, () => service.validateRows({ rows: [row], mapping }));
+  assert.equal(preview.summary.readyToImport, 1);
+
+  const job = await runWithStore(storeId, async () => BulkImportJob.create({
+    operationType: "import",
+    status: "pending",
+    fileName: "late-sku.csv",
+    format: "csv",
+    mapping,
+  }));
+  const sourcePath = service.storeUploadedFile(job, Buffer.from(
+    "Product Name,Category,Brand,SKU,Variant Title,Price,Stock\nLate Conflict,Late SKU Category,Late SKU Brand,LATE-SKU,Default,12,2",
+  ));
+  await job.save();
+  await runWithStore(storeId, async () => {
+    const product = await Product.create({ name: "Inserted After Preview", category_id: references.category._id, brand_id: references.brand._id });
+    await Variant.create({ product_id: product._id, sku: "LATE-SKU", title: "Default", cost_price: 0, selling_price: 12, quantity: 2 });
+  });
+
+  try {
+    const result = await runWithStore(storeId, () => service.processImportJob(job._id));
+    await queue.whenIdle();
+    assert.equal(result.status, "completed_with_errors");
+    assert.equal(result.successCount, 0);
+    assert.equal(result.updatedCount, 0);
+    assert.equal(result.skippedCount, 1);
+    assert.equal(result.rowErrors[0].field, "sku");
+    assert.equal(result.rowErrors[0].message, "This SKU already exists in your database. Please change the SKU to import this as a new product.");
+    assert.equal(await runWithStore(storeId, async () => Product.countDocuments({})), 1);
   } finally {
     fs.rmSync(path.dirname(sourcePath), { recursive: true, force: true });
   }

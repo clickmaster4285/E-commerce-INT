@@ -14,8 +14,9 @@ const { emitSocketEvent } = require("../utils/emitSocketEvent");
 const log = require("../utils/logger");
 const { getStoreId } = require("../utils/tenantContext");
 
-const normalizeSku = (value) => String(value || "").replace(/\s+/g, " ").trim();
+const normalizeSku = (value) => String(value || "").trim();
 const SKU_COLLATION = { locale: "en", strength: 2 };
+const EXISTING_SKU_MESSAGE = "This SKU already exists in your database. Please change the SKU to import this as a new product.";
 const normalizeImportStatus = (value, fallback = "active") => {
   const status = String(value || "").trim().toLowerCase();
   return ["active", "inactive"].includes(status) ? status : fallback;
@@ -419,7 +420,7 @@ const rowSaveErrors = (error, item) => {
   const field = duplicate && error?.keyPattern?.sku ? "sku" : Object.keys(error?.keyPattern || {})[0] || error?.path || "import";
   const label = fieldLabelFor(field);
   const message = duplicate && field === "sku"
-    ? "This SKU already exists in this store."
+    ? EXISTING_SKU_MESSAGE
     : error?.name === "CastError"
       ? `Enter a valid ${label.toLowerCase()}.`
       : "The row could not be saved because of a database validation issue.";
@@ -480,8 +481,8 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
     });
   });
 
-  // SKU is required and must be unique inside the file. Do not auto-fill or
-  // auto-generate: an empty/duplicate SKU is a row error the admin must fix.
+  // SKU is required and must be unique in the store and import. Never generate
+  // a replacement silently; the admin must correct an empty or conflicting SKU.
   const allSkus = prepared.map((item) => normalizeSku(item.record.sku)).filter(Boolean);
   const skuCountMap = new Map();
   allSkus.forEach((sku) => {
@@ -489,29 +490,23 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
     skuCountMap.set(key, (skuCountMap.get(key) || 0) + 1);
   });
 
-  // Existing SKUs in this store are valid update targets; they are not
-  // duplicates. Only repeated values within the uploaded file are errors.
+  // Database matches and repeated file SKUs are both conflicts that must be
+  // corrected before import; neither may update or duplicate an existing item.
   const storeId = getStoreId();
   const existingMap = new Map();
   if (storeId && allSkus.length) {
     const dbSkus = await Variant.find({
       sku: { $in: [...new Set(allSkus)] },
-      is_deleted: { $ne: true },
-    }).collation(SKU_COLLATION).lean();
+    }).setOptions({ withDeleted: true }).collation(SKU_COLLATION).lean();
     dbSkus.forEach((variant) => {
-      existingMap.set(String(variant.sku).toLowerCase(), variant);
+      existingMap.set(normalizeSku(variant.sku).toLowerCase(), variant);
     });
   }
   const existingProductIds = [...new Set([...existingMap.values()].map((variant) => String(variant.product_id)))];
   const existingProducts = existingProductIds.length
-    ? await Product.find({ _id: { $in: existingProductIds }, is_deleted: { $ne: true } }).lean()
+    ? await Product.find({ _id: { $in: existingProductIds } }).setOptions({ withDeleted: true }).lean()
     : [];
   const existingProductMap = new Map(existingProducts.map((product) => [String(product._id), product]));
-  const existingTagIds = [...new Set(existingProducts.flatMap((product) => (product.tag_ids || []).map(String)))];
-  const existingTags = existingTagIds.length
-    ? await Tag.find({ _id: { $in: existingTagIds } }).select("name").lean()
-    : [];
-  const existingTagNames = new Map(existingTags.map((tag) => [String(tag._id), tag.name]));
 
   for (const item of prepared) {
     const { record, rawValues, rowNumber, displayNumber, correctedFields, manual, manualId } = item;
@@ -521,36 +516,6 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
     const existing = sku ? existingMap.get(sku.toLowerCase()) || null : null;
     const existingProduct = existing ? existingProductMap.get(String(existing.product_id)) : null;
 
-    if (existing && existingProduct) {
-      const attributes = existing.attributes || {};
-      const existingValues = {
-        name: existingProduct.name,
-        description: existingProduct.description || "",
-        category: lookups.categoryNames.get(String(existingProduct.category_id)) || String(existingProduct.category_id || ""),
-        brand: lookups.brandNames.get(String(existingProduct.brand_id)) || String(existingProduct.brand_id || ""),
-        status: existingProduct.status || "active",
-        tax: existingProduct.tax ?? 0,
-        tag_names: (existingProduct.tag_ids || []).map((id) => existingTagNames.get(String(id))).filter(Boolean),
-        variant_title: existing.title,
-        variant_description: existing.description || "",
-        selling_price: existing.selling_price,
-        cost_price: existing.cost_price,
-        quantity: existing.quantity,
-        compare_at_price: attributes.compare_at_price,
-        weight: attributes.weight,
-        barcode: attributes.barcode,
-        image_url: attributes.image_url,
-        variant_option1_name: attributes.option1_name,
-        variant_option1_value: attributes.option1_value,
-        variant_option2_name: attributes.option2_name,
-        variant_option2_value: attributes.option2_value,
-      };
-      Object.entries(existingValues).forEach(([key, value]) => {
-        if (value === undefined || correctedFields.has(key) || !isEmptyValue(record[key])) return;
-        record[key] = value;
-        rawValues[key] = Array.isArray(value) ? value.join("|") : value;
-      });
-    }
     const name = normalizeSku(record.name);
 
     const addError = (field, kind, message, suggested) => {
@@ -572,7 +537,9 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
     if (isEmptyValue(record.name)) addError("name", isMissingColumn("name") ? "missing_column" : "empty", columnMissingMessage("Product Name", "name"));
     if (isEmptyValue(record.variant_title)) addError("variant_title", isMissingColumn("variant_title") ? "missing_column" : "empty", columnMissingMessage("Variant Title", "variant_title"));
     if (!sku) addError("sku", isMissingColumn("sku") ? "missing_column" : "empty", columnMissingMessage("SKU", "sku"));
-    if (sku && (skuCountMap.get(sku.toLowerCase()) || 0) > 1) {
+    if (existing) {
+      addError("sku", "duplicate", EXISTING_SKU_MESSAGE, ROW_ERROR_SUGGESTIONS.sku);
+    } else if (sku && (skuCountMap.get(sku.toLowerCase()) || 0) > 1) {
       addError("sku", "duplicate", `Duplicate SKU in file: ${sku}.`);
     }
 
@@ -622,16 +589,6 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
     const weight = weightEmpty ? null : toNumberValue(record.weight);
     if (!weightEmpty && (Number.isNaN(weight) || weight < 0)) addError("weight", "invalid", "Weight must be a non-negative number.");
 
-    // Status: missing/empty → active (schema default), valid active/inactive → preserve,
-    // invalid → fall back to active. Never block validation.
-    const statusWasProvided = !isEmptyValue(record.status) && ["active", "inactive"].includes(String(record.status).toLowerCase());
-    if (!statusWasProvided) {
-      // leave record.status as‑is; mongoose schema default "active" will apply on create.
-      // For update we simply don’t touch product.status here; the caller will decide.
-    } else {
-      // valid value – keep it.
-    }
-
     const taxEmpty = isEmptyValue(record.tax);
     const tax = taxEmpty ? 0 : toNumberValue(record.tax);
     if (!taxEmpty && (Number.isNaN(tax) || tax < 0 || tax > 100)) addError("tax", "invalid", "Tax must be between 0 and 100.");
@@ -640,7 +597,7 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
       addError("image_url", "invalid", "Image URL must start with http:// or https://.");
     }
 
-    const action = existing ? "update" : "create";
+    const action = existing ? "conflict" : "create";
 
     results.push({
       row: rowNumber,
@@ -664,6 +621,8 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
       autoCreate,
       existing: Boolean(existing),
       existingProductId: existing ? String(existing.product_id) : null,
+      existingProductName: existingProduct?.name || "",
+      existingSku: existing?.sku || "",
       action,
       rowErrors,
     });
@@ -682,7 +641,9 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
       validRows: valid.length,
       invalidRows: results.length - valid.length,
       newProducts: valid.filter((item) => item.action === "create").length,
-      productsToUpdate: valid.filter((item) => item.action === "update").length,
+      existingProducts: results.filter((item) => item.existing).length,
+      productsToUpdate: 0,
+      readyToImport: valid.filter((item) => item.action === "create").length,
       duplicateRows,
       totalErrors,
       correctedRows,
@@ -798,71 +759,54 @@ const processBatch = async (items, stats) => {
     const record = item.record;
     let createdProductId = null;
     try {
-      if (item.action === "update" && item.existingProductId) {
-        const product = await Product.findById(item.existingProductId);
-        if (!product) {
-          stats.failed += 1;
-          continue;
-        }
-        if (record.name) product.name = record.name;
-        if (record.description !== undefined) product.description = record.description || "";
-        if (record.category_id) product.category_id = record.category_id;
-        if (record.brand_id) product.brand_id = record.brand_id;
-        const normalizedStatus = normalizeImportStatus(record.status, "");
-        if (normalizedStatus) product.status = normalizedStatus;
-        if (record.tax !== undefined) product.tax = record.tax;
-        if (Array.isArray(record.tag_names)) product.tag_ids = await resolveTags(record.tag_names);
-        product.updatedby = stats.actorId || null;
-        await product.save();
-
-        const variant = await Variant.findOne({ product_id: product._id, sku: normalizeSku(record.sku) })
-          .collation(SKU_COLLATION);
-        if (variant) {
-          if (record.variant_title) variant.title = record.variant_title;
-          // Sirf tab description chhedo jab file me description columns hon,
-          // warna sirf price/stock update karne par purani description clear ho jati.
-          if (record.variant_description !== undefined || record.description !== undefined) {
-            variant.description = variantDescriptionFor(record);
-          }
-          if (record.selling_price !== undefined) variant.selling_price = record.selling_price;
-          if (record.cost_price !== undefined) variant.cost_price = record.cost_price;
-          if (record.quantity !== undefined) variant.quantity = record.quantity;
-          const extraAttributes = buildVariantAttributes(record);
-          if (Object.keys(extraAttributes).length) {
-            variant.attributes = { ...(variant.attributes || {}), ...extraAttributes };
-          }
-          variant.updatedby = stats.actorId || null;
-          await variant.save();
-        }
-        stats.updated += 1;
-      } else {
-        const sku = normalizeSku(record.sku);
-        const product = await Product.create({
-          name: record.name,
-          description: record.description || "",
-          category_id: record.category_id,
-          brand_id: record.brand_id,
-          status: normalizeImportStatus(record.status),
-          tax: record.tax || 0,
-          tag_ids: await resolveTags(record.tag_names),
-          createdby: stats.actorId || null,
+      const sku = normalizeSku(record.sku);
+      const existingVariant = await Variant.findOne({ sku })
+        .setOptions({ withDeleted: true })
+        .collation(SKU_COLLATION)
+        .lean();
+      if (existingVariant) {
+        stats.skipped += 1;
+        stats.rowErrors.push({
+          row: item.row,
+          name: record.name || "",
+          sku,
+          field: "sku",
+          fieldLabel: fieldLabelFor("sku"),
+          kind: "duplicate",
+          code: "11000",
+          errorType: errorTypeFor({ field: "sku", kind: "duplicate", code: "11000" }),
+          message: EXISTING_SKU_MESSAGE,
+          suggested: ROW_ERROR_SUGGESTIONS.sku,
+          status: "skipped",
         });
-        createdProductId = product._id;
-        await Variant.create({
-          product_id: product._id,
-          sku: sku,
-          title: record.variant_title || record.name,
-          description: variantDescriptionFor(record),
-          selling_price: record.selling_price || 0,
-          cost_price: record.cost_price || 0,
-          quantity: record.quantity || 0,
-          attributes: buildVariantAttributes(record),
-          createdby: stats.actorId || null,
-        });
-        queueTranslationSync(Product, product._id);
-        refreshAsync(product._id);
-        stats.created += 1;
+        continue;
       }
+
+      const product = await Product.create({
+        name: record.name,
+        description: record.description || "",
+        category_id: record.category_id,
+        brand_id: record.brand_id,
+        status: normalizeImportStatus(record.status),
+        tax: record.tax || 0,
+        tag_ids: await resolveTags(record.tag_names),
+        createdby: stats.actorId || null,
+      });
+      createdProductId = product._id;
+      await Variant.create({
+        product_id: product._id,
+        sku,
+        title: record.variant_title || record.name,
+        description: variantDescriptionFor(record),
+        selling_price: record.selling_price || 0,
+        cost_price: record.cost_price || 0,
+        quantity: record.quantity || 0,
+        attributes: buildVariantAttributes(record),
+        createdby: stats.actorId || null,
+      });
+      queueTranslationSync(Product, product._id);
+      refreshAsync(product._id);
+      stats.created += 1;
     } catch (error) {
       if (createdProductId) {
         try {
@@ -871,8 +815,19 @@ const processBatch = async (items, stats) => {
           log.error({ err: cleanupError, row: item.row, productId: createdProductId }, "[bulkImport] failed to roll back incomplete product");
         }
       }
-      stats.failed += 1;
-      stats.rowErrors.push(...rowSaveErrors(error, item));
+      const errors = rowSaveErrors(error, item);
+      const skuConflict = errors.some((rowError) => rowError.field === "sku" && rowError.kind === "duplicate");
+      if (skuConflict) {
+        stats.skipped += 1;
+        stats.rowErrors.push(...errors.map((rowError) => ({
+          ...rowError,
+          message: EXISTING_SKU_MESSAGE,
+          status: "skipped",
+        })));
+      } else {
+        stats.failed += 1;
+        stats.rowErrors.push(...errors);
+      }
       log.warn({ err: error, row: item.row }, "[bulkImport] row failed");
     }
   }
@@ -942,7 +897,7 @@ const processImportJob = async (jobId) => {
       job.progress = Math.round(((index + BATCH_SIZE) / Math.max(importableRows.length, 1)) * 100);
       await job.save();
     }
-    job.skippedCount = job.invalidRows;
+    job.skippedCount = job.invalidRows + stats.skipped;
     job.failedCount = stats.failed;
     job.successCount = stats.created;
     job.updatedCount = stats.updated;

@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleDollarSign, Clock3, Copy, Gift, Percent, Search, ShoppingBag, Sparkles, Tag, TicketPercent, Truck } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock3, Copy, Gift, ShoppingBag, Sparkles, Tag, TicketPercent } from "lucide-react";
 import { toast } from "sonner";
 import { couponApi } from "@/apis/user/couponApi";
 import { useCart } from "@/components/user/CartContext";
@@ -242,14 +242,6 @@ export function StorefrontCouponsProvider({ children }) {
   return <StorefrontCouponsContext.Provider value={{ coupons: query.data || [], isLoading: query.isLoading, isError: query.isError }}>{children}</StorefrontCouponsContext.Provider>;
 }
 
-const VOUCHER_TYPES = [
-  { key: "all", label: "All", icon: Tag },
-  { key: "percentage", label: "Percentage Off", icon: Percent },
-  { key: "fixed", label: "Fixed Amount", icon: CircleDollarSign },
-  { key: "free_shipping", label: "Free Shipping", icon: Truck },
-  { key: "buy_x_get_y", label: "Buy X Get Y", icon: Gift },
-  { key: "ending_soon", label: "Ending Soon", icon: Clock3 },
-];
 const ENDING_SOON_MS = 3 * 24 * 60 * 60 * 1000;
 const typeLabel = (type) => ({ percentage: "Percentage off", fixed: "Fixed amount off", free_shipping: "Free shipping", buy_x_get_y: "Buy X get Y" }[type] || "Store offer");
 const endTime = (coupon) => coupon.endDate ? new Date(coupon.endDate).getTime() : Infinity;
@@ -371,13 +363,6 @@ export function VoucherCard({ coupon, featured = false, hot = false, cartItems =
   </article>;
 }
 
-export function VoucherFilters({ filter, onFilterChange, sort, onSortChange, search, onSearchChange, sticky = true }) {
-  return <div className={`voucher-filterbar ${sticky ? "sticky top-16 z-20" : ""} mb-4 rounded-2xl border border-user-line bg-user-card p-3 shadow-sm sm:p-4`}>
-    <div className="voucher-filter-chips" role="group" aria-label="Filter vouchers by offer type">{VOUCHER_TYPES.map(({ key, label, icon: Icon }) => <button key={key} type="button" aria-pressed={filter === key} onClick={() => onFilterChange(key)} className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-user-accent ${filter === key ? "border-user-accent bg-user-accent text-user-accent-fg shadow-sm" : "border-user-line bg-user-card text-user-fg-secondary hover:border-user-accent/40 hover:bg-user-accent-soft"}`}><Icon size={14} aria-hidden="true" />{label}</button>)}</div>
-    <div className="voucher-filter-controls"><label className="voucher-search relative"><Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-user-fg-muted" /><span className="sr-only">Search vouchers by name or code</span><input value={search} onChange={(event) => onSearchChange(event.target.value)} placeholder="Search vouchers by name or code" className="h-10 w-full rounded-xl border border-user-line bg-user-page/60 pl-10 pr-3 text-sm text-user-fg outline-none transition placeholder:text-user-fg-muted focus:border-user-accent focus:bg-white" /></label><label className="sr-only" htmlFor="voucher-sort">Sort vouchers</label><select id="voucher-sort" value={sort} onChange={(event) => onSortChange(event.target.value)} className="h-10 shrink-0 rounded-xl border border-user-line bg-user-card px-3 text-xs font-semibold text-user-fg outline-none focus:border-user-accent"><option value="best">Sort: Best value</option><option value="expiring">Sort: Expiring soon</option><option value="newest">Sort: Newest</option></select></div>
-  </div>;
-}
-
 export function EligibleProducts({ coupon, onClose }) {
   const ids = (coupon?.productIds || []).map(idOf).filter(Boolean);
   const targetIds = (coupon?.applyTo === "categories" ? coupon.categoryIds : coupon?.applyTo === "brands" ? coupon.brandIds : []).map(idOf).filter(Boolean);
@@ -462,40 +447,37 @@ function bestOfferLabel(coupons) {
 
 function VoucherHowItWorks() {
   const steps = [{ icon: Copy, title: "Copy code", text: "Choose an offer and copy its code." }, { icon: ShoppingBag, title: "Add items", text: "Add eligible products to your cart." }, { icon: CheckCircle2, title: "Apply at checkout", text: "Enter the code and review your savings." }];
-  return <section className="mt-8 rounded-2xl border border-user-line bg-user-card p-4 sm:p-5"><h2 className="text-base font-bold text-user-fg">How vouchers work</h2><div className="mt-4 grid gap-3 sm:grid-cols-3">{steps.map(({ icon: Icon, title, text }, index) => <div key={title} className="flex items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-user-accent-soft text-user-accent"><Icon size={17} /></span><div><p className="text-xs font-bold text-user-fg"><span className="me-1 text-user-accent">0{index + 1}</span>{title}</p><p className="mt-1 text-[0.6875rem] leading-4 text-user-fg-muted">{text}</p></div></div>)}</div></section>;
+  return <section className="voucher-how-section mt-8 rounded-2xl border border-user-line bg-user-card p-4 shadow-sm sm:p-6" aria-labelledby="voucher-how-title">
+    <div className="flex flex-wrap items-end justify-between gap-2"><div><p className="text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-user-accent">Quick guide</p><h2 id="voucher-how-title" className="mt-1 text-lg font-semibold tracking-tight text-user-fg">How vouchers work</h2><p className="mt-1 text-sm text-user-fg-secondary">Three simple steps to enjoy your savings.</p></div></div>
+    <div className="voucher-how-grid mt-5 grid gap-4 sm:grid-cols-3">{steps.map(({ icon: Icon, title, text }, index) => <article key={title} className="voucher-how-step relative rounded-xl border border-user-line bg-user-page/50 p-4 transition duration-200 hover:-translate-y-0.5 hover:border-user-accent/30 hover:shadow-sm sm:p-5">
+      <div className="flex items-center justify-between gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-user-accent-soft text-user-accent"><Icon size={19} strokeWidth={1.8} aria-hidden="true" /></span><span className="rounded-full border border-user-line bg-user-card px-2.5 py-1 text-[0.6875rem] font-semibold tracking-wide text-user-fg-secondary">STEP 0{index + 1}</span></div>
+      <h3 className="mt-4 text-sm font-semibold text-user-fg">{title}</h3><p className="mt-1.5 text-sm leading-5 text-user-fg-secondary">{text}</p>
+      {index < steps.length - 1 && <span className="voucher-how-connector" aria-hidden="true"><ChevronRight size={16} strokeWidth={2} /></span>}
+    </article>)}</div>
+  </section>;
 }
 
 export function VouchersPage() {
   const { coupons, isLoading, isError } = useContext(StorefrontCouponsContext);
   const { selectedItems = [] } = useCart() || {};
-  const [filter, setFilter] = useState("all");
-  const [sort, setSort] = useState("best");
-  const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [eligibleCoupon, setEligibleCoupon] = useState(null);
   const pageSize = 12;
   const endingSoon = coupons.filter(isEndingSoon);
   const filtered = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-    const result = coupons.filter((coupon) => {
-      const matchesSearch = !normalizedSearch || [coupon.name, coupon.code].some((value) => String(value || "").toLowerCase().includes(normalizedSearch));
-      const matchesFilter = filter === "all" || (filter === "ending_soon" ? isEndingSoon(coupon) : coupon.type === filter);
-      return matchesSearch && matchesFilter;
-    });
-    if (sort === "expiring" || filter === "ending_soon") result.sort((a, b) => endTime(a) - endTime(b));
-    else if (sort === "best") result.sort((a, b) => {
+    const result = [...coupons];
+    result.sort((a, b) => {
       const cartA = eligibleCartData(a, selectedItems).savings || 0;
       const cartB = eligibleCartData(b, selectedItems).savings || 0;
       return cartA === cartB ? Number(b.value) - Number(a.value) : cartB - cartA;
     });
     return result;
-  }, [coupons, filter, search, sort, selectedItems]);
+  }, [coupons, selectedItems]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const pageRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const spotlight = filtered.length > 6 && currentPage === 1 ? pageRows[0] : null;
   const rows = spotlight ? pageRows.slice(1) : pageRows;
-  const resetToFirstPage = (setter, value) => { setter(value); setPage(1); };
   const endingLabel = endingSoon.length ? countdownText(endingSoon.sort((a, b) => endTime(a) - endTime(b))[0].endDate) : "No urgent expiry";
   useEffect(() => {
     if (!coupons.length) return;
@@ -512,10 +494,9 @@ export function VouchersPage() {
   }, [eligibleCoupon]);
   return <div className="min-h-[60vh] w-full px-3 pb-6 pt-5 text-user-fg sm:px-5 sm:pb-8 sm:pt-7 lg:px-8">
     <header className="voucher-hero relative mb-5 overflow-hidden rounded-2xl border border-user-line px-5 py-5 sm:px-7"><div className="voucher-hero-content relative z-10"><p className="text-[0.625rem] font-extrabold uppercase tracking-[0.16em] text-user-accent">Store offers</p><h1 className="mt-1 text-[1.625rem] font-bold tracking-tight text-user-fg sm:text-[30px]">Vouchers &amp; Offers</h1><p className="mt-2 max-w-xl text-sm leading-5 text-user-fg-secondary">Discover active offers and unlock savings on your next order.</p><div className="voucher-hero-stats mt-4 text-[0.6875rem] text-user-fg-secondary"><span className="voucher-hero-stat"><TicketPercent size={15} /><span><strong className="text-user-fg">{coupons.length}</strong> active vouchers</span></span><span className="voucher-hero-stat"><Sparkles size={15} /><span>Best offer <strong className="text-user-fg">{bestOfferLabel(coupons)}</strong></span></span><span className="voucher-hero-stat"><Clock3 size={15} /><span>Ending soon <strong className="text-user-fg">{endingLabel}</strong></span></span></div></div><span className="voucher-hero-accent" aria-hidden="true" /></header>
-    {!isLoading && !isError && coupons.length > 0 && <VoucherFilters filter={filter} onFilterChange={(value) => resetToFirstPage(setFilter, value)} sort={sort} onSortChange={(value) => resetToFirstPage(setSort, value)} search={search} onSearchChange={(value) => resetToFirstPage(setSearch, value)} />}
     {isLoading ? <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((item) => <div key={item} className="h-48 animate-pulse rounded-2xl border-user-line bg-user-hover" />)}</div> : isError ? <div role="alert" className="rounded-2xl border border-user-line bg-user-card p-6 text-sm text-user-fg-muted">We couldn’t load vouchers right now. Please refresh the page and try again.</div> : !coupons.length ? <div className="rounded-2xl border border-user-line bg-user-card px-6 py-10 text-center"><span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-user-accent-soft text-user-accent"><Gift size={23} /></span><h2 className="mt-3 text-base font-bold text-user-fg">Good things are on the way</h2><p className="mt-1 text-sm text-user-fg-muted">There are no active public vouchers right now. Check back soon for new offers.</p></div> : <>
-      <div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="text-base font-bold text-user-fg">Available offers</h2><p className="mt-0.5 text-[0.6875rem] text-user-fg-muted">{filtered.length} {filtered.length === 1 ? "voucher" : "vouchers"}{filtered.length > pageSize ? ` · Page ${currentPage} of ${pageCount}` : ""}</p></div>{sort === "best" && <span className="hidden items-center gap-1 text-[0.625rem] text-user-fg-muted sm:inline-flex"><Sparkles size={12} className="text-user-accent" />Best match for your cart</span>}</div>
-      {!filtered.length ? <div className="rounded-2xl border border-user-line bg-user-card p-8 text-center text-sm text-user-fg-muted">No offers match those filters. Try another voucher type or search.</div> : <div className="grid items-stretch gap-4 md:grid-cols-2">{[...(spotlight ? [spotlight] : []), ...rows].map((coupon, index) => <div key={coupon._id || coupon.code} className={`fade-in-up h-full ${filtered.length === 1 ? "md:col-span-2 md:mx-auto md:w-full md:max-w-3xl" : ""}`} style={{ animationDelay: `${Math.min(index, 3) * 45}ms` }}><VoucherCard coupon={coupon} featured={coupon === spotlight || (filtered.length === 1 && index === 0)} hot={isEndingSoon(coupon)} cartItems={selectedItems} onViewProducts={setEligibleCoupon} /></div>)}</div>}
+      <div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="text-base font-bold text-user-fg">Available offers</h2><p className="mt-0.5 text-[0.6875rem] text-user-fg-muted">{filtered.length} {filtered.length === 1 ? "voucher" : "vouchers"}{filtered.length > pageSize ? ` · Page ${currentPage} of ${pageCount}` : ""}</p></div><span className="hidden items-center gap-1 text-[0.625rem] text-user-fg-muted sm:inline-flex"><Sparkles size={12} className="text-user-accent" />Best match for your cart</span></div>
+      {!filtered.length ? <div className="rounded-2xl border border-user-line bg-user-card p-8 text-center text-sm text-user-fg-muted">There are no active offers right now.</div> : <div className="grid items-stretch gap-4 md:grid-cols-2">{[...(spotlight ? [spotlight] : []), ...rows].map((coupon, index) => <div key={coupon._id || coupon.code} className={`fade-in-up h-full ${filtered.length === 1 ? "md:col-span-2 md:mx-auto md:w-full md:max-w-3xl" : ""}`} style={{ animationDelay: `${Math.min(index, 3) * 45}ms` }}><VoucherCard coupon={coupon} featured={coupon === spotlight || (filtered.length === 1 && index === 0)} hot={isEndingSoon(coupon)} cartItems={selectedItems} onViewProducts={setEligibleCoupon} /></div>)}</div>}
       {filtered.length > pageSize && <nav aria-label="Voucher pages" className="mt-5 flex items-center justify-center gap-3"><button type="button" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="inline-flex h-9 items-center gap-1 rounded-lg border border-user-line px-3 text-xs font-semibold text-user-fg transition hover:bg-user-hover disabled:opacity-40"><ChevronLeft size={15} />Previous</button><span aria-live="polite" className="text-xs text-user-fg-muted">Page {currentPage} of {pageCount}</span><button type="button" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} className="inline-flex h-9 items-center gap-1 rounded-lg border border-user-line px-3 text-xs font-semibold text-user-fg transition hover:bg-user-hover disabled:opacity-40">Next<ChevronRight size={15} /></button></nav>}
       {eligibleCoupon && <EligibleProducts key={eligibleCoupon._id || eligibleCoupon.code} coupon={eligibleCoupon} onClose={() => setEligibleCoupon(null)} />}
       <VoucherHowItWorks />
