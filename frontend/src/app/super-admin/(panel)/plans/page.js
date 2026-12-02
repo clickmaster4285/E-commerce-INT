@@ -196,7 +196,7 @@ export default function PlansPage() {
       <ConfirmDialog
         open={dialog?.type === "status"}
         title={dialog?.type === "status" ? `${dialog.next === "active" ? "Activate" : "Deactivate"} ${dialog.plan.name}?` : ""}
-        message={dialog?.next === "active" ? "Stores can be assigned this plan again." : "Existing stores keep the plan; new assignments stay allowed but the plan is marked inactive."}
+        message={dialog?.next === "active" ? "Stores can be assigned this plan again." : "Existing stores keep their current assignment, but new assignments are blocked while this plan is inactive."}
         confirmLabel={dialog?.next === "active" ? "Activate" : "Deactivate"}
         confirmTone={dialog?.next === "active" ? "success" : "danger"}
         loading={statusMut.isPending}

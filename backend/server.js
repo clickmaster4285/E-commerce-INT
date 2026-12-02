@@ -182,6 +182,7 @@ const startServer = async () => {
     // §3.9 stock reservation expiry + nightly money/stock drift alerts
     require("./jobs/reservationSweeper").start();
     require("./jobs/nightlyReconcile").start();
+    require("./jobs/subscriptionExpiry").start();
     // §6.3 in-process job workers (node-cron ticker for retries) (email, audit, stats, product summary)
     require("./jobs");
 

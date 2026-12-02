@@ -7,6 +7,7 @@ const {
 // Sirf admin/employee session (a_at) — customer token yahan 401
 const authMiddleware = require("../middleware/authMiddleware").requireAdmin;
 const { checkPermission } = require("../middleware/checkPermission"); // ✅ ADDED
+const { requirePlanFeature } = require("../middleware/planFeature");
 
 // ✅ Logo upload — createImageUpload factory (middleware/imageUpload.js, §5.6):
 // memory multer → sharp WebP (SVG/HTML reject) → uploads/stores/<storeId>/store/
@@ -31,7 +32,7 @@ router.get("/public", (req, res, next) => {
 // ✅ MULTI-TENANT
 router.get("/resolve", resolveTenant);                       // public — ye host kis store ka hai
 router.get("/check-subdomain", checkSubdomain);              // public — signup / store-setup me availability
-router.put("/domain", authMiddleware, checkPermission("store"), updateStoreDomain);
+router.put("/domain", authMiddleware, checkPermission("store"), requirePlanFeature("customDomain"), updateStoreDomain);
 
 // ✅ PROTECTED ROUTES — Admin only
 router.route("/")

@@ -119,6 +119,7 @@ export const getPlanModules = () =>
     section: getSection(m.section)?.title || m.section,
     sectionId: m.section,
     countable: Boolean(m.countable),
+    fallbackKey: m.fallbackKey,
     icon: m.icon,
     nav: m.nav !== false,
   }));

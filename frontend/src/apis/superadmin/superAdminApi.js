@@ -152,4 +152,8 @@ export const superAdminApi = {
   setPlanStatus: (id, status) =>
     superAdminHttp.patch(`/super-admin/plans/${id}/status`, { status }).then((r) => r.data),
   deletePlan: (id) => superAdminHttp.delete(`/super-admin/plans/${id}`).then((r) => r.data),
+  listSubscriptions: (params = {}) => superAdminHttp.get("/super-admin/subscriptions", { params }).then((r) => r.data),
+  getSubscriptionDetail: (id) => superAdminHttp.get(`/super-admin/subscriptions/${id}`).then((r) => r.data),
+  assignStorePlan: (storeId, payload) => superAdminHttp.post(`/super-admin/stores/${storeId}/assign-plan`, payload).then((r) => r.data),
+  updateSubscription: (storeId, payload) => superAdminHttp.patch(`/super-admin/stores/${storeId}/subscription`, payload).then((r) => r.data),
 };

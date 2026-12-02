@@ -192,6 +192,8 @@ exports.getQuote = async (req, res) => {
 
 exports.createQuote = async (req, res) => {
   try {
+    const blocked = await require("../utils/planLimits").assertWithinLimit("quotes");
+    if (blocked) return res.status(blocked.status).json({ success: false, code: blocked.code || "PLAN_LIMIT_REACHED", kind: "quotes", message: blocked.message });
     const data = buildQuote(req.body);
     const status = ["Pending", "Draft", "Sent"].includes(req.body.status) ? req.body.status : "Pending";
     const reservationToken = String(req.body.quote_number_reservation || "");

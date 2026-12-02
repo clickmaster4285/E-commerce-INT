@@ -1,0 +1,55 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, CalendarDays, CreditCard, Gauge, Store, Users } from "lucide-react";
+import { superAdminApi } from "@/apis/superadmin/superAdminApi";
+import { PageHeader, Card, CardBody, Button, Alert, StatusBadge, Badge } from "@/components/superadmin/ui";
+
+const money = (amount, currency) => `${currency || "PKR"} ${Number(amount || 0).toLocaleString()}`;
+const date = (value) => value ? new Date(value).toLocaleString() : "No expiry";
+const RESOURCE = { products: "Products", staff: "Staff accounts", orders: "Orders", chats: "Chats", leads: "Leads", quotes: "Quotes", invoices: "Invoices" };
+
+export default function SubscriptionDetailPage() {
+  const { id } = useParams();
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: ["superadmin-subscription", id], queryFn: () => superAdminApi.getSubscriptionDetail(id), enabled: Boolean(id) });
+  const detail = query.data?.data;
+  const change = useMutation({ mutationFn: (payload) => superAdminApi.updateSubscription(id, payload), onSuccess: () => { qc.invalidateQueries({ queryKey: ["superadmin-subscription", id] }); qc.invalidateQueries({ queryKey: ["superadmin-subscriptions"] }); }, onError: () => {} });
+  const perform = (action) => {
+    let paymentReference;
+    if (action === "renew" && Number(detail?.subscription?.price) > 0) {
+      paymentReference = window.prompt("Enter the received renewal payment reference:");
+      if (!paymentReference?.trim()) return;
+    }
+    if (!window.confirm(`${action[0].toUpperCase()}${action.slice(1)} ${detail?.store?.name} subscription?`)) return;
+    change.mutate({ action, paymentVerified: Boolean(paymentReference), paymentReference: paymentReference?.trim() });
+  };
+  const recordPayment = () => {
+    const paymentReference = window.prompt("Enter the received payment reference:");
+    if (!paymentReference?.trim() || !window.confirm("Confirm this payment has been received and verified?")) return;
+    change.mutate({ action: "record_payment", paymentVerified: true, paymentReference: paymentReference.trim() });
+  };
+  const subscription = detail?.subscription || {};
+  const plan = detail?.plan;
+
+  if (query.isLoading) return <div className="p-8 text-sm text-fg-muted">Loading subscription…</div>;
+  if (!detail) return <div className="space-y-4"><PageHeader title="Subscription unavailable" description={query.error?.response?.data?.message || "The store or subscription could not be found."} backHref="/super-admin/subscriptions" backLabel="Back to subscriptions" /><Button variant="secondary" href="/super-admin/subscriptions">Return to subscriptions</Button></div>;
+
+  return <div className="space-y-5">
+    <PageHeader title={detail.store.name} description="Store subscription, module access, usage and administrative history." backHref="/super-admin/subscriptions" backLabel="Subscriptions" actions={<Button variant="secondary" icon={ArrowLeft} href="/super-admin/subscriptions">All subscriptions</Button>} />
+    {change.isError && <Alert tone="danger">{change.error?.response?.data?.message || "The subscription could not be updated."}</Alert>}
+    <div className="grid gap-4 lg:grid-cols-3">
+      <Card><CardBody><div className="flex items-center gap-2 text-fg-muted"><Store size={16} /><h2 className="text-sm font-semibold text-fg">Store</h2></div><p className="mt-3 font-semibold">{detail.store.name}</p><p className="text-sm text-fg-muted">{detail.store.owner?.name || "Owner unavailable"} · {detail.store.owner?.email || detail.store.email}</p><p className="mt-2 text-xs text-fg-muted">{detail.store.subdomain || "No subdomain"} · Store {detail.store.status || "unknown"}</p></CardBody></Card>
+      <Card><CardBody><div className="flex items-center gap-2 text-fg-muted"><CreditCard size={16} /><h2 className="text-sm font-semibold text-fg">Current subscription</h2></div><p className="mt-3 font-semibold">{plan?.name || "—"}</p><p className="text-lg font-bold">{money(subscription.price ?? plan?.price, subscription.currency || plan?.currency)} <span className="text-xs font-medium text-fg-muted">/ {subscription.billingInterval || plan?.billingInterval}</span></p><div className="mt-2"><StatusBadge value={subscription.status} /></div><p className="mt-2 text-xs text-fg-muted">{date(subscription.startDate)} – {date(subscription.endDate)}</p><p className="mt-1 text-xs capitalize text-fg-muted">Payment {String(subscription.paymentStatus || "pending").replace("_", " ")}{subscription.paymentReference ? ` · Ref ${subscription.paymentReference}` : ""}</p></CardBody></Card>
+      <Card><CardBody><div className="flex items-center gap-2 text-fg-muted"><CalendarDays size={16} /><h2 className="text-sm font-semibold text-fg">Subscription actions</h2></div><div className="mt-3 flex flex-wrap gap-2">{subscription.paymentStatus === "pending" && <Button size="sm" variant="primary" onClick={recordPayment}>Record payment</Button>}<Button size="sm" variant="secondary" onClick={() => perform("suspend")}>Suspend</Button><Button size="sm" variant="secondary" onClick={() => perform("reactivate")}>Reactivate</Button><Button size="sm" variant="secondary" onClick={() => perform("renew")}>Renew</Button><Button size="sm" variant="danger" onClick={() => perform("cancel")}>Cancel</Button></div><p className="mt-3 text-xs text-fg-muted">Plan changes can be made from the Assign or change a plan form.</p></CardBody></Card>
+    </div>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card><CardBody><div className="mb-3 flex items-center gap-2"><Gauge size={17} className="text-fg-muted" /><h2 className="text-sm font-semibold">Resource usage</h2></div><div className="space-y-3">{Object.entries(detail.resourceUsage || {}).map(([key, item]) => { const label = RESOURCE[key] || key; const pct = item.limit == null ? 0 : Math.min(100, item.limit ? Math.round(item.used / item.limit * 100) : 100); return <div key={key}><div className="mb-1 flex justify-between text-xs"><span>{label}</span><span className="font-semibold tabular-nums">{item.used} / {item.limit == null ? "Unlimited" : item.limit}</span></div>{item.limit != null && <div className="h-1.5 overflow-hidden rounded-full bg-subtle"><div className={`h-full rounded-full ${pct >= 100 ? "bg-danger" : "bg-accent"}`} style={{ width: `${pct}%` }} /></div>}</div>; })}</div></CardBody></Card>
+      <Card><CardBody><div className="mb-3 flex items-center gap-2"><Users size={17} className="text-fg-muted" /><h2 className="text-sm font-semibold">Plan modules</h2></div><div className="flex flex-wrap gap-2">{Object.entries(detail.modules || {}).map(([key, value]) => <Badge key={key} tone={value?.enabled ? "success" : "neutral"} dot={false}>{key.replace(/([A-Z])/g, " $1")} · {value?.enabled ? "Enabled" : "Disabled"}</Badge>)}{!Object.keys(detail.modules || {}).length && <p className="text-sm text-fg-muted">This legacy plan has no explicit module switches.</p>}</div></CardBody></Card>
+    </div>
+    <Card><CardBody><h2 className="mb-3 text-sm font-semibold">Subscription timeline</h2><ol className="space-y-3">{(detail.timeline || []).map((event) => <li key={event.id} className="border-s-2 border-line ps-3"><p className="text-sm font-medium">{event.action}</p><p className="text-xs text-fg-muted">{event.description || "Subscription event"} · {date(event.at)}</p></li>)}{!detail.timeline?.length && <li className="py-5 text-center text-sm text-fg-muted">No subscription events recorded yet.</li>}</ol><p className="mt-4 border-t border-line pt-3 text-xs text-fg-muted">No SaaS invoice or gateway transaction records exist for this subscription.</p></CardBody></Card>
+    <Link href="/super-admin/subscriptions" className="sr-only">Back to store subscriptions</Link>
+  </div>;
+}

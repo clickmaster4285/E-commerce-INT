@@ -28,6 +28,23 @@ const resolvePermissionValue = (permissions, permissionKey) => {
   return undefined;
 };
 
+const routeModuleKey = (req, fallback) => {
+  const path = String(req?.originalUrl || req?.path || "").split("?")[0];
+  const routes = [
+    ["/newsletter", "subscribers"], ["/contact", "messages"], ["/chats", "chats"],
+    ["/coupons", "coupons"], ["/deals", "deals"], ["/banners", "banners"],
+    ["/pages", "pages"], ["/theme", "storeEditor"], ["/pos", "pos"],
+    ["/products", "products"], ["/brands", "brands"], ["/categories", "categories"],
+    ["/attributes", "attributes"], ["/reviews", "reviews"], ["/stock", "manageStock"],
+    ["/orders", "orders"], ["/discounts", "discounts"], ["/quotes", "quotes"],
+    ["/invoices", "invoices"], ["/leads", "leads"], ["/customers", "customers"],
+    ["/employees", "employees"], ["/shipping", "shipping"], ["/vendors", "vendors"],
+    ["/purchase-orders", "purchaseOrders"], ["/finance", "finance"], ["/loyalty", "loyalty"],
+  ];
+  const match = routes.find(([prefix]) => path.includes(prefix));
+  return match?.[1] || fallback;
+};
+
 // ----------------------------------------------------------
 // hasPermission — ek jagah semantics (requirePermission + controllers dono use karein)
 //   mode "denyFalse"   (default): admin always; baqi sirf tab block jab value === false
@@ -44,7 +61,7 @@ const hasPermission = (user, permissionKey, mode = "denyFalse") => {
 
 // ✅ Specific permission check — requirePermission(key, { mode, message })
 const requirePermission = (permissionKey, { mode = "denyFalse", message } = {}) => {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({
         success: false,
@@ -68,7 +85,21 @@ const requirePermission = (permissionKey, { mode = "denyFalse", message } = {}) 
       });
     }
 
-    next();
+    try {
+      const { resolveStorePlan } = require("../utils/planLimits");
+      const plan = await resolveStorePlan(req.store || null);
+      if (plan) {
+        const state = req.store?.subscription || {};
+        const expired = state.endDate && new Date(state.endDate) <= new Date();
+        const subscriptionBlocked = (state.status && ["expired", "suspended", "cancelled", "pending_payment"].includes(state.status)) || expired;
+        if (subscriptionBlocked) return res.status(403).json({ success: false, code: "SUBSCRIPTION_INACTIVE", message: "This subscription is inactive. Contact the store owner or platform administrator." });
+        const moduleAliases = { order: "orders", attribute: "attributes", store: "storeInfo", storeEditor: "storeEditor", featuredProducts: "featuredProducts", employees: "employees", finance: "finance", loyalty: "loyalty", customers: "customers", discounts: "discounts", leads: "leads", quotes: "quotes", invoices: "invoices", purchaseOrders: "purchaseOrders", manageStock: "manageStock", products: "products", brands: "brands", categories: "categories", banners: "banners", shipping: "shipping", vendors: "vendors", pos: "pos" };
+        const moduleKey = routeModuleKey(req, moduleAliases[permissionKey] || (permissionKey === "orders" ? "orders" : permissionKey));
+        const module = plan.modules?.[moduleKey];
+        if (module?.enabled === false || ((moduleKey === "pos" || moduleKey === "storeEditor") && plan.features?.[moduleKey] === false)) return res.status(403).json({ success: false, code: "PLAN_MODULE_DISABLED", module: moduleKey, message: `Your plan does not include ${moduleKey}.` });
+      }
+      return next();
+    } catch (error) { return next(error); }
   };
 };
 

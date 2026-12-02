@@ -55,6 +55,20 @@ const ROUTE_PERMISSIONS = {
   '/admin/purchase-orders': 'purchaseOrders',
   '/admin/quotes': 'quotes',
   '/admin/invoices': 'invoices',
+  '/admin/customers': 'customers',
+  '/admin/leads': 'leads',
+  '/admin/pos': 'pos',
+  '/admin/coupons': 'discounts',
+  '/admin/messages': 'customers',
+  '/admin/subscribers': 'customers',
+};
+
+const PLAN_ROUTE_MODULES = {
+  '/admin/chats': 'chats',
+  '/admin/coupons': 'coupons',
+  '/admin/messages': 'messages',
+  '/admin/subscribers': 'subscribers',
+  '/admin/pages': 'pages',
 };
 
 const KNOWN_ADMIN_ROUTE_PREFIXES = [
@@ -191,7 +205,7 @@ export default function AdminLayout({ children }) {
     queryKey: ['admin-user-profile'],
     queryFn: getProfile,
     enabled: !isLoginPage,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 1000,
     gcTime: 30 * 60 * 1000,
     retry: false,
     // Pending seller: approval check (har 45s + tab focus par) taake approve hote hi
@@ -317,8 +331,22 @@ export default function AdminLayout({ children }) {
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
     retry: 1,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
   });
+
+  // Store plan is an additional ceiling for both owners and staff. The API
+  // repeats this check server-side; this redirect protects direct page visits.
+  useEffect(() => {
+    if (storeLoading || !storeData?.planAccess || isLoginPage || pathname === "/admin/access-denied") return;
+    const match = Object.entries(ROUTE_PERMISSIONS).find(([route]) => pathname === route || pathname.startsWith(`${route}/`));
+    if (!match) return;
+    const key = PLAN_ROUTE_MODULES[match[0]] || ({ order: "orders", store: "storeInfo", attribute: "attributes" })[match[1]] || match[1];
+    const plan = storeData.planAccess;
+    const sub = storeData.subscription || {};
+    const expired = sub.endDate && new Date(sub.endDate) <= new Date();
+    const blocked = (sub.status && ["expired", "suspended", "cancelled", "pending_payment"].includes(sub.status)) || expired;
+    if (blocked || plan.modules?.[key]?.enabled === false || (key === "pos" && plan.features?.pos === false) || (key === "storeEditor" && plan.features?.storeEditor === false)) router.replace("/admin/access-denied");
+  }, [storeData, storeLoading, pathname, isLoginPage, router]);
 
   // ==========================================
   // THEME

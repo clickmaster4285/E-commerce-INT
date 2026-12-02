@@ -40,12 +40,19 @@ const planSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true, unique: true },
     slug: { type: String, required: true, trim: true, lowercase: true, unique: true },
     description: { type: String, default: "", trim: true },
+    publicDescription: { type: String, default: "", trim: true },
     status: { type: String, enum: ["active", "inactive"], default: "active", index: true },
     sortOrder: { type: Number, default: 0 },
 
     price: { type: Number, default: 0, min: 0 },
     billingInterval: { type: String, enum: BILLING_INTERVALS, default: "monthly" },
     currency: { type: String, default: "PKR", trim: true, uppercase: true },
+    trialDays: { type: Number, default: 0, min: 0, max: 365 },
+    setupFee: { type: Number, default: 0, min: 0 },
+
+    // Keys match the existing store admin module catalog; missing entries keep
+    // legacy access, while explicit disabled entries are enforced server-side.
+    modules: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
 
     limits: {
       maxProducts: limitField(),

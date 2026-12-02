@@ -166,7 +166,8 @@ export default function Sidebar({ onNavigate, userData }) {
   const { data: storeInfo, isFetched: storeFetched } = useQuery({
     queryKey: ["admin-store-info"],
     queryFn: storeApi.get,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 1000,
+    refetchOnWindowFocus: true,
   });
   const storeName = storeInfo?.store_name || "My Store";
   const storeLogo = storeInfo?.logo || null;
@@ -425,9 +426,7 @@ export default function Sidebar({ onNavigate, userData }) {
     const role = socketProfileLoaded ? socketRole : "";
     const normalizedRole = String(role).toLowerCase();
 
-    if (isAdminRole(normalizedRole)) return allMenuItems;
-
-    return allMenuItems.filter((item) => {
+    const roleItems = isAdminRole(normalizedRole) ? allMenuItems : allMenuItems.filter((item) => {
       if (!item.permissionKey) return true;
       // ✅ dashboard purane staff records me missing ho sakta hai (undefined) —
       // sirf explicit false par hide karo, taake legacy accounts lock na hon.
@@ -442,7 +441,14 @@ export default function Sidebar({ onNavigate, userData }) {
       }
       return permissions[item.permissionKey] === true;
     });
-  }, [socketPermissions, socketRole, socketProfileLoaded]);
+    const plan = storeInfo?.planAccess;
+    if (!plan) return roleItems;
+    const subscription = storeInfo?.subscription || {};
+    const expired = subscription.endDate && new Date(subscription.endDate) <= new Date();
+    const inactive = ["expired", "suspended", "cancelled", "pending_payment"].includes(subscription.status) || expired;
+    if (inactive) return roleItems.filter((item) => ["dashboard", "profile"].includes(item.key));
+    return roleItems.filter((item) => plan.modules?.[item.key]?.enabled !== false && !(item.key === "pos" && plan.features?.pos === false) && !(item.key === "storeEditor" && plan.features?.storeEditor === false));
+  }, [socketPermissions, socketRole, socketProfileLoaded, storeInfo]);
 
   // ============================================================
   // CLOSE MOBILE MENU ON ROUTE CHANGE

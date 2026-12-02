@@ -74,6 +74,8 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
     const existing = await Order.findOne({ user_id: user._id, idempotency_key: idempotencyKey }).lean();
     if (existing) return reply(200, { success: true, data: existing, replayed: true });
   }
+  const orderLimit = await require("../utils/planLimits").assertWithinLimit("orders");
+  if (orderLimit) return reply(orderLimit.status, { success: false, code: orderLimit.code || "PLAN_LIMIT_REACHED", kind: "orders", message: orderLimit.message });
   if (!["cod", "bank", "card"].includes(payment_method)) {
     return reply(400, { success: false, message: "Invalid payment method" });
   }

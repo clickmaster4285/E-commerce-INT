@@ -2,6 +2,22 @@ const mongoose = require("mongoose");
 const { slugifySubdomain, RESERVED_SUBDOMAINS } = require("../utils/tenantHost");
 const tenantScope = require("../utils/tenantScopePlugin");
 
+const subscriptionSchema = new mongoose.Schema({
+  status: { type: String, enum: ["active", "trial", "expired", "suspended", "cancelled", "pending_payment"], default: "pending_payment" },
+  startDate: { type: Date, default: null },
+  endDate: { type: Date, default: null },
+  price: { type: Number, default: 0, min: 0 },
+  currency: { type: String, default: "PKR", trim: true, uppercase: true },
+  billingInterval: { type: String, default: "monthly" },
+  paymentStatus: { type: String, enum: ["not_required", "pending", "paid", "failed", "refunded"], default: "pending" },
+  paymentVerifiedAt: { type: Date, default: null },
+  paymentSource: { type: String, enum: ["manual", "gateway"], default: "manual" },
+  paymentReference: { type: String, default: "", trim: true },
+  internalNotes: { type: String, default: "", trim: true, maxlength: 2000 },
+  assignedAt: { type: Date, default: null },
+  assignedBy: { type: mongoose.Schema.Types.ObjectId, ref: "SuperAdmin", default: null },
+}, { _id: false });
+
 const storeSchema = new mongoose.Schema({
   store_name: { type: String, default: "My Professional Store" },
   tagline: { type: String, default: "Welcome to our store" },
@@ -44,6 +60,9 @@ const storeSchema = new mongoose.Schema({
 
   // Platform subscription plan (super-admin Plans module) — optional
   planId: { type: mongoose.Schema.Types.ObjectId, ref: "Plan", default: null, index: true },
+  // Current subscription belongs to the store; lifecycle changes are recorded
+  // in the existing super-admin activity log rather than a parallel ledger.
+  subscription: { type: subscriptionSchema, default: null },
   
   // Branding
   logo: { 

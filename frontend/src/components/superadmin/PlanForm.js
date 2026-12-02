@@ -7,16 +7,12 @@ import cc from "currency-codes";
 import {
   BadgeDollarSign,
   ClipboardList,
-  ContactRound,
-  FileText,
+  Globe,
   Infinity as InfinityIcon,
-  MessageCircle,
-  Package,
-  Paintbrush,
-  Receipt,
-  ShoppingCart,
-  Users,
+  LayoutDashboard,
+  ChevronDown,
 } from "lucide-react";
+import { PLAN_MODULES, modulesFromPlan, modulesToPayload } from "@/lib/planModules";
 import {
   PageHeader,
   Card,
@@ -36,41 +32,65 @@ import { superAdminApi } from "@/apis/superadmin/superAdminApi";
 const LIST = "/super-admin/plans";
 
 export const BILLING_INTERVALS = [
-  { value: "weekly", label: "Weekly" },
-  { value: "biweekly", label: "Biweekly (every 2 weeks)" },
   { value: "monthly", label: "Monthly" },
   { value: "quarterly", label: "Quarterly" },
-  { value: "semiannual", label: "Semiannual (every 6 months)" },
+  { value: "semiannual", label: "Half-yearly" },
   { value: "yearly", label: "Yearly" },
-  { value: "biennial", label: "Biennial (every 2 years)" },
   { value: "lifetime", label: "Lifetime" },
-  { value: "one_time", label: "One-time" },
-  { value: "custom", label: "Custom" },
 ];
 
 const BILLING_PHRASE = {
-  weekly: "every week",
-  biweekly: "every 2 weeks",
   monthly: "every month",
   quarterly: "every quarter",
   semiannual: "every 6 months",
   yearly: "every year",
-  biennial: "every 2 years",
   lifetime: "once, for the life of the store",
-  one_time: "once",
-  custom: "on a custom schedule",
 };
+
+const MODULE_GROUPS = [
+  { id: "overview", label: "Overview" },
+  { id: "catalog", label: "Catalog" },
+  { id: "inventory", label: "Inventory", sections: ["operations"], keys: ["manageStock"] },
+  { id: "sales", label: "Sales & Marketing", keys: ["discounts", "coupons", "deals", "banners", "loyalty", "referrals"] },
+  { id: "operations", label: "Operations", sections: ["operations"], keys: ["orders", "chats", "shipping", "pos"] },
+  { id: "purchasing", label: "Purchasing" },
+  { id: "customers", label: "Customers", sections: ["pos"], keys: ["customers", "messages", "subscribers", "leads", "quotes", "invoices"] },
+  { id: "store", label: "Store Management" },
+  { id: "team", label: "Team Management" },
+  { id: "reports", label: "Reports & Analytics", sections: ["finance"], keys: ["finance"] },
+];
+
+const MODULE_DESCRIPTIONS = {
+  dashboard: "Store activity and key metrics.", brands: "Organize products by brand.", categories: "Manage the product catalog structure.",
+  attributes: "Maintain product options and specifications.", products: "Create and manage store products.", featuredProducts: "Choose products highlighted in the store.",
+  reviews: "Moderate customer product reviews.", discounts: "Create and manage promotions.", coupons: "Issue discount codes to shoppers.", deals: "Schedule special offers.",
+  banners: "Manage storefront promotional banners.", loyalty: "Configure customer rewards.", referrals: "Manage customer referral rewards.", manageStock: "Track stock levels and adjustments.",
+  orders: "Process and manage customer orders.", chats: "Reply to customer conversations.", shipping: "Configure shipping methods and rates.", pos: "Take in-person sales at checkout.",
+  vendors: "Manage product suppliers.", purchaseOrders: "Create supplier purchase orders.", customers: "View and manage customer accounts.", messages: "Read contact form messages.",
+  subscribers: "Manage newsletter subscribers.", leads: "Track sales enquiries.", quotes: "Prepare customer quotations.", invoices: "Issue and manage invoices.",
+  finance: "Review store financial activity.", storeInfo: "Manage store profile and contact details.", terms: "Manage store terms and conditions.",
+  storeEditor: "Customize theme and storefront sections.", pages: "Create custom storefront pages.", employees: "Manage staff accounts and access.", profile: "Update the administrator profile.",
+};
+
+const groupModules = (group) => PLAN_MODULES.filter((module) =>
+  group.keys ? group.keys.includes(module.key) : (group.sections || [group.id]).includes(module.sectionId),
+);
 
 /** Limit rows — key matches backend Plan.limits. null on save means unlimited. */
 export const LIMIT_FIELDS = [
-  { key: "maxProducts", label: "Products", hint: "Catalog items a store can publish", placeholder: "50", icon: Package },
-  { key: "maxStaffAccounts", label: "Staff accounts", hint: "Admin and staff logins, not customers", placeholder: "3", icon: Users },
-  { key: "maxOrders", label: "Orders", hint: "Orders the store can accept", placeholder: "500", icon: ShoppingCart },
-  { key: "maxChats", label: "Chats", hint: "Customer conversations", placeholder: "100", icon: MessageCircle },
-  { key: "maxLeads", label: "Leads", hint: "Sales leads in the pipeline", placeholder: "200", icon: ContactRound },
-  { key: "maxQuotes", label: "Quotes", hint: "Quotes the store can issue", placeholder: "100", icon: FileText },
-  { key: "maxInvoices", label: "Invoices", hint: "Invoices the store can issue", placeholder: "100", icon: Receipt },
+  { key: "maxProducts", label: "Products", placeholder: "500" },
+  { key: "maxStaffAccounts", label: "Staff accounts", placeholder: "5" },
+  { key: "maxOrders", label: "Orders", placeholder: "500" },
+  { key: "maxChats", label: "Chats", placeholder: "100" },
+  { key: "maxLeads", label: "Leads", placeholder: "200" },
+  { key: "maxQuotes", label: "Quotes", placeholder: "100" },
+  { key: "maxInvoices", label: "Invoices", placeholder: "100" },
 ];
+
+const MODULE_DEPENDENTS = PLAN_MODULES.reduce((out, module) => {
+  if (module.fallbackKey) (out[module.fallbackKey] ||= []).push(module.key);
+  return out;
+}, {});
 
 const emptyLimits = () => {
   const out = {};
@@ -84,6 +104,7 @@ const emptyLimits = () => {
 const EMPTY = {
   name: "",
   description: "",
+  publicDescription: "",
   status: "active",
   sortOrder: "0",
   price: "0",
@@ -92,6 +113,11 @@ const EMPTY = {
   ...emptyLimits(),
   pos: false,
   storeEditor: true,
+  customDomain: false,
+  trialDays: "0",
+  setupFee: "0",
+  modules: Object.fromEntries(PLAN_MODULES.map((m) => [m.key, { enabled: m.key === "dashboard" || m.key === "storeEditor", unlimited: true, limit: "" }])),
+  analytics: "none",
 };
 
 const fromPlan = (plan) => {
@@ -105,6 +131,7 @@ const fromPlan = (plan) => {
   return {
     name: plan.name || "",
     description: plan.description || "",
+    publicDescription: plan.publicDescription || "",
     status: plan.status || "active",
     sortOrder: String(plan.sortOrder ?? 0),
     price: String(plan.price ?? 0),
@@ -114,6 +141,11 @@ const fromPlan = (plan) => {
     pos: Boolean(plan.features?.pos),
     // Missing (purane plans) = ON
     storeEditor: plan.features?.storeEditor !== false,
+    customDomain: Boolean(plan.features?.customDomain),
+    analytics: plan.features?.analytics || "basic",
+    trialDays: String(plan.trialDays ?? 0),
+    setupFee: String(plan.setupFee ?? 0),
+    modules: modulesFromPlan(plan),
   };
 };
 
@@ -226,6 +258,7 @@ export default function PlanForm({ plan = null }) {
 
   const submit = (e) => {
     e.preventDefault();
+    const saveDraft = e.nativeEvent?.submitter?.value === "draft";
     setFormError("");
     const next = {};
     if (form.name.trim().length < 2) next.name = "Name must be at least 2 characters.";
@@ -256,13 +289,17 @@ export default function PlanForm({ plan = null }) {
     mutation.mutate({
       name: form.name.trim(),
       description: form.description.trim(),
-      status: form.status,
+      publicDescription: form.publicDescription.trim(),
+      status: saveDraft ? "inactive" : form.status,
       sortOrder,
       price,
       billingInterval: form.billingInterval,
       currency: form.currency.trim().toUpperCase(),
       limits,
-      features: { pos: form.pos, storeEditor: form.storeEditor },
+      features: { pos: form.pos, storeEditor: form.storeEditor, customDomain: form.customDomain },
+      modules: modulesToPayload(form.modules),
+      trialDays: Number(form.trialDays) || 0,
+      setupFee: Number(form.setupFee) || 0,
     });
   };
 
@@ -281,6 +318,7 @@ export default function PlanForm({ plan = null }) {
         actions={
           <>
             <Button type="button" variant="secondary" href={cancelHref} disabled={mutation.isPending}>Cancel</Button>
+            {!editing && <Button type="submit" name="intent" value="draft" variant="secondary" loading={mutation.isPending}>Save as draft</Button>}
             <Button type="submit" variant="primary" loading={mutation.isPending}>{editing ? "Save changes" : "Create plan"}</Button>
           </>
         }
@@ -314,6 +352,7 @@ export default function PlanForm({ plan = null }) {
                 placeholder="Who this plan is for, in one or two lines"
                 hint="Internal only — stores do not see this text."
               />
+              <TextArea label="Public description" rows={2} value={form.publicDescription} onChange={set("publicDescription")} placeholder="Optional plan summary shown to store owners" />
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <SelectInput label="Status" value={form.status} onChange={set("status")}>
                   <option value="active">Active</option>
@@ -346,6 +385,10 @@ export default function PlanForm({ plan = null }) {
               <p className="rounded-lg bg-subtle px-3.5 py-2.5 text-[13px] leading-5 text-fg-secondary">
                 {billingSentence(form.price, form.currency, form.billingInterval)}
               </p>
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <TextInput label="Trial days" type="number" min="0" max="365" value={form.trialDays} onChange={set("trialDays")} />
+                <TextInput label="Setup fee" type="number" min="0" step="0.01" value={form.setupFee} onChange={set("setupFee")} />
+              </div>
             </CardBody>
           </Card>
 
@@ -392,6 +435,23 @@ export default function PlanForm({ plan = null }) {
               onChange={set("storeEditor")}
             />
           </Card>
+          <Card>
+            <CardHeader title="Custom domain" description="Allow stores to connect a verified domain." icon={Globe} />
+            <FeatureToggle icon={Globe} title="Custom domain access" on="Stores can configure a custom domain." off="Stores use their assigned subdomain." checked={form.customDomain} onChange={set("customDomain")} />
+          </Card>
+
+          <Card>
+            <CardHeader title="Module access" description="Choose which existing store admin areas this plan unlocks." icon={LayoutDashboard} action={<button type="button" className="text-xs font-semibold text-accent" onClick={() => { const enable = !PLAN_MODULES.every((m) => form.modules[m.key]?.enabled); update("modules", Object.fromEntries(PLAN_MODULES.map((m) => [m.key, { ...(form.modules[m.key] || {}), enabled: enable }]))); }}>{PLAN_MODULES.every((m) => form.modules[m.key]?.enabled) ? "Disable all" : "Enable all"}</button>} />
+            <CardBody className="space-y-4">
+              {[...new Set(PLAN_MODULES.map((m) => m.section))].map((section) => {
+                const rows = PLAN_MODULES.filter((m) => m.section === section);
+                return <section key={section} className="rounded-lg border border-line p-3">
+                  <div className="mb-2 flex items-center justify-between"><h3 className="text-xs font-bold uppercase tracking-wide text-fg-muted">{section}</h3><button type="button" className="text-xs font-semibold text-accent" onClick={() => update("modules", { ...form.modules, ...Object.fromEntries(rows.map((m) => [m.key, { ...(form.modules[m.key] || {}), enabled: !rows.every((x) => form.modules[x.key]?.enabled) }])) })}>{rows.every((m) => form.modules[m.key]?.enabled) ? "Disable category" : "Enable category"}</button></div>
+                  <div className="grid gap-2 sm:grid-cols-2">{rows.map((m) => <label key={m.key} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-subtle"><input type="checkbox" checked={form.modules[m.key]?.enabled !== false} onChange={(e) => update("modules", { ...form.modules, [m.key]: { ...form.modules[m.key], enabled: e.target.checked } })} /><span>{m.label}</span></label>)}</div>
+                </section>;
+              })}
+            </CardBody>
+          </Card>
         </div>
 
         <aside className="xl:sticky xl:top-4">
@@ -409,6 +469,7 @@ export default function PlanForm({ plan = null }) {
                 <StatusBadge value={form.status} />
                 {form.pos ? <Badge tone="accent" dot={false}>POS</Badge> : <Badge tone="neutral" dot={false}>No POS</Badge>}
               </div>
+              <p className="mt-3 text-[12px] text-fg-muted">{PLAN_MODULES.filter((m) => form.modules[m.key]?.enabled).length} of {PLAN_MODULES.length} modules enabled</p>
             </div>
             <ul className="divide-y divide-line">
               {LIMIT_FIELDS.map(({ key, label, icon: Icon }) => {

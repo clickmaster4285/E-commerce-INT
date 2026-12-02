@@ -1,4 +1,5 @@
 const Store = require("../models/Store");
+const Plan = require("../models/Plan");
 const { OWNER_ROLE, ADMIN_ROLES, STAFF_ROLES, ASSIGNABLE_ROLES, isOwnerRole, isAdminRole, isStaffRole } = require("../utils/roles");
 const { getIO } = require("../utils/socket");
 const { pushStoreActivity, getChanges } = require("../utils/activityHelper");
@@ -13,7 +14,14 @@ const getStoreInfo = async (req, res) => {
     let store = await Store.findOne();
     // Store host par ye hamesha current store hai; blank store khud se nahi banta
     if (!store) return res.status(404).json({ success: false, code: "STORE_NOT_FOUND", message: "Store not found." });
-    res.status(200).json({ success: true, data: store.toObject() });
+    const data = store.toObject();
+    if (store.planId) {
+      const plan = await Plan.findById(store.planId).select("name status modules features limits").lean();
+      data.planAccess = plan ? { id: plan._id, name: plan.name, status: plan.status, modules: plan.modules || {}, features: plan.features || {}, limits: plan.limits || {} } : null;
+    } else data.planAccess = null;
+    const subscription = store.subscription || {};
+    data.subscription = { status: subscription.status || "", startDate: subscription.startDate || null, endDate: subscription.endDate || null, paymentStatus: subscription.paymentStatus || "" };
+    res.status(200).json({ success: true, data });
   } catch (error) {
     log.error("Get Store Error:", error);
     (require("../utils/logger").error({ err: error }, "storeController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));

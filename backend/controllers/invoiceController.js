@@ -306,6 +306,8 @@ exports.getInvoice = async (req, res) => {
 exports.createInvoice = async (req, res) => {
   const deductedStock = [];
   try {
+    const blocked = await require("../utils/planLimits").assertWithinLimit("invoices");
+    if (blocked) return res.status(blocked.status).json({ success: false, code: blocked.code || "PLAN_LIMIT_REACHED", kind: "invoices", message: blocked.message });
     const data = buildInvoice(req.body);
     // DocumentTemplate defaults when body left blank (§3.10)
     if (!data.terms || !data.bank_details || !Object.keys(data.pdf_design || {}).length) {

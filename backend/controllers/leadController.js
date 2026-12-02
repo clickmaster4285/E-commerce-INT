@@ -265,6 +265,8 @@ exports.getLead = async (req, res) => {
 
 exports.createLead = async (req, res) => {
   try {
+    const blocked = await require("../utils/planLimits").assertWithinLimit("leads");
+    if (blocked) return res.status(blocked.status).json({ success: false, code: blocked.code || "PLAN_LIMIT_REACHED", kind: "leads", message: blocked.message });
     const payload = validatePayload(pickLeadFields(req.body));
     if (typeof payload === "string") return validationError(res, payload);
     if (!(await validateReferences(payload, res))) return;

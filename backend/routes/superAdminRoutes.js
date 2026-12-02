@@ -66,5 +66,9 @@ router.get("/plans/:id", superAdminController.getPlan);
 router.patch("/plans/:id", superAdminController.updatePlan);
 router.patch("/plans/:id/status", superAdminController.setPlanStatus);
 router.delete("/plans/:id", superAdminController.deletePlan);
+router.get("/subscriptions", superAdminController.listSubscriptions);
+router.get("/subscriptions/:id", superAdminController.getSubscriptionDetail);
+router.post("/stores/:id/assign-plan", superAdminController.assignStorePlan);
+router.patch("/stores/:id/subscription", superAdminController.updateSubscription);
 
 module.exports = router;

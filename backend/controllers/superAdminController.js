@@ -977,6 +977,8 @@ const createStore = async (req, res) => {
     if (!["open", "closed", "maintenance"].includes(String(store_status))) return res.status(400).json({ success: false, message: "Invalid store status." });
     const planResult = await resolvePlanIdInput(planId === undefined ? null : planId);
     if (planResult.error) return res.status(400).json({ success: false, message: planResult.error });
+    const initialPlan = planResult.planId ? await Plan.findById(planResult.planId) : null;
+    if (initialPlan && initialPlan.status !== "active") return res.status(400).json({ success: false, message: "Choose an active plan for a new store." });
     const store = await Store.create({
       store_name: String(store_name).trim(),
       email: String(email || "").trim(),
@@ -992,6 +994,7 @@ const createStore = async (req, res) => {
       zip_code: String(zip_code || "").trim(),
       logo: { img_url: String(logo_url || "").trim(), public_id: "" },
       planId: planResult.planId ?? null,
+      ...(initialPlan ? { subscription: { status: initialPlan.price > 0 ? "pending_payment" : "active", startDate: new Date(), endDate: addBillingInterval(new Date(), initialPlan.billingInterval), price: initialPlan.price, currency: initialPlan.currency, billingInterval: initialPlan.billingInterval, paymentStatus: initialPlan.price > 0 ? "pending" : "not_required", assignedAt: new Date(), assignedBy: req.superAdmin?._id || null } } : {}),
     });
     await pushStoreActivity(store._id, req, "created", "Store created by Super Admin", { storeName: store.store_name });
     await logActivity({ action: `Store created: ${store.store_name}`, actor: req.superAdmin, entityType: "store", entityId: String(store._id), details: { subdomain: store.subdomain } });
@@ -1026,7 +1029,16 @@ const updateStore = async (req, res) => {
       address: String(address || "").trim(),
       zip_code: String(zip_code || "").trim(),
     });
-    if (!planResult.skipped) store.planId = planResult.planId;
+    if (!planResult.skipped) {
+      const nextId = planResult.planId ? String(planResult.planId) : "";
+      const currentId = store.planId ? String(store.planId) : "";
+      if (nextId !== currentId) {
+        const nextPlan = planResult.planId ? await Plan.findById(planResult.planId) : null;
+        if (nextPlan && nextPlan.status !== "active") return res.status(400).json({ success: false, message: "Choose an active plan for a new assignment." });
+        store.planId = planResult.planId;
+        store.subscription = nextPlan ? { status: nextPlan.price > 0 ? "pending_payment" : "active", startDate: new Date(), endDate: addBillingInterval(new Date(), nextPlan.billingInterval), price: nextPlan.price, currency: nextPlan.currency, billingInterval: nextPlan.billingInterval, paymentStatus: nextPlan.price > 0 ? "pending" : "not_required", assignedAt: new Date(), assignedBy: req.superAdmin?._id || null } : { status: "cancelled", paymentStatus: store.subscription?.paymentStatus || "pending", endDate: new Date() };
+      }
+    }
     if (logo_url !== undefined) store.logo = { ...(store.logo?.toObject?.() || store.logo || {}), img_url: String(logo_url || "").trim() };
     await store.save();
     const changes = getChanges(before, store.toObject(), ["store_name", "email", "phone", "business_category", "description", "country", "city", "address", "zip_code", "store_status", "planId"]);
@@ -1841,11 +1853,15 @@ const publicPlan = (p, storeCount = 0) => ({
   name: p.name,
   slug: p.slug,
   description: p.description || "",
+  publicDescription: p.publicDescription || "",
   status: p.status || "active",
   sortOrder: p.sortOrder ?? 0,
   price: p.price ?? 0,
   billingInterval: p.billingInterval || "monthly",
   currency: p.currency || "PKR",
+  trialDays: p.trialDays || 0,
+  setupFee: p.setupFee || 0,
+  modules: p.modules || {},
   limits: publicLimits(p.limits),
   features: {
     orderManagement: p.features?.orderManagement || "basic",
@@ -1895,8 +1911,10 @@ const parsePlanBody = async (body, { forUpdate = false, existing = null } = {}) 
   const errors = {};
   const name = String(body?.name ?? existing?.name ?? "").trim();
   if (name.length < 2) errors.name = "Name must be at least 2 characters.";
+  else if (await Plan.exists({ name: { $regex: `^${escapeRegex(name)}$`, $options: "i" }, ...(existing?._id ? { _id: { $ne: existing._id } } : {}) })) errors.name = "A plan with that name already exists.";
 
   const description = String(body?.description ?? existing?.description ?? "").trim();
+  const publicDescription = String(body?.publicDescription ?? existing?.publicDescription ?? "").trim();
   const statusRaw = body?.status ?? existing?.status ?? "active";
   if (!["active", "inactive"].includes(String(statusRaw))) errors.status = "Status must be active or inactive.";
 
@@ -1921,6 +1939,23 @@ const parsePlanBody = async (body, { forUpdate = false, existing = null } = {}) 
 
   const currency = String(body?.currency ?? existing?.currency ?? "PKR").trim().toUpperCase() || "PKR";
   if (!/^[A-Z]{3}$/.test(currency)) errors.currency = "Currency must be a 3-letter ISO code.";
+
+  const trialDays = Number(body?.trialDays ?? existing?.trialDays ?? 0);
+  const setupFee = Number(body?.setupFee ?? existing?.setupFee ?? 0);
+  if (!Number.isInteger(trialDays) || trialDays < 0 || trialDays > 365) errors.trialDays = "Trial days must be between 0 and 365.";
+  if (!Number.isFinite(setupFee) || setupFee < 0) errors.setupFee = "Setup fee must be zero or greater.";
+  const allowedModules = new Set(["dashboard", "brands", "categories", "attributes", "products", "featuredProducts", "reviews", "discounts", "coupons", "deals", "banners", "manageStock", "orders", "chats", "shipping", "vendors", "purchaseOrders", "pos", "customers", "messages", "subscribers", "leads", "quotes", "invoices", "finance", "storeInfo", "terms", "storeEditor", "pages", "employees", "profile", "loyalty", "referrals"]);
+  const modules = { ...(existing?.modules || {}) };
+  if (body?.modules && typeof body.modules === "object" && !Array.isArray(body.modules)) {
+    for (const [key, entry] of Object.entries(body.modules)) {
+      if (!allowedModules.has(key) || !entry || typeof entry !== "object" || typeof entry.enabled !== "boolean") {
+        errors.modules = "Module permissions contain an unsupported module or invalid setting."; break;
+      }
+      let limit = entry.limit == null || entry.limit === "" ? null : Number(entry.limit);
+      if (limit !== null && (!Number.isInteger(limit) || limit < 0)) { errors.modules = `Invalid limit for ${key}.`; break; }
+      modules[key] = { enabled: entry.enabled, limit };
+    }
+  }
 
   const limitsIn = body?.limits || {};
   const limits = {};
@@ -1959,11 +1994,15 @@ const parsePlanBody = async (body, { forUpdate = false, existing = null } = {}) 
       name,
       slug,
       description,
+      publicDescription,
       status: statusRaw,
       sortOrder,
       price,
       billingInterval,
       currency,
+      trialDays,
+      setupFee,
+      modules,
       limits,
       features: { orderManagement, analytics, pos, customDomain, storeEditor },
     },
@@ -2198,6 +2237,168 @@ const deletePlan = async (req, res) => {
   }
 };
 
+const addBillingInterval = (date, interval) => {
+  const next = new Date(date);
+  const days = { weekly: 7, biweekly: 14, monthly: 30, quarterly: 91, semiannual: 182, yearly: 365, biennial: 730 }[interval];
+  if (days) next.setDate(next.getDate() + days);
+  else if (!["lifetime", "one_time"].includes(interval)) return null;
+  else return null;
+  return next;
+};
+
+const listSubscriptions = async (req, res) => {
+  try {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
+    const filter = { is_deleted: { $ne: true }, planId: { $ne: null } };
+    const status = String(req.query.status || "");
+    if (["active", "trial", "expired", "suspended", "cancelled", "pending_payment"].includes(status)) filter["subscription.status"] = status;
+    if (status === "expiring_soon") filter["subscription.endDate"] = { $gt: new Date(), $lte: new Date(Date.now() + 7 * 86400000) };
+    const search = String(req.query.search || "").trim();
+    if (search) filter.$or = [{ store_name: new RegExp(escapeRegex(search), "i") }, { email: new RegExp(escapeRegex(search), "i") }, { subdomain: new RegExp(escapeRegex(search), "i") }];
+    const [stores, total, stateCounts, expiringSoon, recurringMrr] = await Promise.all([
+      Store.find(filter).select("store_name email subdomain logo planId subscription store_status").sort({ "subscription.endDate": 1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      Store.countDocuments(filter),
+      Store.aggregate([{ $match: { is_deleted: { $ne: true }, planId: { $ne: null } } }, { $group: { _id: "$subscription.status", count: { $sum: 1 } } }]).option({ skipTenantScope: true }),
+      Store.countDocuments({ is_deleted: { $ne: true }, planId: { $ne: null }, "subscription.status": { $in: ["active", "trial"] }, "subscription.endDate": { $gt: new Date(), $lte: new Date(Date.now() + 7 * 86400000) } }),
+      Store.aggregate([
+        { $match: { is_deleted: { $ne: true }, "subscription.status": "active", "subscription.paymentStatus": "paid", planId: { $ne: null }, $or: [{ "subscription.endDate": null }, { "subscription.endDate": { $gt: new Date() } }] } },
+        { $addFields: { monthlyValue: { $multiply: [{ $ifNull: ["$subscription.price", 0] }, { $switch: { branches: [ { case: { $eq: ["$subscription.billingInterval", "weekly"] }, then: 4.345 }, { case: { $eq: ["$subscription.billingInterval", "biweekly"] }, then: 2.1725 }, { case: { $eq: ["$subscription.billingInterval", "quarterly"] }, then: 1 / 3 }, { case: { $eq: ["$subscription.billingInterval", "semiannual"] }, then: 1 / 6 }, { case: { $eq: ["$subscription.billingInterval", "yearly"] }, then: 1 / 12 }, { case: { $eq: ["$subscription.billingInterval", "biennial"] }, then: 1 / 24 } ], default: { $cond: [{ $eq: ["$subscription.billingInterval", "monthly"] }, 1, 0] } } }] } } },
+        { $group: { _id: { $ifNull: ["$subscription.currency", "PKR"] }, total: { $sum: "$monthlyValue" } } },
+      ]).option({ skipTenantScope: true }),
+    ]);
+    const planIds = [...new Set(stores.map((s) => String(s.planId)))];
+    const plans = planIds.length ? await Plan.find({ _id: { $in: planIds } }).select("name price billingInterval currency").lean() : [];
+    const planById = new Map(plans.map((p) => [String(p._id), p]));
+    const owners = stores.length ? await Employee.find({ storeId: { $in: stores.map((s) => s._id) }, role: OWNER_ROLE }).select("name email storeId").setOptions(CROSS_STORE).lean() : [];
+    const ownerByStore = new Map(owners.map((owner) => [String(owner.storeId), owner]));
+    const counts = Object.fromEntries(stateCounts.map((x) => [x._id || "legacy", x.count]));
+    const now = Date.now();
+    return res.json({ success: true, data: { items: stores.map((s) => { const p = planById.get(String(s.planId)) || null; const subscription = s.subscription || {}; const owner = ownerByStore.get(String(s._id)); const end = subscription.endDate ? new Date(subscription.endDate).getTime() : 0; const displayStatus = subscription.status === "active" && end > now && end <= now + 7 * 86400000 ? "expiring_soon" : subscription.status || "pending_payment"; return { id: s._id, storeName: s.store_name, email: s.email, ownerName: owner?.name || "", ownerEmail: owner?.email || s.email, subdomain: s.subdomain, logo: s.logo?.img_url || "", storeStatus: s.store_status, status: displayStatus, subscription, plan: p ? { ...p, price: subscription.price ?? p.price, currency: subscription.currency || p.currency, billingInterval: subscription.billingInterval || p.billingInterval } : null }; }), total, page, limit, pages: Math.ceil(total / limit) || 1, summary: { total: Object.values(counts).reduce((sum, n) => sum + n, 0), active: counts.active || 0, trial: counts.trial || 0, expired: counts.expired || 0, suspended: counts.suspended || 0, cancelled: counts.cancelled || 0, pendingPayment: counts.pending_payment || 0, expiringSoon, verifiedMonthlyRecurringByCurrency: recurringMrr.map((row) => ({ currency: row._id, total: Math.round(row.total * 100) / 100 })) } } });
+  } catch (error) { return res.status(500).json({ success: false, message: "Failed to load subscriptions." }); }
+};
+
+const getSubscriptionDetail = async (req, res) => {
+  try {
+    const store = await Store.findById(req.params.id).lean();
+    if (!store || !store.planId) return res.status(404).json({ success: false, message: "Subscription not found." });
+    const [plan, owner, history, usage] = await Promise.all([
+      Plan.findById(store.planId).lean(),
+      Employee.findOne({ storeId: store._id, role: OWNER_ROLE }).select("name email phone status").setOptions(CROSS_STORE).lean(),
+      SuperAdminActivity.find({ entityType: "store", entityId: String(store._id), action: /plan|subscription|payment/i }).sort({ created_at: -1 }).limit(50).lean(),
+      (async () => {
+        const Product = require("../models/Product");
+        const Order = require("../models/Order");
+        const ChatConversation = require("../models/ChatConversation");
+        const Lead = require("../models/Lead");
+        const Quote = require("../models/Quote");
+        const Invoice = require("../models/Invoice");
+        const count = (Model) => Model.countDocuments({ storeId: store._id }).setOptions(CROSS_STORE);
+        const [products, staff, orders, chats, leads, quotes, invoices] = await Promise.all([count(Product), count(Employee), count(Order), count(ChatConversation), count(Lead), count(Quote), count(Invoice)]);
+        return { products, staff, orders, chats, leads, quotes, invoices };
+      })(),
+    ]);
+    const limits = plan?.limits || {};
+    const resourceUsage = Object.fromEntries(Object.entries(usage).map(([key, used]) => {
+      const limitKey = { products: "maxProducts", staff: "maxStaffAccounts", orders: "maxOrders", chats: "maxChats", leads: "maxLeads", quotes: "maxQuotes", invoices: "maxInvoices" }[key];
+      return [key, { used, limit: limits[limitKey] ?? null }];
+    }));
+    const subscription = store.subscription || {};
+    const end = subscription.endDate ? new Date(subscription.endDate).getTime() : 0;
+    const status = subscription.status === "active" && end > Date.now() && end <= Date.now() + 7 * 86400000 ? "expiring_soon" : subscription.status || "pending_payment";
+    return res.json({ success: true, data: { store: { id: store._id, name: store.store_name, email: store.email, status: store.store_status, subdomain: store.subdomain, logo: store.logo?.img_url || "", owner: owner ? { name: owner.name, email: owner.email, phone: owner.phone, status: owner.status } : null }, plan: plan ? publicPlan(plan) : null, subscription: { ...subscription, status }, modules: plan?.modules || {}, resourceUsage, paymentHistory: [], timeline: history.map(activityRow) } });
+  } catch (error) { return res.status(500).json({ success: false, message: "Failed to load subscription details." }); }
+};
+
+const assignStorePlan = async (req, res) => {
+  try {
+    const { planId, startDate, endDate, status: requestedStatus, paymentStatus, paymentReference = "", internalNotes = "", paymentVerified = false } = req.body || {};
+    if (!/^[a-f\d]{24}$/i.test(String(planId || ""))) return res.status(400).json({ success: false, message: "Choose a valid plan." });
+    const [store, plan] = await Promise.all([Store.findById(req.params.id), Plan.findById(planId)]);
+    if (!store || store.is_deleted) return res.status(404).json({ success: false, message: "Store not found." });
+    if (!plan || plan.status !== "active") return res.status(400).json({ success: false, message: "Choose an active plan." });
+    const starts = startDate ? new Date(startDate) : new Date();
+    if (!Number.isFinite(starts.getTime())) return res.status(400).json({ success: false, message: "Invalid start date." });
+    const ends = endDate ? new Date(endDate) : addBillingInterval(starts, plan.billingInterval);
+    if (plan.billingInterval === "custom" && !endDate) return res.status(400).json({ success: false, message: "A custom billing interval requires an end date." });
+    if (ends && (!Number.isFinite(ends.getTime()) || ends <= starts)) return res.status(400).json({ success: false, message: "End date must be after the start date." });
+    const allowed = ["active", "trial", "pending_payment"];
+    const nextStatus = allowed.includes(requestedStatus) ? requestedStatus : (plan.price > 0 ? "pending_payment" : "active");
+    let nextPayment = plan.price === 0 ? "not_required" : "pending";
+    if (paymentStatus === "paid") {
+      if (paymentVerified !== true || !String(paymentReference).trim()) return res.status(400).json({ success: false, message: "A verified payment and payment reference are required." });
+      nextPayment = "paid";
+    } else if (["pending", "failed"].includes(paymentStatus) && plan.price > 0) nextPayment = paymentStatus;
+    if (nextStatus === "active" && plan.price > 0 && nextPayment !== "paid") return res.status(400).json({ success: false, message: "Paid plans require verified payment before activation." });
+    if (nextStatus === "trial" && !(plan.trialDays > 0)) return res.status(400).json({ success: false, message: "This plan has no trial period configured." });
+    const priorPlanId = store.planId;
+    store.planId = plan._id;
+    store.subscription = {
+      status: nextStatus,
+      startDate: starts,
+      endDate: nextStatus === "trial" ? new Date(starts.getTime() + plan.trialDays * 86400000) : ends,
+      price: plan.price,
+      currency: plan.currency,
+      billingInterval: plan.billingInterval,
+      paymentStatus: nextPayment,
+      paymentVerifiedAt: nextPayment === "paid" ? new Date() : null,
+      paymentReference: String(paymentReference).trim().slice(0, 160),
+      internalNotes: String(internalNotes).slice(0, 2000),
+      assignedAt: new Date(),
+      assignedBy: req.superAdmin?._id || null,
+    };
+    await store.save();
+    await logActivity({ action: priorPlanId ? `Subscription changed: ${store.store_name}` : `Plan assigned: ${store.store_name}`, actor: req.superAdmin, entityType: "store", entityId: String(store._id), details: { storeName: store.store_name, previousPlanId: priorPlanId ? String(priorPlanId) : "", planId: String(plan._id), planName: plan.name, status: nextStatus, paymentStatus: nextPayment, endDate: store.subscription.endDate?.toISOString?.() || "" } });
+    return res.json({ success: true, message: `${plan.name} assigned to ${store.store_name}.`, data: { storeId: store._id, plan: publicPlan(plan.toObject()), subscription: store.subscription } });
+  } catch (error) { return res.status(500).json({ success: false, message: "Failed to assign plan." }); }
+};
+
+const updateSubscription = async (req, res) => {
+  try {
+    const action = String(req.body?.action || "");
+    const store = await Store.findById(req.params.id);
+    if (!store || !store.planId) return res.status(404).json({ success: false, message: "Subscription not found." });
+    const before = store.subscription?.status || "pending_payment";
+    if (action === "suspend") store.subscription.status = "suspended";
+    else if (action === "reactivate") {
+      if (store.subscription?.paymentStatus !== "paid" && store.subscription?.paymentStatus !== "not_required") return res.status(400).json({ success: false, message: "Verify payment before reactivating this paid subscription." });
+      store.subscription.status = store.subscription.endDate && store.subscription.endDate < new Date() ? "expired" : "active";
+    } else if (action === "cancel") store.subscription.status = "cancelled";
+    else if (action === "renew") {
+      const plan = await Plan.findById(store.planId);
+      if (plan.price > 0 && (req.body.paymentVerified !== true || !String(req.body.paymentReference || "").trim())) return res.status(400).json({ success: false, message: "Verify the new payment and provide its reference before renewing." });
+      const now = new Date();
+      const start = store.subscription.endDate && store.subscription.endDate > now ? store.subscription.endDate : now;
+      store.subscription.startDate = start;
+      store.subscription.endDate = addBillingInterval(start, plan.billingInterval);
+      store.subscription.price = plan.price;
+      store.subscription.currency = plan.currency;
+      store.subscription.billingInterval = plan.billingInterval;
+      store.subscription.status = plan.price > 0 ? "active" : "active";
+      store.subscription.paymentStatus = plan.price > 0 ? "paid" : "not_required";
+      if (plan.price > 0) { store.subscription.paymentVerifiedAt = new Date(); store.subscription.paymentReference = String(req.body.paymentReference).trim().slice(0, 160); store.subscription.paymentSource = "manual"; }
+    } else if (action === "record_payment") {
+      const plan = await Plan.findById(store.planId);
+      if (!plan || plan.price <= 0) return res.status(400).json({ success: false, message: "This subscription does not require a paid payment record." });
+      if (req.body.paymentVerified !== true || !String(req.body.paymentReference || "").trim()) return res.status(400).json({ success: false, message: "Confirm the payment was received and provide its reference." });
+      store.subscription.paymentStatus = "paid";
+      store.subscription.paymentVerifiedAt = new Date();
+      store.subscription.paymentReference = String(req.body.paymentReference).trim().slice(0, 160);
+      store.subscription.paymentSource = "manual";
+      store.subscription.status = store.subscription.endDate && store.subscription.endDate < new Date() ? "expired" : "active";
+    } else if (action === "extend") {
+      const days = Number(req.body.days);
+      if (!Number.isInteger(days) || days < 1 || days > 3650) return res.status(400).json({ success: false, message: "Extension must be 1 to 3650 days." });
+      const start = store.subscription.endDate && store.subscription.endDate > new Date() ? store.subscription.endDate : new Date();
+      store.subscription.endDate = new Date(start.getTime() + days * 86400000);
+      store.subscription.status = "active";
+    } else return res.status(400).json({ success: false, message: "Unsupported subscription action." });
+    await store.save();
+    await logActivity({ action: `Subscription ${action}: ${store.store_name}`, actor: req.superAdmin, entityType: "store", entityId: String(store._id), details: { storeName: store.store_name, previous: before, next: store.subscription.status, action } });
+    return res.json({ success: true, message: `Subscription ${action} completed.`, data: store.subscription });
+  } catch (error) { return res.status(500).json({ success: false, message: "Failed to update subscription." }); }
+};
+
 module.exports = {
   getStore,
   // team
@@ -2253,6 +2454,10 @@ module.exports = {
   updatePlan,
   setPlanStatus,
   deletePlan,
+  listSubscriptions,
+  getSubscriptionDetail,
+  assignStorePlan,
+  updateSubscription,
   // activity
   myActivity,
   teamMemberActivity,

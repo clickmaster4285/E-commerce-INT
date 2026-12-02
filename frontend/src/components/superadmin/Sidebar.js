@@ -14,6 +14,7 @@ export const NAV = [
   { href: "/super-admin/stores", label: "Stores", icon: Store },
   { href: "/super-admin/store-admins", label: "Store Admins", icon: ShieldCheck },
   { href: "/super-admin/plans", label: "Plans", icon: BadgeDollarSign },
+  { href: "/super-admin/subscriptions", label: "Store Subscriptions", icon: Store },
   { href: "/super-admin/team", label: "Employees", icon: UserCog },
 ];
 

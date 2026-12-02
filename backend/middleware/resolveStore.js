@@ -36,7 +36,7 @@ const cache = new Map(); // host → { store, expires }  (Map insertion order = 
 // Routing + req.store consumers (storeController / dashboard timezone / maintenance) ko jo chahiye
 const STORE_SLIM_PROJECTION = [
   "_id", "subdomain", "customDomain", "domainVerified", "store_status",
-  "maintenance_message", "store_name", "timezone", "planId", "currency", "tax_rate",
+  "maintenance_message", "store_name", "timezone", "planId", "subscription", "currency", "tax_rate",
   "is_deleted",
 ].join(" ");
 

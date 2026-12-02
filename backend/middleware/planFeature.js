@@ -13,6 +13,10 @@ const { resolveStorePlan } = require("../utils/planLimits");
 const requirePlanFeature = (featureKey, { resolvePlan = resolveStorePlan } = {}) => async (req, res, next) => {
   try {
     const plan = await resolvePlan(req.store || null);
+    const subscription = req.store?.subscription || {};
+    if (plan && ((subscription.status && ["expired", "suspended", "cancelled", "pending_payment"].includes(subscription.status)) || (subscription.endDate && new Date(subscription.endDate) <= new Date()))) {
+      return res.status(403).json({ success: false, code: "SUBSCRIPTION_INACTIVE", message: "This subscription is inactive. Contact the store owner or platform administrator." });
+    }
     if (plan && plan.features && plan.features[featureKey] === false) {
       return res.status(403).json({
         success: false,

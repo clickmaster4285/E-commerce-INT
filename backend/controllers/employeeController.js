@@ -420,7 +420,7 @@ exports.createEmployee = async (req, res) => {
     const { assertWithinLimit } = require("../utils/planLimits");
     const planBlock = await assertWithinLimit("staff");
     if (planBlock) {
-      return res.status(planBlock.status).json({ success: false, message: planBlock.message });
+      return res.status(planBlock.status).json({ success: false, code: planBlock.code || "PLAN_LIMIT_REACHED", kind: "staff", message: planBlock.message });
     }
 
     const {

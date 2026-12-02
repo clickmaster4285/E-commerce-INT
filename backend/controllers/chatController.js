@@ -188,6 +188,8 @@ exports.openForOrder = async (req, res) => {
     let conversation = await ChatConversation.findOne({ customer_id: req.user._id, order_id: order._id, status: "open" }).lean();
     let created = false;
     if (!conversation) {
+      const blocked = await require("../utils/planLimits").assertWithinLimit("chats");
+      if (blocked) return fail(res, blocked.status, blocked.message);
       try { conversation = (await ChatConversation.create({ customer_id: req.user._id, order_id: order._id, inquiry_type: "order", inquiry_context: { label: `Order #${order.order_number}` } })).toObject(); created = true; }
       catch (error) {
         if (error.code !== 11000) throw error;
@@ -218,6 +220,8 @@ exports.openGeneral = async (req, res) => {
     let conversation = await ChatConversation.findOne({ customer_id: req.user._id, order_id: null, status: "open" }).lean();
     let created = false;
     if (!conversation) {
+      const blocked = await require("../utils/planLimits").assertWithinLimit("chats");
+      if (blocked) return fail(res, blocked.status, blocked.message);
       try { conversation = (await ChatConversation.create({ customer_id: req.user._id, order_id: null })).toObject(); created = true; }
       catch (error) {
         if (error.code !== 11000) throw error;
@@ -292,6 +296,8 @@ exports.startGuest = async (req, res) => {
     const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 254) : "";
     if (!name) return fail(res, 400, "Name is required");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, "A valid email address is required");
+    const blocked = await require("../utils/planLimits").assertWithinLimit("chats");
+    if (blocked) return fail(res, blocked.status, blocked.message);
     const token = crypto.randomBytes(32).toString("hex");
     const conversation = await ChatConversation.create({ guest_name: name, guest_email: email, guest_token_hash: guestTokenHash(token) });
     if (req.io) {

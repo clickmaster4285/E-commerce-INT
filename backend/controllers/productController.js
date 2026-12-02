@@ -1655,7 +1655,7 @@ const createProduct = async (req, res) => {
     const { assertWithinLimit } = require("../utils/planLimits");
     const planBlock = await assertWithinLimit("products");
     if (planBlock) {
-      return res.status(planBlock.status).json({ message: planBlock.message });
+      return res.status(planBlock.status).json({ success: false, code: planBlock.code || "PLAN_LIMIT_REACHED", kind: "products", message: planBlock.message });
     }
 
     const productName = String(req.body.name || "").trim();
