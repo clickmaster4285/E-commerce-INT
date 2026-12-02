@@ -56,6 +56,11 @@ import {
   Undo2,
   WifiOff,
   X,
+  UserRound,
+  ClipboardList,
+  Star,
+  MapPin,
+  Settings as SettingsIcon,
 } from "lucide-react";
 import { themeApi, apiError } from "@/apis/admin/themeApi";
 import { useAdminSocket } from "@/hooks/admin/useAdminSocket";
@@ -97,6 +102,14 @@ const EDIT_PAGES = [
   { id: "wishlist", label: "Wishlist", icon: Heart, path: "/wishlist" },
   { id: "brands", label: "Brands page", icon: Tags, path: "/brands" },
   { id: "bundles", label: "Bundles page", icon: Boxes, path: "/bundles" },
+  // Customer account — har tab ek hi page scope ("account") me: ek tab me badla → sab tabs ke boxes / text par
+  // (login chahiye; editor me "Load mock data" se namoona customer)
+  { id: "account", label: "Account › My Profile", icon: UserRound, path: "/account?tab=profile" },
+  { id: "accountOrders", label: "Account › My Orders", icon: ClipboardList, path: "/account?tab=orders" },
+  { id: "accountReviews", label: "Account › My Reviews", icon: Star, path: "/account?tab=reviews" },
+  { id: "accountWishlist", label: "Account › Wishlist", icon: Heart, path: "/account?tab=wishlist" },
+  { id: "accountAddress", label: "Account › Address", icon: MapPin, path: "/account?tab=address" },
+  { id: "accountSettings", label: "Account › Setting", icon: SettingsIcon, path: "/account?tab=settings" },
 ];
 
 const DEVICES = [

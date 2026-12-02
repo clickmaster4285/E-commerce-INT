@@ -114,7 +114,7 @@ const FilterDropdown = ({ icon: Icon, options, value, onChange, buttonClass, wid
 
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen(!open)} className={buttonClass}>
+      <button onClick={() => setOpen(!open)} data-sf-part="input" className={buttonClass}>
         {Icon && <Icon size={14} className="shrink-0" />}
         <span className="truncate">{selected?.label}</span>
         <ChevronDown size={14} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
@@ -160,7 +160,7 @@ const OrderProgress = ({ status }) => {
     );
   }
   return (
-    <div className="py-4">
+    <div data-sf-part="progress" className="py-4">
       <div className="flex items-start justify-between relative">
         {STATUS_FLOW.map((step, index) => {
           const isCurrent = index === currentIndex;
@@ -222,7 +222,7 @@ const ProductScrollList = ({ items, idPrefix, rateable = false, reviewsMap }) =>
   return (
     <div className="relative group">
       {showLeftArrow && (
-        <button onClick={() => scroll("left")} className="absolute left-1 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-user-card border border-user-line shadow-sm flex items-center justify-center text-user-fg hover:bg-user-hover transition-all">
+        <button onClick={() => scroll("left")} data-sf-part="iconButton" className="absolute left-1 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-user-card border border-user-line shadow-sm flex items-center justify-center text-user-fg hover:bg-user-hover transition-all">
           <ChevronLeft size={16} />
         </button>
       )}
@@ -243,19 +243,19 @@ const ProductScrollList = ({ items, idPrefix, rateable = false, reviewsMap }) =>
           const itemReview = rateable && pid ? (reviewsMap && reviewsMap.get(pid)) || null : null;
           return (
                        <div key={index} className="flex-shrink-0 w-44 sm:w-72">
-              <div className="flex flex-col h-full p-2 sm:p-3 rounded-xl bg-user-hover border border-user-line hover:border-user-line-hover transition-all">
+              <div data-sf-part="lineItem" className="flex flex-col h-full p-2 sm:p-3 rounded-xl bg-user-hover border border-user-line hover:border-user-line-hover transition-all">
                 <div className="flex gap-2 sm:gap-3 mb-1.5 sm:mb-2">
                   <div className="shrink-0">
-                    <FallbackImage src={getImgUrl(item.image)} alt={text(item.name, item.translations?.name)} className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg object-cover border border-user-line bg-white" />
+                    <FallbackImage data-sf-part="lineImage" src={getImgUrl(item.image)} alt={text(item.name, item.translations?.name)} className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg object-cover border border-user-line bg-white" />
                   </div>
                   <div className="flex-1 min-w-0 flex flex-col justify-end items-end text-right">
-                    {hasDiscount && <p className="text-[0.5rem] sm:text-[0.5625rem] text-user-fg-subtle line-through mb-0.5">Rs. {originalPrice.toLocaleString()}</p>}
-                    <p className="text-sm sm:text-base font-semibold text-user-fg truncate">Rs. {totalPrice.toLocaleString()}</p>
+                    {hasDiscount && <p data-sf-part="oldPrice" className="text-[0.5rem] sm:text-[0.5625rem] text-user-fg-subtle line-through mb-0.5">Rs. {originalPrice.toLocaleString()}</p>}
+                    <p data-sf-part="price" className="text-sm sm:text-base font-semibold text-user-fg truncate">Rs. {totalPrice.toLocaleString()}</p>
                   </div>
                 </div>
                 <div className="flex-1 min-w-0 mb-1.5 sm:mb-2">
-                  <p className="text-sm font-medium text-user-fg line-clamp-2 leading-snug mb-0.5">{text(item.name, item.translations?.name)}</p>
-                  {item.variantTitle && <p className="text-[0.5rem] sm:text-[0.5625rem] text-user-fg-muted truncate">{item.variantTitle}</p>}
+                  <p data-sf-part="lineName" className="text-sm font-medium text-user-fg line-clamp-2 leading-snug mb-0.5">{text(item.name, item.translations?.name)}</p>
+                  {item.variantTitle && <p data-sf-part="lineVariant" className="text-[0.5rem] sm:text-[0.5625rem] text-user-fg-muted truncate">{item.variantTitle}</p>}
                 </div>
                 {/* QTY + free/deal bonus — attached together, inside the card */}
                 <div className="pt-1.5 sm:pt-2 border-t border-user-line">
@@ -268,6 +268,7 @@ const ProductScrollList = ({ items, idPrefix, rateable = false, reviewsMap }) =>
                         aria-controls={panelId}
                         aria-label={qtyLabel}
                         title={qtyLabel}
+                        data-sf-part="lineQty"
                         className="inline-flex items-center gap-1 shrink-0 rounded-md border border-user-line bg-user-card px-1.5 py-0.5 hover:border-user-line-hover active:scale-95 transition"
                       >
                         <span className="text-[0.5rem] sm:text-[0.5625rem] font-medium text-user-fg">{t("user.orders.qty.label")}: {q.paidQty}</span>
@@ -279,9 +280,9 @@ const ProductScrollList = ({ items, idPrefix, rateable = false, reviewsMap }) =>
                         <ChevronDown size={10} className={`text-user-fg-subtle transition-transform ${isOpen ? "rotate-180" : ""}`} />
                       </button>
                     ) : (
-                      <span className="text-[0.5rem] sm:text-[0.5625rem] font-semibold text-user-fg bg-user-card px-1.5 py-0.5 rounded border border-user-line shrink-0">{t("user.orders.qty.label")}: {q.paidQty}</span>
+                      <span data-sf-part="lineQty" className="text-[0.5rem] sm:text-[0.5625rem] font-semibold text-user-fg bg-user-card px-1.5 py-0.5 rounded border border-user-line shrink-0">{t("user.orders.qty.label")}: {q.paidQty}</span>
                     )}
-                    <p className="text-[0.5rem] sm:text-[0.5625rem] text-user-fg-muted truncate">Rs. {unitPrice.toLocaleString()} {t("user.orders.qty.each")}</p>
+                    <p data-sf-part="pageText" className="text-[0.5rem] sm:text-[0.5625rem] text-user-fg-muted truncate">Rs. {unitPrice.toLocaleString()} {t("user.orders.qty.each")}</p>
                   </div>
 
                   {/* Inline breakdown — paid / free / total / deal reason / savings */}
@@ -324,7 +325,7 @@ const ProductScrollList = ({ items, idPrefix, rateable = false, reviewsMap }) =>
         })}
       </div>
       {showRightArrow && (
-        <button onClick={() => scroll("right")} className="absolute right-1 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-user-card border border-user-line shadow-sm flex items-center justify-center text-user-fg hover:bg-user-hover transition-all">
+        <button onClick={() => scroll("right")} data-sf-part="iconButton" className="absolute right-1 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-user-card border border-user-line shadow-sm flex items-center justify-center text-user-fg hover:bg-user-hover transition-all">
           <ChevronRight size={16} />
         </button>
       )}
@@ -358,7 +359,7 @@ const DeleteConfirmModal = ({ orderNumber, deleting, onClose, onConfirm }) => {
 
 const DraftProgress = ({ step }) => {
   const { t } = useTranslation();
-  return <p className="text-xs text-user-fg-muted">
+  return <p data-sf-part="pageText" className="text-xs text-user-fg-muted">
     {t("user.orders.draft.step", { step, current: t(step >= 3 ? "user.orders.draft.payment" : step === 2 ? "user.orders.draft.delivery" : "user.orders.draft.cart") })}
   </p>;
 };
@@ -368,7 +369,7 @@ const PaginationControls = ({ page, totalPages, pagination, rangeStart, rangeEnd
   const { t } = useTranslation();
   if (totalPages <= 1) return null;
   return (
-    <div className="mt-8 lg:mt-10 flex flex-col items-center gap-3">
+    <div data-sf-part="pagination" className="mt-8 lg:mt-10 flex flex-col items-center gap-3">
       <p className="text-[0.6875rem] lg:text-xs text-user-fg-muted">
         {t("user.orders.pagination.showing")}{" "}
         <span className="font-semibold text-user-fg">
@@ -729,21 +730,21 @@ function OrdersContent({ compact = false }) {
       : "—";
 
     return (
-      <div className="rounded-xl border border-user-line bg-user-card p-4 sm:p-5 transition-colors hover:border-user-line-hover">
+      <div data-sf-part="orderCard" className="rounded-xl border border-user-line bg-user-card p-4 sm:p-5 transition-colors hover:border-user-line-hover">
         <div className="mb-3 flex justify-end gap-2">
-          {unavailable && <span className="rounded-full bg-user-hover px-2.5 py-1 text-xs text-user-fg-muted">{t("user.orders.draft.itemUnavailable")}</span>}
-          <span className="text-xs text-user-fg-muted">{draftDate}</span>
+          {unavailable && <span data-sf-part="badge" className="rounded-full bg-user-hover px-2.5 py-1 text-xs text-user-fg-muted">{t("user.orders.draft.itemUnavailable")}</span>}
+          <span data-sf-part="pageText" className="text-xs text-user-fg-muted">{draftDate}</span>
         </div>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             {getImgUrl(firstItem?.image) ? (
-              <FallbackImage nextImage src={getImgUrl(firstItem.image)} alt={text(firstItem.name, firstItem.translations?.name) || t("user.orders.draft.product")} width={56} height={56} loader={smartImageLoader} sizes="56px" className="h-14 w-14 shrink-0 rounded-lg border border-user-line object-cover" />
+              <FallbackImage nextImage src={getImgUrl(firstItem.image)} alt={text(firstItem.name, firstItem.translations?.name) || t("user.orders.draft.product")} width={56} height={56} loader={smartImageLoader} sizes="56px" data-sf-part="lineImage" className="h-14 w-14 shrink-0 rounded-lg border border-user-line object-cover" />
             ) : (
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover"><Package size={20} className="text-user-fg-subtle" /></div>
+              <div data-sf-part="lineImage" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover"><Package size={20} className="text-user-fg-subtle" /></div>
             )}
             <div className="min-w-0">
-              <p className="line-clamp-2 text-sm font-medium text-user-fg">{text(firstItem?.name, firstItem?.translations?.name) || t("user.orders.draft.savedCheckout")}</p>
-              <p className="mt-0.5 text-xs text-user-fg-muted">
+              <p data-sf-part="lineName" className="line-clamp-2 text-sm font-medium text-user-fg">{text(firstItem?.name, firstItem?.translations?.name) || t("user.orders.draft.savedCheckout")}</p>
+              <p data-sf-part="lineQty" className="mt-0.5 text-xs text-user-fg-muted">
                 {t("user.orders.qty.label")} {Number(firstItem?.qty) || 1}{count > 1 ? ` · +${count - 1} ${t(count - 1 === 1 ? "user.orders.draft.moreItem" : "user.orders.draft.moreItems")}` : ""}
               </p>
               <DraftProgress step={draft.step || 1} />
@@ -751,17 +752,17 @@ function OrdersContent({ compact = false }) {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-user-line pt-3 sm:border-0 sm:pt-0">
             <div className="min-w-0">
-              <p className="text-[0.6875rem] text-user-fg-muted">{t("user.orders.total")}</p>
+              <p data-sf-part="label" className="text-[0.6875rem] text-user-fg-muted">{t("user.orders.total")}</p>
               {total > 0 ? (
-                <p className="text-base font-semibold text-user-fg">Rs. {total.toLocaleString()}</p>
+                <p data-sf-part="total" className="text-base font-semibold text-user-fg">Rs. {total.toLocaleString()}</p>
               ) : (
-                <p className="text-sm text-user-fg-muted">{t("user.orders.draft.calculatedAtCheckout")}</p>
+                <p data-sf-part="pageText" className="text-sm text-user-fg-muted">{t("user.orders.draft.calculatedAtCheckout")}</p>
               )}
-              {displayedSavings > 0 && <p className="mt-0.5 text-xs text-user-success">{t("user.orders.youSave")} Rs. {displayedSavings.toLocaleString()}</p>}
+              {displayedSavings > 0 && <p data-sf-part="lineStatus" className="mt-0.5 text-xs text-user-success">{t("user.orders.youSave")} Rs. {displayedSavings.toLocaleString()}</p>}
             </div>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={() => resumeDraft(draft._id)} disabled={unavailable} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-user-accent px-4 text-sm font-medium text-user-accent-fg transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"><Play size={13} /> {t("user.orders.draft.resume")}</button>
-              <button type="button" onClick={() => deleteDraft(draft._id, items)} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-user-fg-muted transition hover:bg-user-danger/10 hover:text-user-danger"><Trash2 size={14} /> {t("user.orders.delete.action")}</button>
+              <button type="button" onClick={() => resumeDraft(draft._id)} disabled={unavailable} data-sf-part="primaryButton" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-user-accent px-4 text-sm font-medium text-user-accent-fg transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"><Play size={13} /> {t("user.orders.draft.resume")}</button>
+              <button type="button" onClick={() => deleteDraft(draft._id, items)} data-sf-part="dangerButton" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-user-fg-muted transition hover:bg-user-danger/10 hover:text-user-danger"><Trash2 size={14} /> {t("user.orders.delete.action")}</button>
             </div>
           </div>
         </div>
@@ -778,10 +779,10 @@ function OrdersContent({ compact = false }) {
       {!compact && (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-user-fg">{t("user.orders.title")}</h1>
-          <p className="mt-1 text-sm text-user-fg-muted">{isDraftFilter ? allOrders.length : (totalOrders || 0)} {t((isDraftFilter ? allOrders.length : totalOrders) === 1 ? "user.orders.pagination.order" : "user.orders.pagination.orders")}</p>
+          <h1 data-sf-part="pageTitle" className="text-2xl font-semibold tracking-tight text-user-fg">{t("user.orders.title")}</h1>
+          <p data-sf-part="text" className="mt-1 text-sm text-user-fg-muted">{isDraftFilter ? allOrders.length : (totalOrders || 0)} {t((isDraftFilter ? allOrders.length : totalOrders) === 1 ? "user.orders.pagination.order" : "user.orders.pagination.orders")}</p>
         </div>
-        <Link href="/" className="inline-flex items-center gap-2 rounded-lg border border-user-line px-3 py-2 text-sm font-medium text-user-fg transition hover:bg-user-hover">
+        <Link href="/" data-sf-part="secondaryButton" className="inline-flex items-center gap-2 rounded-lg border border-user-line px-3 py-2 text-sm font-medium text-user-fg transition hover:bg-user-hover">
           <ShoppingBag size={16} /> {t("user.orders.continueShopping")}
         </Link>
       </div>
@@ -790,12 +791,13 @@ function OrdersContent({ compact = false }) {
       {/* TOOLBAR (Search + Dropdowns) */}
       {(totalOrders > 0 || hasDrafts) && (
         <>
-        <div className="mb-2 rounded-xl border border-user-line bg-user-card p-3">
+        <div data-sf-part="toolbar" className="mb-2 rounded-xl border border-user-line bg-user-card p-3">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-[minmax(220px,1fr)_repeat(3,minmax(140px,auto))]">
             {/* SEARCH */}
             <div className="relative col-span-2 lg:col-span-1">
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-user-fg-subtle pointer-events-none" />
               <input
+                data-sf-part="input"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t("user.orders.searchByOrderOrProduct")}
@@ -817,9 +819,9 @@ function OrdersContent({ compact = false }) {
           </div>
 
         </div>
-        <div className="mb-6 flex items-center justify-between gap-3 px-1 text-xs text-user-fg-muted">
+        <div data-sf-part="pageText" className="mb-6 flex items-center justify-between gap-3 px-1 text-xs text-user-fg-muted">
           <p>{t("user.orders.results", { shown: isDraftFilter ? drafts.length : (pagination.total || orders.length), total: isDraftFilter ? drafts.length : (totalOrders || 0) })}</p>
-          {hasActiveFilters && <button onClick={clearFilters} className="inline-flex items-center gap-1 font-medium hover:text-user-fg"><X size={12} /> {t("user.orders.clearFilters")}</button>}
+          {hasActiveFilters && <button onClick={clearFilters} data-sf-part="link" className="inline-flex items-center gap-1 font-medium hover:text-user-fg"><X size={12} /> {t("user.orders.clearFilters")}</button>}
         </div>
         </>
       )}
@@ -828,12 +830,12 @@ function OrdersContent({ compact = false }) {
       {hasDrafts && (filter === "all" || filter === "draft") && (
         <div className="mb-6 space-y-3">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-user-fg">{t("user.orders.savedDrafts")}</h2>
-            <span className="rounded-full bg-user-hover px-2 py-0.5 text-xs text-user-fg-muted">{drafts.length}</span>
+            <h2 data-sf-part="sectionTitle" className="text-sm font-semibold text-user-fg">{t("user.orders.savedDrafts")}</h2>
+            <span data-sf-part="badge" className="rounded-full bg-user-hover px-2 py-0.5 text-xs text-user-fg-muted">{drafts.length}</span>
           </div>
           {(showAllDrafts ? drafts : drafts.slice(0, 2)).map((draft) => <DraftCard key={draft._id} draft={draft} />)}
           {drafts.length > 2 && (
-            <button type="button" onClick={() => setShowAllDrafts((current) => !current)} className="text-sm font-medium text-user-fg-muted hover:text-user-fg">
+            <button type="button" onClick={() => setShowAllDrafts((current) => !current)} data-sf-part="link" className="text-sm font-medium text-user-fg-muted hover:text-user-fg">
               {showAllDrafts ? t("user.orders.showFewerDrafts") : t("user.orders.showAllDrafts", { count: drafts.length })}
             </button>
           )}
@@ -842,14 +844,14 @@ function OrdersContent({ compact = false }) {
 
       {/* EMPTY */}
       {(filter !== "draft" || !hasDrafts) && orders.length === 0 && !(filter === "all" && hasDrafts) && (
-        <div className="rounded-2xl border border-user-line bg-user-card p-10 text-center">
-          <div className="w-16 h-16 mx-auto rounded-full bg-user-hover flex items-center justify-center mb-4"><ShoppingBag size={28} className="text-user-fg-subtle" /></div>
-          <h2 className="text-base font-semibold text-user-fg mb-2">{filter === "draft" ? t("user.orders.empty.noDrafts") : (totalOrders || 0) === 0 ? t("user.orders.empty.noOrders") : t("user.orders.empty.noFilterMatches")}</h2>
-          <p className="text-sm text-user-fg-muted mb-5">{filter === "draft" ? t("user.orders.empty.draftsHint") : (totalOrders || 0) === 0 ? t("user.orders.empty.shoppingHint") : t("user.orders.empty.filtersHint")}</p>
+        <div data-sf-part="emptyState" className="rounded-2xl border border-user-line bg-user-card p-10 text-center">
+          <div data-sf-part="iconBox" className="w-16 h-16 mx-auto rounded-full bg-user-hover flex items-center justify-center mb-4"><ShoppingBag size={28} className="text-user-fg-subtle" /></div>
+          <h2 data-sf-part="sectionTitle" className="text-base font-semibold text-user-fg mb-2">{filter === "draft" ? t("user.orders.empty.noDrafts") : (totalOrders || 0) === 0 ? t("user.orders.empty.noOrders") : t("user.orders.empty.noFilterMatches")}</h2>
+          <p data-sf-part="pageText" className="text-sm text-user-fg-muted mb-5">{filter === "draft" ? t("user.orders.empty.draftsHint") : (totalOrders || 0) === 0 ? t("user.orders.empty.shoppingHint") : t("user.orders.empty.filtersHint")}</p>
           {hasActiveFilters ? (
-            <button onClick={clearFilters} className="inline-block rounded-lg border border-user-line px-4 py-2 text-sm font-medium text-user-fg hover:bg-user-hover transition">{t("user.orders.clearFilters")}</button>
+            <button onClick={clearFilters} data-sf-part="secondaryButton" className="inline-block rounded-lg border border-user-line px-4 py-2 text-sm font-medium text-user-fg hover:bg-user-hover transition">{t("user.orders.clearFilters")}</button>
           ) : (
-            <Link href="/" className="inline-block rounded-lg border border-user-line px-4 py-2 text-sm font-medium text-user-fg hover:bg-user-hover transition">{t("user.orders.startShopping")}</Link>
+            <Link href="/" data-sf-part="secondaryButton" className="inline-block rounded-lg border border-user-line px-4 py-2 text-sm font-medium text-user-fg hover:bg-user-hover transition">{t("user.orders.startShopping")}</Link>
           )}
         </div>
       )}
@@ -857,7 +859,7 @@ function OrdersContent({ compact = false }) {
       {/* ORDERS LIST */}
       {filter !== "draft" && orders.length > 0 && (
         <div className={`space-y-3 transition-opacity ${isFetching ? "opacity-60 pointer-events-none" : "opacity-100"}`}>
-          <h2 className="text-sm font-semibold text-user-fg">{t("user.orders.title")}</h2>
+          <h2 data-sf-part="sectionTitle" className="text-sm font-semibold text-user-fg">{t("user.orders.title")}</h2>
           {orders.map((order) => {
             const status = STATUS_CONFIG[order.status] ? order.status : "pending";
             const cfg = STATUS_CONFIG[status];
@@ -874,22 +876,22 @@ function OrdersContent({ compact = false }) {
             }, 0);
 
             return (
-              <div key={order._id} className="group rounded-xl border border-user-line bg-user-card p-4 transition-colors hover:border-user-line-hover sm:p-5">
+              <div key={order._id} data-sf-part="orderCard" className="group rounded-xl border border-user-line bg-user-card p-4 transition-colors hover:border-user-line-hover sm:p-5">
                 <div className="grid grid-cols-2 gap-3 border-b border-user-line pb-3 sm:grid-cols-4">
                   <div>
-                    <p className="text-xs text-user-fg-muted mb-0.5">{t("user.orders.orderNumber")}</p>
-                    <p className="text-sm font-medium text-user-fg font-mono">{order.order_number}</p>
+                    <p data-sf-part="label" className="text-xs text-user-fg-muted mb-0.5">{t("user.orders.orderNumber")}</p>
+                    <p data-sf-part="orderMeta" className="text-sm font-medium text-user-fg font-mono">{order.order_number}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-user-fg-muted mb-0.5">{t("user.orders.placedOn")}</p>
-                    <p className="text-sm font-medium text-user-fg flex items-center gap-1.5"><Calendar size={12} className="text-user-fg-subtle" /> {date}</p>
+                    <p data-sf-part="label" className="text-xs text-user-fg-muted mb-0.5">{t("user.orders.placedOn")}</p>
+                    <p data-sf-part="orderMeta" className="text-sm font-medium text-user-fg flex items-center gap-1.5"><Calendar size={12} className="text-user-fg-subtle" /> {date}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-user-fg-muted mb-0.5">{t("user.orders.payment")}</p>
-                    <p className="text-sm font-medium text-user-fg flex items-center gap-1.5"><pay.icon size={12} className="text-user-fg-subtle" /> {t(`user.orders.paymentMethod.${pay.key}`)}</p>
+                    <p data-sf-part="label" className="text-xs text-user-fg-muted mb-0.5">{t("user.orders.payment")}</p>
+                    <p data-sf-part="orderMeta" className="text-sm font-medium text-user-fg flex items-center gap-1.5"><pay.icon size={12} className="text-user-fg-subtle" /> {t(`user.orders.paymentMethod.${pay.key}`)}</p>
                   </div>
                   <div className="flex sm:justify-end">
-                    <div className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ${cfg.bg}`}>
+                    <div data-sf-part="statusPill" className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ${cfg.bg}`}>
                       <StatusIcon size={12} className={cfg.color} />
                       <span className={`text-xs font-medium ${cfg.textColor}`}>{t(`user.orders.status.${status}`)}</span>
                     </div>
@@ -898,7 +900,7 @@ function OrdersContent({ compact = false }) {
 
                 <div className="py-4">
                   {order.status === "cancelled" && (
-                    <div className="mb-3 flex items-start gap-2.5 rounded-xl bg-user-danger/10 border border-user-danger/20 p-3">
+                    <div data-sf-part="notice" className="mb-3 flex items-start gap-2.5 rounded-xl bg-user-danger/10 border border-user-danger/20 p-3">
                       <XCircle size={16} className="text-user-danger shrink-0 mt-0.5" />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-user-danger">{t("user.orders.status.cancelled")}</p>
@@ -918,25 +920,25 @@ function OrdersContent({ compact = false }) {
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-user-line pt-3">
                   <div>
-                    <p className="text-[0.625rem] text-user-fg-muted font-medium mb-0.5">{t("user.orders.orderTotal")}</p>
+                    <p data-sf-part="label" className="text-[0.625rem] text-user-fg-muted font-medium mb-0.5">{t("user.orders.orderTotal")}</p>
                     <div className="flex items-baseline gap-2">
-                      <p className="text-base font-semibold text-user-fg">Rs. {order.total.toLocaleString()}</p>
+                      <p data-sf-part="total" className="text-base font-semibold text-user-fg">Rs. {order.total.toLocaleString()}</p>
                       {orderTotalSavings > 0 && (
-                        <span className="text-[0.625rem] font-medium text-user-success flex items-center gap-1 bg-user-success/10 px-2 py-0.5 rounded-full border border-user-success/20"><Tag size={10} /> {t("user.orders.saved")} Rs. {orderTotalSavings.toLocaleString()}</span>
+                        <span data-sf-part="badge" className="text-[0.625rem] font-medium text-user-success flex items-center gap-1 bg-user-success/10 px-2 py-0.5 rounded-full border border-user-success/20"><Tag size={10} /> {t("user.orders.saved")} Rs. {orderTotalSavings.toLocaleString()}</span>
                       )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     {order.status === "shipped" && (
-                      <button className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-user-line bg-user-card text-xs font-medium text-user-fg hover:border-user-line-hover transition"><Navigation size={13} /> {t("user.orders.track")}</button>
+                      <button data-sf-part="secondaryButton" className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-user-line bg-user-card text-xs font-medium text-user-fg hover:border-user-line-hover transition"><Navigation size={13} /> {t("user.orders.track")}</button>
                     )}
                     {order.status === "pending" && (
-                      <button onClick={() => setDeleteTarget(order)} className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-user-danger/40 text-user-danger text-xs font-medium hover:bg-user-danger/10 transition"><Trash2 size={13} /> {t("user.orders.cancelOrder")}</button>
+                      <button onClick={() => setDeleteTarget(order)} data-sf-part="dangerButton" className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-user-danger/40 text-user-danger text-xs font-medium hover:bg-user-danger/10 transition"><Trash2 size={13} /> {t("user.orders.cancelOrder")}</button>
                     )}
-                    <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("support-chat:open", { detail: { orderId: order._id } }))} className="hidden sm:flex items-center gap-1.5 rounded-lg border border-user-line px-3.5 py-2 text-xs font-medium text-user-fg transition hover:bg-user-hover">
+                    <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("support-chat:open", { detail: { orderId: order._id } }))} data-sf-part="secondaryButton" className="hidden sm:flex items-center gap-1.5 rounded-lg border border-user-line px-3.5 py-2 text-xs font-medium text-user-fg transition hover:bg-user-hover">
                       <MessageCircle size={14} /> Chat about this order
                     </button>
-                    <Link href={`/orders/${order._id}`} className="flex items-center gap-2 rounded-lg border border-user-line px-4 py-2 text-sm font-medium text-user-fg transition hover:bg-user-hover">
+                    <Link href={`/orders/${order._id}`} data-sf-part="primaryButton" className="flex items-center gap-2 rounded-lg border border-user-line px-4 py-2 text-sm font-medium text-user-fg transition hover:bg-user-hover">
                       {t("user.orders.viewDetails")} <ArrowRight size={15} />
                     </Link>
                   </div>
@@ -971,18 +973,19 @@ function OrdersContent({ compact = false }) {
       {/* Sticky top app bar — account tab (compact) me account ka apna top bar hota hai */}
       {!compact && (
       <div
+        data-sf-part="toolbar"
         className="sticky top-0 z-30 bg-user-elevated/90 backdrop-blur-md border-b border-user-line"
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
         <div className="flex items-center gap-2 px-3 h-12">
-          <button type="button" onClick={() => router.push("/")} aria-label={t("user.orders.back")} className="flex h-9 w-9 items-center justify-center rounded-full text-user-fg hover:bg-user-hover active:scale-90 transition">
+          <button type="button" onClick={() => router.push("/")} aria-label={t("user.orders.back")} data-sf-part="iconButton" className="flex h-9 w-9 items-center justify-center rounded-full text-user-fg hover:bg-user-hover active:scale-90 transition">
             <ArrowLeft size={20} />
           </button>
           <div className="flex-1 min-w-0">
-            <p className="text-2xl font-semibold tracking-tight text-user-fg leading-none truncate">{t("user.orders.title")}</p>
-            <p className="text-[0.6875rem] text-user-fg-muted mt-0.5">{isDraftFilter ? allOrders.length : (totalOrders || 0)} {t(totalOrders === 1 ? "user.orders.pagination.order" : "user.orders.pagination.orders")}</p>
+            <p data-sf-part="pageTitle" className="text-2xl font-semibold tracking-tight text-user-fg leading-none truncate">{t("user.orders.title")}</p>
+            <p data-sf-part="text" className="text-[0.6875rem] text-user-fg-muted mt-0.5">{isDraftFilter ? allOrders.length : (totalOrders || 0)} {t(totalOrders === 1 ? "user.orders.pagination.order" : "user.orders.pagination.orders")}</p>
           </div>
-          <Link href="/" className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-user-line px-2 text-xs font-medium text-user-fg transition hover:bg-user-hover">
+          <Link href="/" data-sf-part="secondaryButton" className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-user-line px-2 text-xs font-medium text-user-fg transition hover:bg-user-hover">
             <ShoppingBag size={14} />
             <span className="hidden sm:inline">{t("user.orders.continueShopping")}</span>
             <span className="sm:hidden">{t("user.orders.shop")}</span>
@@ -994,11 +997,12 @@ function OrdersContent({ compact = false }) {
       <div className={compact ? "space-y-6" : "px-3 pt-3 pb-24 space-y-6"}>
         {(totalOrders > 0 || hasDrafts) && (
           <>
-            <div className="rounded-xl border border-user-line bg-user-card p-3">
+            <div data-sf-part="toolbar" className="rounded-xl border border-user-line bg-user-card p-3">
               <div className="flex gap-2 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
                 <div className="relative min-w-[190px] flex-1">
                   <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-user-fg-subtle" />
                   <input
+                    data-sf-part="input"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     placeholder={t("user.orders.searchOrders")}
@@ -1016,9 +1020,9 @@ function OrdersContent({ compact = false }) {
                 </div>
               </div>
             </div>
-            <div className="-mt-5 flex items-center justify-between px-1 text-xs text-user-fg-muted">
+            <div data-sf-part="pageText" className="-mt-5 flex items-center justify-between px-1 text-xs text-user-fg-muted">
               <p>{t("user.orders.results", { shown: isDraftFilter ? drafts.length : (pagination.total || orders.length), total: isDraftFilter ? drafts.length : (totalOrders || 0) })}</p>
-              {hasActiveFilters && <button onClick={clearFilters} className="font-medium hover:text-user-fg">{t("user.orders.clearFilters")}</button>}
+              {hasActiveFilters && <button onClick={clearFilters} data-sf-part="link" className="font-medium hover:text-user-fg">{t("user.orders.clearFilters")}</button>}
             </div>
           </>
         )}
@@ -1027,12 +1031,12 @@ function OrdersContent({ compact = false }) {
         {hasDrafts && (filter === "all" || filter === "draft") && (
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-user-fg">{t("user.orders.savedDrafts")}</h2>
-              <span className="rounded-full bg-user-hover px-2 py-0.5 text-xs text-user-fg-muted">{drafts.length}</span>
+              <h2 data-sf-part="sectionTitle" className="text-sm font-semibold text-user-fg">{t("user.orders.savedDrafts")}</h2>
+              <span data-sf-part="badge" className="rounded-full bg-user-hover px-2 py-0.5 text-xs text-user-fg-muted">{drafts.length}</span>
             </div>
             {(showAllDrafts ? drafts : drafts.slice(0, 2)).map((draft) => <DraftCard key={draft._id} draft={draft} />)}
             {drafts.length > 2 && (
-              <button type="button" onClick={() => setShowAllDrafts((current) => !current)} className="text-sm font-medium text-user-fg-muted hover:text-user-fg">
+              <button type="button" onClick={() => setShowAllDrafts((current) => !current)} data-sf-part="link" className="text-sm font-medium text-user-fg-muted hover:text-user-fg">
                 {showAllDrafts ? t("user.orders.showFewerDrafts") : t("user.orders.showAllDrafts", { count: drafts.length })}
               </button>
             )}
@@ -1041,22 +1045,22 @@ function OrdersContent({ compact = false }) {
 
         {/* Empty */}
         {(filter !== "draft" || !hasDrafts) && orders.length === 0 && !(filter === "all" && hasDrafts) && (
-          <div className="rounded-2xl bg-user-card border border-user-line shadow-sm p-8 text-center">
-            <div className="w-20 h-20 mx-auto rounded-full bg-user-hover flex items-center justify-center mb-4">
+          <div data-sf-part="emptyState" className="rounded-2xl bg-user-card border border-user-line shadow-sm p-8 text-center">
+            <div data-sf-part="iconBox" className="w-20 h-20 mx-auto rounded-full bg-user-hover flex items-center justify-center mb-4">
                 <Package size={36} className="text-user-fg-muted" />
             </div>
-            <h2 className="text-base font-semibold text-user-fg mb-1.5">
+            <h2 data-sf-part="sectionTitle" className="text-base font-semibold text-user-fg mb-1.5">
               {filter === "draft" ? t("user.orders.empty.noDrafts") : (totalOrders || 0) === 0 ? t("user.orders.empty.noOrders") : t("user.orders.empty.noFilterMatches")}
             </h2>
-            <p className="text-xs text-user-fg-muted mb-5">
+            <p data-sf-part="pageText" className="text-xs text-user-fg-muted mb-5">
               {filter === "draft" ? t("user.orders.empty.draftsHint") : (totalOrders || 0) === 0 ? t("user.orders.empty.shoppingHint") : t("user.orders.empty.filtersHint")}
             </p>
             {hasActiveFilters ? (
-              <button onClick={clearFilters} className="w-full h-10 rounded-lg border border-user-line text-sm font-medium text-user-fg flex items-center justify-center gap-2 hover:bg-user-hover transition">
+              <button onClick={clearFilters} data-sf-part="secondaryButton" className="w-full h-10 rounded-lg border border-user-line text-sm font-medium text-user-fg flex items-center justify-center gap-2 hover:bg-user-hover transition">
                 {t("user.orders.clearFilters")}
               </button>
             ) : (
-              <Link href="/" className="w-full h-10 rounded-lg border border-user-line text-sm font-medium text-user-fg flex items-center justify-center gap-2 hover:bg-user-hover transition">
+              <Link href="/" data-sf-part="secondaryButton" className="w-full h-10 rounded-lg border border-user-line text-sm font-medium text-user-fg flex items-center justify-center gap-2 hover:bg-user-hover transition">
                 <ShoppingBag size={16} /> {t("user.orders.startShopping")}
               </Link>
             )}
@@ -1066,7 +1070,7 @@ function OrdersContent({ compact = false }) {
         {/* Orders list */}
         {filter !== "draft" && orders.length > 0 && (
           <div className={`space-y-3 transition-opacity ${isFetching ? "opacity-60 pointer-events-none" : "opacity-100"}`}>
-            <h2 className="text-sm font-semibold text-user-fg">{t("user.orders.title")}</h2>
+            <h2 data-sf-part="sectionTitle" className="text-sm font-semibold text-user-fg">{t("user.orders.title")}</h2>
             {orders.map((order) => {
               const status = STATUS_CONFIG[order.status] ? order.status : "pending";
               const cfg = STATUS_CONFIG[status];
@@ -1077,30 +1081,31 @@ function OrdersContent({ compact = false }) {
                 <Link
                   key={order._id}
                   href={`/orders/${order._id}`}
+                  data-sf-part="orderCard"
                   className="block rounded-xl border border-user-line bg-user-card p-4 transition-colors hover:border-user-line-hover"
                 >
                   <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                     <div>
-                      <p className="text-xs text-user-fg-muted">{t("user.orders.orderNumber")}</p>
-                      <p className="text-sm font-medium text-user-fg">{order.order_number}</p>
+                      <p data-sf-part="label" className="text-xs text-user-fg-muted">{t("user.orders.orderNumber")}</p>
+                      <p data-sf-part="orderMeta" className="text-sm font-medium text-user-fg">{order.order_number}</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-xs text-user-fg-muted">{t("user.orders.placedOn")}</p>
-                      <p className="text-sm font-medium text-user-fg">{date}</p>
+                      <p data-sf-part="label" className="text-xs text-user-fg-muted">{t("user.orders.placedOn")}</p>
+                      <p data-sf-part="orderMeta" className="text-sm font-medium text-user-fg">{date}</p>
                     </div>
                     <div>
-                      <p className="text-xs text-user-fg-muted">{t("user.orders.payment")}</p>
-                      <p className="text-sm font-medium text-user-fg">{t(`user.orders.paymentMethod.${pay.key}`)}</p>
+                      <p data-sf-part="label" className="text-xs text-user-fg-muted">{t("user.orders.payment")}</p>
+                      <p data-sf-part="orderMeta" className="text-sm font-medium text-user-fg">{t(`user.orders.paymentMethod.${pay.key}`)}</p>
                     </div>
                     <div className="flex justify-end">
-                      <span className={`inline-flex items-center gap-1.5 self-start rounded-full px-2.5 py-0.5 text-xs font-medium ${cfg.bg} ${cfg.textColor}`}>
+                      <span data-sf-part="statusPill" className={`inline-flex items-center gap-1.5 self-start rounded-full px-2.5 py-0.5 text-xs font-medium ${cfg.bg} ${cfg.textColor}`}>
                         <StatusIcon size={12} /> {t(`user.orders.status.${status}`)}
                       </span>
                     </div>
                   </div>
                   {/* Cancelled reason strip */}
                   {order.status === "cancelled" && order.cancel_reason && (
-                    <div className="mt-3 rounded-lg bg-user-danger/10 p-2">
+                    <div data-sf-part="notice" className="mt-3 rounded-lg bg-user-danger/10 p-2">
                       <p className="text-xs text-user-danger line-clamp-2">
                         {t("user.orders.reason")}: {order.cancel_reason}
                       </p>
@@ -1114,10 +1119,10 @@ function OrdersContent({ compact = false }) {
                   )}
 
                   <div className="mt-3 flex items-center justify-between gap-2 border-t border-user-line pt-3">
-                    <p className="text-base font-semibold text-user-fg leading-none">
+                    <p data-sf-part="total" className="text-base font-semibold text-user-fg leading-none">
                       Rs. {order.total.toLocaleString()}
                     </p>
-                    <div className="inline-flex h-9 items-center gap-1 rounded-lg border border-user-line px-3 text-sm font-medium text-user-fg">
+                    <div data-sf-part="primaryButton" className="inline-flex h-9 items-center gap-1 rounded-lg border border-user-line px-3 text-sm font-medium text-user-fg">
                       {t("user.orders.viewDetails")} <ChevronRight size={14} />
                     </div>
                   </div>
