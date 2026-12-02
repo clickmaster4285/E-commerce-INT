@@ -23,6 +23,7 @@ import SharePreviewBar from "@/storefront/SharePreviewBar";
 import { useStoreTheme } from "@/storefront/ThemeProvider";
 import dynamic from "next/dynamic";
 import WelcomeRewardModal from "@/components/user/WelcomeRewardModal";
+import { StorefrontCouponsProvider } from "@/components/user/StorefrontCoupons";
 
 const SupportChatWidget = dynamic(() => import("@/components/chat/SupportChatWidget"), { ssr: false });
 // Store editor Edit mode overlay — sirf editor iframe me load hota hai
@@ -176,6 +177,7 @@ export default function UserLayoutClient({ children, initialStore = null }) {
     pathname === "/orders" || pathname?.startsWith("/orders/") || pathname === "/chats";
 
   return (
+    <StorefrontCouponsProvider>
     <WishlistProvider>
       <CartProvider>
         <QuickBuyProvider>
@@ -212,5 +214,6 @@ export default function UserLayoutClient({ children, initialStore = null }) {
         </QuickBuyProvider>
       </CartProvider>
     </WishlistProvider>
+    </StorefrontCouponsProvider>
   );
 }

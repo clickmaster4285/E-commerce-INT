@@ -25,6 +25,7 @@ import { useCart } from "./CartContext";
 import { useWishlist } from "./WishlistContext";
 import { useDiscounts } from "./DiscountContext";
 import { useQuickBuy } from "./QuickBuyContext";
+import { ProductCouponOffer, useCouponForProduct } from "./StorefrontCoupons";
 import { getEffectiveMinQuantity } from "@/utils/dealCalculator";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { useLocalized } from "@/i18n/localize";
@@ -110,6 +111,7 @@ function ProductCardInner({
   const { isWishlisted, toggleWishlist } = useWishlist();
   const { calculateProductDiscount, getActiveDealForProduct } = useDiscounts();
   const { openQuickBuy } = useQuickBuy() || {};
+  const publicCoupon = useCouponForProduct(product);
 
   if (!product) return null;
 
@@ -542,6 +544,7 @@ function ProductCardInner({
             ) : null}
           </>
         )}
+        <ProductCouponOffer coupon={publicCoupon} />
         {!out ? (
           <div className="product-card-touch-actions mt-2">
             {hasMultipleVariants ? (

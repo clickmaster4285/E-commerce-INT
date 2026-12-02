@@ -48,7 +48,11 @@ async function validateCoupon({ storeId, userId, code, lines, subtotal, shipping
   const coupon = await query;
   if (!coupon) throw Object.assign(new Error("This coupon is not available."), { status: 400, code: "COUPON_INVALID" });
   if (!coupon.isActive || coupon.startDate > now || coupon.endDate < now) throw Object.assign(new Error("This coupon is inactive or expired."), { status: 400, code: "COUPON_INACTIVE" });
-  if (Number(subtotal) < Number(coupon.minOrderAmount || 0)) throw Object.assign(new Error("Your order must be at least " + Number(coupon.minOrderAmount).toLocaleString() + " to use this coupon."), { status: 400, code: "COUPON_MIN_ORDER" });
+  if (Number(subtotal) < Number(coupon.minOrderAmount || 0)) {
+    const requiredAmount = Number(coupon.minOrderAmount) || 0;
+    const currentAmount = Number(subtotal) || 0;
+    throw Object.assign(new Error("Your order must be at least " + requiredAmount.toLocaleString() + " to use this coupon."), { status: 400, code: "COUPON_MIN_ORDER", details: { requiredAmount, currentAmount, remainingAmount: roundMoney(Math.max(0, requiredAmount - currentAmount)) } });
+  }
   if (coupon.applyTo !== "all" && getEligibleLines(coupon, lines).length === 0) throw Object.assign(new Error("This coupon does not apply to the products in your cart."), { status: 400, code: "COUPON_NOT_APPLICABLE" });
   let usageQuery = CouponUsage.countDocuments({ coupon_id: coupon._id, user_id: userId, status: "redeemed" });
   if (session) usageQuery = usageQuery.session(session);
@@ -56,7 +60,17 @@ async function validateCoupon({ storeId, userId, code, lines, subtotal, shipping
   if (coupon.perCustomerLimit && usedByCustomer >= coupon.perCustomerLimit) throw Object.assign(new Error("You have reached the usage limit for this coupon."), { status: 400, code: "COUPON_CUSTOMER_LIMIT" });
   if (coupon.usageLimit != null && coupon.usageCount >= coupon.usageLimit) throw Object.assign(new Error("This coupon has reached its total usage limit."), { status: 400, code: "COUPON_USAGE_LIMIT" });
   const discount = Math.min(roundMoney(Number(subtotal) + Number(shipping)), calculateCouponDiscount(coupon, lines, shipping));
-  if (!(discount > 0)) throw Object.assign(new Error("This coupon does not discount the current order."), { status: 400, code: "COUPON_NO_DISCOUNT" });
+  if (!(discount > 0)) {
+    const details = {};
+    if (coupon.type === "buy_x_get_y") {
+      const eligibleQuantity = getEligibleLines(coupon, lines).reduce((sum, line) => sum + Math.max(0, Number(line.qty) || 0), 0);
+      const requiredQuantity = Math.max(1, Number(coupon.buyQuantity) || 1) + Math.max(1, Number(coupon.getQuantity) || 1);
+      details.requiredQuantity = requiredQuantity;
+      details.currentQuantity = eligibleQuantity;
+      details.remainingQuantity = Math.max(0, requiredQuantity - eligibleQuantity);
+    }
+    throw Object.assign(new Error("This coupon does not discount the current order."), { status: 400, code: "COUPON_NO_DISCOUNT", ...(Object.keys(details).length ? { details } : {}) });
+  }
   return { coupon, discount: roundMoney(discount), code: normalized };
 }
 

@@ -451,6 +451,8 @@ export default function HomeNav() {
             </Link>
           ))}
 
+          <Link href="/vouchers" className={itemClass(pathname === "/vouchers")}>Vouchers</Link>
+
           {/* 3 PARENT CATEGORIES — real API data */}
           {visibleParents.map((category) => (
             <Link

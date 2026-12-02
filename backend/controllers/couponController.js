@@ -13,7 +13,7 @@ const { validateCoupon } = require("../services/couponService");
 
 const fail = (res, error) => {
   const duplicate = error?.code === 11000;
-  return res.status(error.status || (duplicate ? 409 : 500)).json({ success: false, code: error.code && typeof error.code === "string" ? error.code : duplicate ? "COUPON_CODE_EXISTS" : "COUPON_ERROR", message: duplicate ? "A coupon with this code already exists in this store." : error.message || "Unable to process coupon." });
+  return res.status(error.status || (duplicate ? 409 : 500)).json({ success: false, code: error.code && typeof error.code === "string" ? error.code : duplicate ? "COUPON_CODE_EXISTS" : "COUPON_ERROR", message: duplicate ? "A coupon with this code already exists in this store." : error.message || "Unable to process coupon.", ...(error.details ? { details: error.details } : {}) });
 };
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const pick = (body) => {
@@ -239,6 +239,16 @@ exports.validate = async (req, res) => {
 };
 
 exports.available = async (_req, res) => {
-  try { const now = new Date(); const data = await Coupon.find({ isArchived: false, isActive: true, visibility: "public", startDate: { $lte: now }, endDate: { $gte: now } }).select("code name description type value minOrderAmount maxDiscountAmount startDate endDate").sort({ createdAt: -1 }).lean(); res.json({ success: true, data }); }
+  try {
+    const now = new Date();
+    const data = await Coupon.find({ isArchived: false, isActive: true, visibility: "public", startDate: { $lte: now }, endDate: { $gte: now } })
+      .select("code name description type value buyQuantity getQuantity applyTo productIds categoryIds brandIds minOrderAmount maxDiscountAmount startDate endDate")
+      .populate("productIds", "name")
+      .populate("categoryIds", "name")
+      .populate("brandIds", "name")
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({ success: true, data });
+  }
   catch (error) { fail(res, error); }
 };
