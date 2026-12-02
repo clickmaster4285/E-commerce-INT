@@ -69,57 +69,56 @@ export default function CouponDetailsPage() {
     { title: "Applies to", value: targetLabel(coupon), icon: Package },
     { title: "Visibility", value: coupon.visibility === "public" ? "Public" : "Private · code required", icon: Globe },
     { title: "Minimum order", value: Number(coupon.minOrderAmount) > 0 ? money(coupon.minOrderAmount) : "No minimum", icon: Tag },
-    ...(coupon.maxDiscountAmount != null ? [{ title: "Maximum discount", value: money(coupon.maxDiscountAmount), icon: Percent }] : []),
   ];
 
-  return <main className="mx-auto w-full max-w-[1500px] space-y-4 p-3 sm:p-5" style={{ color: "var(--text-primary)" }}>
+  return <main className="w-full min-w-0 space-y-4 p-3 sm:p-5" style={{ color: "var(--text-primary)" }}>
     <div className="flex flex-wrap items-center gap-2 text-[13px]" style={{ color: "var(--text-muted)" }}>
       <button onClick={() => router.push("/admin/coupons")} className="inline-flex items-center gap-1.5 hover:underline"><ArrowLeft size={15} />Coupons</button><span>/</span><span style={{ color: "var(--text-secondary)" }}>Coupon Details</span>
     </div>
 
-    <section className="rounded-xl border p-4 sm:p-5" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
-      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+    <section className="rounded-xl border p-3.5 sm:p-4" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
+      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl" style={{ color: "var(--accent)", backgroundColor: "var(--accent-soft)" }}><Tag size={19} /></span>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg" style={{ color: "var(--accent)", backgroundColor: "var(--accent-soft)" }}><Tag size={17} /></span>
           <div className="min-w-0">
-            <div className="mb-1 flex flex-wrap items-center gap-2"><h1 className="text-lg font-bold sm:text-xl">{coupon.name || coupon.code}</h1><span className="rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide" style={statusStyle}>{status}</span></div>
-            {coupon.description && <p className="mb-2 max-w-3xl text-[13px] leading-5" style={{ color: "var(--text-secondary)" }}>{coupon.description}</p>}
-            <div className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5" style={{ backgroundColor: "var(--bg-tertiary)", borderColor: "var(--border-color)" }}>
+            <div className="mb-1 flex flex-wrap items-center gap-2"><h1 className="text-lg font-bold sm:text-xl">{coupon.name || coupon.code}</h1><span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide" style={statusStyle}>{status}</span></div>
+            {coupon.description && <p className="mb-1.5 max-w-4xl text-[13px] leading-5" style={{ color: "var(--text-secondary)" }}>{coupon.description}</p>}
+            <div className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1" style={{ backgroundColor: "var(--bg-tertiary)", borderColor: "var(--border-color)" }}>
               <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Code</span><span className="font-mono text-[13px] font-bold tracking-wide">{coupon.code}</span>
               <button onClick={copyCode} aria-label="Copy coupon code" title="Copy code" className="ml-1 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium" style={{ color: "var(--accent)" }}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copied" : "Copy"}</button>
             </div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
-          <button onClick={() => router.push(`/admin/coupons?edit=${coupon._id}`)} className="h-9 rounded-lg px-3.5 text-[13px] font-semibold" style={{ backgroundColor: "var(--accent)", color: "var(--accent-text)" }}>Edit coupon</button>
-          <button disabled={toggle.isPending} onClick={() => toggle.mutate()} className="h-9 rounded-lg border px-3 text-[13px] font-medium disabled:opacity-50" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>{coupon.isActive ? "Deactivate" : "Activate"}</button>
-          <button disabled={archive.isPending} onClick={() => { if (window.confirm(`Archive ${coupon.code}?`)) archive.mutate(); }} aria-label="Archive coupon" title="Archive coupon" className="grid h-9 w-9 place-items-center rounded-lg border disabled:opacity-50" style={{ color: "var(--text-secondary)", borderColor: "var(--border-color)" }}><Trash2 size={16} /></button>
+        <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">
+          <button onClick={() => router.push(`/admin/coupons?edit=${coupon._id}`)} className="h-8 rounded-lg px-3 text-[12px] font-semibold" style={{ backgroundColor: "var(--accent)", color: "var(--accent-text)" }}>Edit coupon</button>
+          <button disabled={toggle.isPending} onClick={() => toggle.mutate()} className="h-8 rounded-lg border px-2.5 text-[12px] font-medium disabled:opacity-50" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>{coupon.isActive ? "Deactivate" : "Activate"}</button>
+          <button disabled={archive.isPending} onClick={() => { if (window.confirm(`Archive ${coupon.code}?`)) archive.mutate(); }} aria-label="Archive coupon" title="Archive coupon" className="grid h-8 w-8 place-items-center rounded-lg border disabled:opacity-50" style={{ color: "var(--text-secondary)", borderColor: "var(--border-color)" }}><Trash2 size={15} /></button>
         </div>
       </div>
     </section>
 
     <section>
-      <div className="mb-2 flex items-center justify-between"><h2 className="text-sm font-semibold">Coupon overview</h2></div>
-      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
-        {overview.map(({ title, value, icon: Icon }) => <div key={title} className="flex min-w-0 items-start gap-2.5 rounded-xl border p-3" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}><span className="mt-0.5" style={{ color: "var(--accent)" }}><Icon size={16} /></span><div className="min-w-0"><p className="text-[10px]" style={{ color: "var(--text-muted)" }}>{title}</p><p className="mt-0.5 break-words text-[13px] font-semibold">{value}</p></div></div>)}
+      <div className="mb-2"><h2 className="text-sm font-semibold">Coupon overview</h2></div>
+      <div className="grid grid-cols-2 gap-2 sm:gap-2.5 xl:grid-cols-4">
+        {overview.map(({ title, value, icon: Icon }) => <div key={title} className="flex min-w-0 items-center gap-2 rounded-xl border p-2.5 sm:p-3" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}><span className="shrink-0" style={{ color: "var(--accent)" }}><Icon size={15} /></span><div className="min-w-0"><p className="text-[10px]" style={{ color: "var(--text-muted)" }}>{title}</p><p className="mt-0.5 break-words text-[12px] font-semibold sm:text-[13px]">{value}</p></div></div>)}
       </div>
     </section>
 
-    <div className="grid items-start gap-4 lg:grid-cols-[1.35fr_1fr]">
-      <section className="overflow-hidden rounded-xl border" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
-        <header className="flex items-center gap-2.5 border-b px-4 py-3" style={{ borderColor: "var(--border-color)" }}><span style={{ color: "var(--accent)" }}><Package size={16} /></span><div><h2 className="text-sm font-semibold">Eligibility & restrictions</h2><p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Who and what qualifies for this coupon</p></div></header>
-        <div className="space-y-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5" style={{ backgroundColor: "var(--bg-tertiary)" }}><span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>Eligible items</span><span className="text-[12px] font-semibold">{targetLabel(coupon)}</span></div>
-          {Number(coupon.minOrderAmount) > 0 && <div className="flex items-center justify-between gap-2 px-1 text-[12px]"><span style={{ color: "var(--text-secondary)" }}>Minimum purchase</span><span className="font-semibold">{money(coupon.minOrderAmount)}</span></div>}
-          {targetGroups.length > 0 ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{targetGroups.map(({ title, rows, icon: Icon }) => <div key={title} className="min-w-0"><p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}><Icon size={13} />{title} · {rows.length}</p><ul className="space-y-1.5">{rows.map((item, index) => <li key={item?._id || String(item) || index} className="rounded-md border px-2.5 py-2 text-[12px]" style={{ borderColor: "var(--border-color)" }}>{item?.name || "Name unavailable"}</li>)}</ul></div>)}</div> : coupon.applyTo === "all" ? <p className="rounded-lg border border-dashed px-3 py-3 text-[12px]" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}>This coupon is eligible on all products.</p> : <p className="rounded-lg border border-dashed px-3 py-3 text-[12px]" style={{ borderColor: "var(--border-color)", color: "var(--text-muted)" }}>No linked eligible items are available to display.</p>}
+    <div className="grid items-start gap-4 lg:grid-cols-12">
+      <section className="min-w-0 overflow-hidden rounded-xl border lg:col-span-7 xl:col-span-8" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
+        <header className="flex items-center gap-2 border-b px-3.5 py-2.5 sm:px-4" style={{ borderColor: "var(--border-color)" }}><span style={{ color: "var(--accent)" }}><Package size={15} /></span><h2 className="text-sm font-semibold">Eligibility & restrictions</h2></header>
+        <div className="space-y-2.5 p-3.5 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2.5 py-2" style={{ backgroundColor: "var(--bg-tertiary)" }}><span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>Eligible items</span><span className="text-[12px] font-semibold">{targetLabel(coupon)}</span></div>
+          {(Number(coupon.minOrderAmount) > 0 || coupon.maxDiscountAmount != null) && <div className="flex flex-wrap gap-x-6 gap-y-1 px-1 text-[11px]"><div><span style={{ color: "var(--text-secondary)" }}>Minimum purchase </span><span className="font-semibold">{Number(coupon.minOrderAmount) > 0 ? money(coupon.minOrderAmount) : "None"}</span></div>{coupon.maxDiscountAmount != null && <div><span style={{ color: "var(--text-secondary)" }}>Maximum discount </span><span className="font-semibold">{money(coupon.maxDiscountAmount)}</span></div>}</div>}
+          {targetGroups.length > 0 ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{targetGroups.map(({ title, rows, icon: Icon }) => <div key={title} className="min-w-0"><p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}><Icon size={13} />{title} · {rows.length}</p><ul className="space-y-1">{rows.map((item, index) => <li key={item?._id || String(item) || index} className="rounded-md border px-2.5 py-1.5 text-[11px]" style={{ borderColor: "var(--border-color)" }}>{item?.name || "Name unavailable"}</li>)}</ul></div>)}</div> : coupon.applyTo === "all" ? <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>This coupon is eligible on all products.</p> : <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>No linked eligible items are available to display.</p>}
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-xl border" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
-        <header className="flex items-center gap-2.5 border-b px-4 py-3" style={{ borderColor: "var(--border-color)" }}><span style={{ color: "var(--accent)" }}><CalendarDays size={16} /></span><div><h2 className="text-sm font-semibold">Validity & schedule</h2><p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Availability window and current status</p></div></header>
-        <div className="grid gap-2 p-4 sm:grid-cols-2">
-          {[{ label: "Starts", value: dateTime(coupon.startDate) }, { label: "Expires", value: dateTime(coupon.endDate) }].map((item) => <div key={item.label} className="rounded-lg border p-3" style={{ borderColor: "var(--border-color)" }}><p className="text-[10px]" style={{ color: "var(--text-muted)" }}>{item.label}</p><p className="mt-1 text-[12px] font-semibold">{item.value}</p></div>)}
-          <div className="col-span-full flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5" style={{ backgroundColor: "var(--bg-tertiary)" }}><span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>Current availability</span><span className="flex items-center gap-2 text-[12px] font-semibold"><span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={statusStyle}>{status}</span>{remaining(coupon, now)}</span></div>
+      <section className="min-w-0 overflow-hidden rounded-xl border lg:col-span-5 xl:col-span-4" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
+        <header className="flex items-center gap-2 border-b px-3.5 py-2.5 sm:px-4" style={{ borderColor: "var(--border-color)" }}><span style={{ color: "var(--accent)" }}><CalendarDays size={15} /></span><h2 className="text-sm font-semibold">Validity & schedule</h2></header>
+        <div className="grid gap-2 p-3.5 sm:grid-cols-2 sm:p-4">
+          {[{ label: "Starts", value: dateTime(coupon.startDate) }, { label: "Expires", value: dateTime(coupon.endDate) }].map((item) => <div key={item.label} className="min-w-0 rounded-lg border px-2.5 py-2" style={{ borderColor: "var(--border-color)" }}><p className="text-[10px]" style={{ color: "var(--text-muted)" }}>{item.label}</p><p className="mt-0.5 break-words text-[11px] font-semibold sm:text-[12px]">{item.value}</p></div>)}
+          <div className="col-span-full flex flex-wrap items-center justify-between gap-2 rounded-lg px-2.5 py-2" style={{ backgroundColor: "var(--bg-tertiary)" }}><span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>Current availability</span><span className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold"><span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={statusStyle}>{status}</span>{remaining(coupon, now)}</span></div>
         </div>
       </section>
     </div>
