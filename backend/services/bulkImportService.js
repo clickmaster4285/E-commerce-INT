@@ -94,7 +94,7 @@ const FIELD_DEFINITIONS = [
   { key: "tax", label: "Tax (%)", group: "product", example: "0", synonyms: ["tax", "tax percent", "tax_percentage", "tax rate", "tax (%)"] },
   { key: "tag_names", label: "Tags", group: "product", example: "fast-charging|usb-c", synonyms: ["tags", "tag", "tag_names", "keywords"] },
   { key: "sku", label: "SKU", required: true, group: "variant", example: "ANK-USB-C-1M", synonyms: ["sku", "variant sku", "code", "product sku", "product code", "item code"] },
-  { key: "variant_title", label: "Variant Title", group: "variant", example: "1 metre", synonyms: ["variant title", "variant_title", "variant", "option"] },
+  { key: "variant_title", label: "Variant Title", required: true, group: "variant", example: "1 metre", synonyms: ["variant title", "variant_title", "variant name", "variant", "option"] },
   { key: "variant_description", label: "Variant Description", group: "variant", example: "1 metre black cable", synonyms: ["variant description", "variant_description", "option description", "variant details", "variant detail"] },
   { key: "selling_price", label: "Price", required: true, group: "variant", example: "1299", synonyms: ["price", "selling price", "selling_price", "sale price", "sale_price", "regular price", "unit price", "amount", "product price", "price pkr", "price (pkr)", "selling price pkr", "selling price (pkr)", "retail price"] },
   { key: "compare_at_price", label: "Compare-at Price", group: "variant", example: "1599", synonyms: ["compare at price", "compare_at_price", "compare-at price", "original price", "old price", "was price"] },
@@ -112,6 +112,7 @@ const FIELD_DEFINITIONS = [
 const EXPORT_COLUMNS = [
   { key: "name", label: "Product Name" },
   { key: "sku", label: "SKU" },
+  { key: "variant_title", label: "Variant Title" },
   { key: "selling_price", label: "Price" },
   { key: "cost_price", label: "Cost Price" },
   { key: "quantity", label: "Stock" },
@@ -167,7 +168,9 @@ const analyzeColumnMapping = (headers = []) => {
   headers.forEach((header) => {
     const label = String(header ?? "").trim();
     if (!label) return;
-    const definition = aliasIndex.get(normalizeHeader(label));
+    const normalized = normalizeHeader(label);
+    if (!normalized) return;
+    const definition = aliasIndex.get(normalized);
     if (!definition) {
       unmatchedColumns.push(label);
       return;
@@ -200,6 +203,7 @@ const analyzeMapping = (headers = [], mapping = {}) => {
   headers.forEach((header) => {
     const label = String(header ?? "").trim();
     if (!label) return;
+    if (!normalizeHeader(label)) return;
     const target = mapping[String(header)];
     if (!target || !validKeys.has(target)) {
       unmatchedColumns.push(label);
@@ -398,6 +402,7 @@ const fieldLabelFor = (key) => FIELD_DEFINITIONS.find((field) => field.key === k
 
 const ROW_ERROR_SUGGESTIONS = {
   name: "Enter the product name.",
+  variant_title: "Enter the variant title.",
   category: "Type a category name. New categories are created automatically.",
   brand: "Type a brand name. New brands are created automatically.",
   sku: "Enter a unique SKU for this row.",
@@ -657,6 +662,7 @@ const validateRows = async ({ rows = [], mapping = {}, importMode = "create_upda
       isMissingColumn(fallback) ? `${label} column is missing from your file.` : `${label} is required.`;
 
     if (isEmptyValue(record.name)) addError("name", isMissingColumn("name") ? "missing_column" : "empty", columnMissingMessage("Product Name", "name"));
+    if (isEmptyValue(record.variant_title)) addError("variant_title", isMissingColumn("variant_title") ? "missing_column" : "empty", columnMissingMessage("Variant Title", "variant_title"));
 
     const categoryId = resolveReference(record.category, lookups.categories);
     if (isEmptyValue(record.category)) {
@@ -1100,7 +1106,7 @@ const processImportJob = async (jobId) => {
 const buildExportRows = async (products = [], columns = []) => {
   const productIds = products.map((product) => product._id);
   const variants = productIds.length
-    ? await Variant.find({ product_id: { $in: productIds }, is_deleted: { $ne: true } }).select("product_id sku selling_price cost_price quantity").lean()
+    ? await Variant.find({ product_id: { $in: productIds }, is_deleted: { $ne: true } }).select("product_id sku title selling_price cost_price quantity").lean()
     : [];
   const primaryByProduct = new Map();
   variants.forEach((variant) => {
@@ -1118,6 +1124,7 @@ const buildExportRows = async (products = [], columns = []) => {
       switch (column) {
         case "name": row[column] = product.name; break;
         case "sku": row[column] = variant.sku || ""; break;
+        case "variant_title": row[column] = variant.title || ""; break;
         case "selling_price": row[column] = variant.selling_price ?? ""; break;
         case "cost_price": row[column] = variant.cost_price ?? ""; break;
         case "quantity": row[column] = variant.quantity ?? ""; break;
@@ -1201,39 +1208,29 @@ const processExportJob = async (jobId) => {
   return BulkImportJob.findById(jobId);
 };
 
+const TEMPLATE_COLUMNS = [
+  { label: "#", key: null },
+  { label: "Product name *", key: "name" },
+  { label: "Category *", key: "category" },
+  { label: "Brand *", key: "brand" },
+  { label: "Description", key: "description" },
+  { label: "SKU *", key: "sku" },
+  { label: "Variant name *", key: "variant_title" },
+  { label: "Variant description", key: "variant_description" },
+  { label: "Price *", key: "selling_price" },
+  { label: "Stock *", key: "quantity" },
+];
+
 const buildTemplate = (format = "csv") => {
-  const columns = FIELD_DEFINITIONS.map((field) => field.key);
-  const sample = {
-    name: "Sample Product",
-    description: "Optional description",
-    category: "Cables",
-    brand: "Anker",
-    status: "active",
-    tax: 0,
-    tag_names: "tag1|tag2",
-    sku: "SAMPLE-SKU-1",
-    variant_title: "Default",
-    variant_description: "Optional variant description",
-    selling_price: 1299,
-    compare_at_price: 1599,
-    cost_price: 800,
-    quantity: 10,
-    barcode: "8901234567890",
-    weight: 0.25,
-    image_url: "https://example.com/image.jpg",
-    variant_option1_name: "Colour",
-    variant_option1_value: "Black",
-    variant_option2_name: "Length",
-    variant_option2_value: "1 metre",
-  };
+  const headers = TEMPLATE_COLUMNS.map((column) => column.label);
   if (format === "xlsx") {
-    const sheet = XLSX.utils.json_to_sheet([sample], { header: columns });
+    const sheet = XLSX.utils.aoa_to_sheet([headers]);
+    sheet["!cols"] = headers.map((header) => ({ wch: Math.max(12, String(header).length + 2) }));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, sheet, "Products");
     return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
   }
-  const lines = [columns.join(","), columns.map((column) => csvCell(sample[column] ?? "")).join(",")];
-  return Buffer.from(`\uFEFF${lines.join("\r\n")}`, "utf8");
+  return Buffer.from(`\uFEFF${headers.map(csvCell).join(",")}`, "utf8");
 };
 
 module.exports = {

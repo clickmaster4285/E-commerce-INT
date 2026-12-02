@@ -11,8 +11,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   Eye,
-  FileSpreadsheet,
   Grid3x3,
   List,
   MoreVertical,
@@ -25,6 +25,7 @@ import {
   Star,
   StarOff,
   Trash2,
+  Upload,
   X,
   Settings2,
 } from "lucide-react";
@@ -40,6 +41,7 @@ import { variantApi } from "@/apis/admin/variantApi";
 import { attributeApi } from "@/apis/admin/attributeApi";
 import CategoryFormModal from "@/components/admin/CategoryFormModal";
 import ProductFormModal from "@/components/admin/ProductFormModal";
+import { ImportProductsModal, ExportProductsModal } from "@/components/admin/BulkProductModals";
 
 const DEFAULT_PRODUCTS_PER_PAGE = 10;
 
@@ -275,6 +277,8 @@ const [viewMode, setViewMode] = useState(() => {
   const [expandedVariant, setExpandedVariant] = useState(0);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [productToDelete, setProductToDelete] = useState(null);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
   const [categoryAttributes, setCategoryAttributes] = useState([]);
   const [loadingAttributes, setLoadingAttributes] = useState(false);
 
@@ -918,7 +922,8 @@ const [viewMode, setViewMode] = useState(() => {
               <button type="button" onClick={() => setViewMode("list")} aria-label={ts("action.listView")} title={ts("action.listView")} className="flex h-9 w-9 items-center justify-center rounded-lg transition" style={viewMode === "list" ? { backgroundColor: "var(--accent)", color: "var(--accent-text)" } : cardStyle}><List className="h-4 w-4" /></button>
               <button type="button" onClick={() => setViewMode("grid")} aria-label={ts("action.gridView")} title={ts("action.gridView")} className="flex h-9 w-9 items-center justify-center rounded-lg transition" style={viewMode === "grid" ? { backgroundColor: "var(--accent)", color: "var(--accent-text)" } : cardStyle}><Grid3x3 className="h-4 w-4" /></button>
             </div>
-            <button type="button" onClick={() => router.push("/admin/products/bulk")} className="flex h-9 items-center gap-2 rounded-lg border px-4 text-[13px] font-semibold transition hover:bg-row-hover" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}><FileSpreadsheet className="h-4 w-4" /> {t("page.bulk")}</button>
+            <button type="button" onClick={() => setShowImportModal(true)} className="flex h-9 items-center gap-2 rounded-lg border px-4 text-[13px] font-semibold transition hover:bg-row-hover" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}><Upload className="h-4 w-4" /> {t("page.importProducts")}</button>
+            <button type="button" onClick={() => setShowExportModal(true)} className="flex h-9 items-center gap-2 rounded-lg border px-4 text-[13px] font-semibold transition hover:bg-row-hover" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}><Download className="h-4 w-4" /> {t("page.exportProducts")}</button>
             <button type="button" onClick={openNewProduct} className="flex h-9 items-center gap-2 rounded-lg px-4 text-[13px] font-semibold transition hover:opacity-90" style={{ backgroundColor: "var(--accent)", color: "var(--accent-text)" }}><Plus className="h-4 w-4" /> {t("page.addProduct")}</button>
           </>
         }
@@ -1210,6 +1215,9 @@ const [viewMode, setViewMode] = useState(() => {
           setShowModal(false); setEditingProduct(null);
         }}
       />
+
+      <ImportProductsModal open={showImportModal} onClose={() => setShowImportModal(false)} />
+      <ExportProductsModal open={showExportModal} onClose={() => setShowExportModal(false)} />
 
       {/* ================= ADD ATTRIBUTE MODAL (PROFESSIONAL DARK STYLE) ================= */}
       {showNewAttributeModal && (

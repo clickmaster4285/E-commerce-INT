@@ -58,6 +58,25 @@ const mappingAnalysisPayload = (analysis) => ({
 // Missing required column, empty cell aur invalid value ko alag dikhana zaroori
 // hai. missingColumns sirf woh columns batata hai jo file me hain hi nahi; baqi
 // farq row-level `kind` (empty/invalid/duplicate/conflict) se aata hai.
+// Preview me aggregated field-wise error counts chahiye taake UI ek chhoti
+// summary dikha sake ("Price: 2, Stock: 1") bina saari rows client par bheje.
+const buildPreviewErrorSummary = (rows = []) => {
+  const byField = new Map();
+  rows.forEach((item) => {
+    (item.rowErrors || []).forEach((error) => {
+      const field = error.field || "other";
+      const entry = byField.get(field) || {
+        field,
+        label: error.fieldLabel || fieldLabelFor(field),
+        count: 0,
+      };
+      entry.count += 1;
+      byField.set(field, entry);
+    });
+  });
+  return [...byField.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+};
+
 const buildValidationMeta = (validation, mapping = {}) => {
   const rows = validation?.rows || [];
   const missingColumns = missingRequiredFields(mapping)
@@ -71,6 +90,7 @@ const buildValidationMeta = (validation, mapping = {}) => {
   const summary = validation?.summary || {};
   return {
     missingColumns,
+    errorSummary: buildPreviewErrorSummary(rows),
     autoCreateSummary: {
       categories: summary.autoCreateCategories || 0,
       brands: summary.autoCreateBrands || 0,

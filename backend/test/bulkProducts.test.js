@@ -96,7 +96,7 @@ test("analyzeColumnMapping reports unknown columns and missing required fields",
   assert.deepEqual(analysis.unmatchedColumns, ["Color", "Warranty", "Notes"]);
   assert.deepEqual(
     analysis.missingRequiredFields.map((field) => field.key),
-    ["category", "brand", "sku", "quantity"]
+    ["category", "brand", "sku", "variant_title", "quantity"]
   );
 });
 
@@ -151,13 +151,31 @@ test("parseUploadedFile reads XLSX content", () => {
   assert.equal(parsed.rows[0].Name, "A");
 });
 
-test("buildTemplate returns CSV and XLSX buffers containing required columns", () => {
-  const csv = service.buildTemplate("csv").toString("utf8");
-  const xlsx = service.buildTemplate("xlsx");
-  assert.match(csv, /name/);
-  assert.match(csv, /sku/);
-  assert.match(csv, /selling_price/);
-  assert.ok(xlsx.length > 100);
+test("buildTemplate returns only the fixed header row", () => {
+  const expected = [
+    "#", "Product name *", "Category *", "Brand *", "Description",
+    "SKU *", "Variant name *", "Variant description", "Price *", "Stock *",
+  ];
+  const csv = service.buildTemplate("csv").toString("utf8").replace(/^\uFEFF/, "");
+  const csvRows = csv.split(/\r?\n/);
+  assert.equal(csvRows.length, 1);
+  assert.deepEqual(csvRows[0].split(","), expected);
+
+  const workbook = XLSX.read(service.buildTemplate("xlsx"), { type: "buffer" });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+  assert.deepEqual(matrix, [expected]);
+
+  const mapping = service.autoDetectMapping(expected);
+  assert.equal(mapping["Product name *"], "name");
+  assert.equal(mapping["Category *"], "category");
+  assert.equal(mapping["Brand *"], "brand");
+  assert.equal(mapping["SKU *"], "sku");
+  assert.equal(mapping["Variant name *"], "variant_title");
+  assert.equal(mapping["Variant description"], "variant_description");
+  assert.equal(mapping["Price *"], "selling_price");
+  assert.equal(mapping["Stock *"], "quantity");
+  assert.equal(mapping["#"], undefined);
 });
 
 test("csvCell prevents formula injection and escapes quotes", () => {
@@ -183,7 +201,7 @@ test("validateRows (preview path) does not create products", async (t) => {
     await Brand.create({ name: "Brand", brand_code: "BR" });
   });
 
-  const rows = [{ "Product Name": "Test", SKU: "S1", Price: "10", Stock: "2", Category: "Cat", Brand: "Brand" }];
+  const rows = [{ "Product Name": "Test", SKU: "S1", "Variant Title": "Default", Price: "10", Stock: "2", Category: "Cat", Brand: "Brand" }];
   const mapping = service.autoDetectMapping(Object.keys(rows[0]));
   const validation = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
 
@@ -201,8 +219,8 @@ test("processImportJob imports valid rows and marks the job completed", async (t
   });
 
   const rows = [
-    ["Product Name", "SKU", "Price", "Stock", "Category", "Brand"],
-    ["Imported Product", "SKU-IMP-1", "25.5", "4", "Cat", "Brand"],
+    ["Product Name", "SKU", "Variant Title", "Price", "Stock", "Category", "Brand"],
+    ["Imported Product", "SKU-IMP-1", "Default", "25.5", "4", "Cat", "Brand"],
   ];
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Products");
@@ -241,13 +259,13 @@ test("validateRows flags missing values and invalid numbers, and marks new refer
     await Brand.create({ name: "Brand", brand_code: "BR" });
   });
 
-  const rows = [{ "Product Name": "", SKU: "", Price: "abc", Stock: "1.5", Category: "Nope", Brand: "Nope" }];
+  const rows = [{ "Product Name": "", SKU: "", "Variant Title": "", Price: "abc", Stock: "1.5", Category: "Nope", Brand: "Nope" }];
   const mapping = service.autoDetectMapping(Object.keys(rows[0]));
   const validation = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
   const fields = validation.rows[0].rowErrors.map((error) => error.field);
   // SKU is auto-generated when column exists but value is empty (new behavior),
-  // so we only check for name, price, and quantity errors
-  for (const field of ["name", "selling_price", "quantity"]) {
+  // so we only check for name, variant title, price, and quantity errors
+  for (const field of ["name", "variant_title", "selling_price", "quantity"]) {
     assert.ok(fields.includes(field), `expected error for ${field}`);
   }
   // SKU should not have an error - it will be auto-generated
@@ -273,7 +291,7 @@ test("validateRows distinguishes missing column, empty cell and invalid value", 
     await Brand.create({ name: "Brand", brand_code: "BR" });
   });
 
-  const base = { "Product Name": "A", SKU: "A-1", Stock: "1", Category: "Cat", Brand: "Brand" };
+  const base = { "Product Name": "A", SKU: "A-1", "Variant Title": "Default", Stock: "1", Category: "Cat", Brand: "Brand" };
   const missingPrice = await runWithStore(storeId, () => service.validateRows({
     rows: [base],
     mapping: service.autoDetectMapping(Object.keys(base)),
@@ -306,7 +324,7 @@ test("validateRows applies inline corrections, clears errors and marks corrected
     await Brand.create({ name: "Brand", brand_code: "BR" });
   });
 
-  const rows = [{ "Product Name": "Corrected", SKU: "COR-1", Price: "10", Stock: "2", Category: "Nope", Brand: "Brand" }];
+  const rows = [{ "Product Name": "Corrected", SKU: "COR-1", "Variant Title": "Default", Price: "10", Stock: "2", Category: "Nope", Brand: "Brand" }];
   const mapping = service.autoDetectMapping(Object.keys(rows[0]));
   const validation = await runWithStore(storeId, () => service.validateRows({
     rows,
@@ -332,8 +350,8 @@ test("validateRows re-checks duplicate SKUs after corrections", async (t) => {
   });
 
   const rows = [
-    { "Product Name": "A", SKU: "DUP", Price: "10", Stock: "1", Category: "Cat", Brand: "Brand" },
-    { "Product Name": "B", SKU: "DUP", Price: "10", Stock: "1", Category: "Cat", Brand: "Brand" },
+    { "Product Name": "A", SKU: "DUP", "Variant Title": "Default", Price: "10", Stock: "1", Category: "Cat", Brand: "Brand" },
+    { "Product Name": "B", SKU: "DUP", "Variant Title": "Default", Price: "10", Stock: "1", Category: "Cat", Brand: "Brand" },
   ];
   const mapping = service.autoDetectMapping(Object.keys(rows[0]));
 
@@ -373,7 +391,7 @@ test("validateRows rejects category/brand IDs that belong to another store", asy
   });
 
   const rows = [{
-    "Product Name": "Cross Store", SKU: "CROSS-1", Price: "10", Stock: "1",
+    "Product Name": "Cross Store", SKU: "CROSS-1", "Variant Title": "Default", Price: "10", Stock: "1",
     Category: foreignCategoryId, Brand: "Store B Brand",
   }];
   const mapping = service.autoDetectMapping(Object.keys(rows[0]));
@@ -392,8 +410,8 @@ test("processImportJob imports rows using saved corrections", async (t) => {
   });
 
   const rows = [
-    ["Product Name", "SKU", "Price", "Stock", "Category", "Brand"],
-    ["Corrected Product", "SKU-COR-1", "15", "3", "Missing Category", "Brand"],
+    ["Product Name", "SKU", "Variant Title", "Price", "Stock", "Category", "Brand"],
+    ["Corrected Product", "SKU-COR-1", "Default", "15", "3", "Missing Category", "Brand"],
   ];
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Products");
@@ -452,9 +470,9 @@ test("processImportJob auto-creates categories/brands and stores new variant fie
   if (!connected) return t.skip("MongoMemoryServer unavailable");
   const storeId = new mongoose.Types.ObjectId();
   const rows = [
-    ["Product Name", "SKU", "Price", "Stock", "Category", "Brand", "Barcode", "Weight", "Compare-at Price", "Variant Description", "Variant Option 1 Name", "Variant Option 1 Value", "Image URL"],
-    ["Auto Product", "AUTO-1", "99", "5", "Fresh Category", "Fresh Brand", "1234567890", "0.4", "129", "Variant desc", "Colour", "Black", "https://example.com/a.jpg"],
-    ["Auto Product 2", "AUTO-2", "50", "2", "Fresh Category", "Fresh Brand", "", "", "", "", "", "", ""],
+    ["Product Name", "SKU", "Variant Title", "Price", "Stock", "Category", "Brand", "Barcode", "Weight", "Compare-at Price", "Variant Description", "Variant Option 1 Name", "Variant Option 1 Value", "Image URL"],
+    ["Auto Product", "AUTO-1", "Default", "99", "5", "Fresh Category", "Fresh Brand", "1234567890", "0.4", "129", "Variant desc", "Colour", "Black", "https://example.com/a.jpg"],
+    ["Auto Product 2", "AUTO-2", "Second", "50", "2", "Fresh Category", "Fresh Brand", "", "", "", "", "", "", ""],
   ];
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Products");
@@ -504,9 +522,9 @@ test("processImportJob skips invalid rows and imports the rest (partial import)"
   });
 
   const rows = [
-    ["Product Name", "SKU", "Price", "Stock", "Category", "Brand"],
-    ["Good Product", "PART-1", "10", "1", "Cat", "Brand"],
-    ["Bad Product", "PART-2", "not-a-number", "1", "Cat", "Brand"],
+    ["Product Name", "SKU", "Variant Title", "Price", "Stock", "Category", "Brand"],
+    ["Good Product", "PART-1", "Default", "10", "1", "Cat", "Brand"],
+    ["Bad Product", "PART-2", "Default", "not-a-number", "1", "Cat", "Brand"],
   ];
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Products");
@@ -553,10 +571,10 @@ test("processImportJob imports 10, 100, 500 and 1000 rows with normalized status
         await Brand.create({ name: "Brand", brand_code: "BR" });
       });
 
-      const rows = [["Product Name", "SKU", "Price", "Stock", "Category", "Brand", "Status"]];
+      const rows = [["Product Name", "SKU", "Variant Title", "Price", "Stock", "Category", "Brand", "Status"]];
       for (let index = 0; index < count; index += 1) {
         const status = index % 3 === 0 ? "Active" : index % 3 === 1 ? "Inactive" : "Draft";
-        rows.push([`Bulk Product ${count}-${index}`, `SKU-${count}-${index}`, "25", "4", "Cat", "Brand", status]);
+        rows.push([`Bulk Product ${count}-${index}`, `SKU-${count}-${index}`, "Default", "25", "4", "Cat", "Brand", status]);
       }
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Products");
@@ -675,6 +693,7 @@ test("validateRows handles a 1000-row file without dropping rows", async (t) => 
   const rows = Array.from({ length: 1000 }, (_, index) => ({
     "Product Name": `Product ${index}`,
     SKU: `BULK-${index}`,
+    "Variant Title": "Default",
     Price: "10",
     Stock: "1",
     Category: "Cat",
@@ -695,7 +714,7 @@ test("buildErrorReportRows includes row, name, SKU, field and suggestion", async
     await Brand.create({ name: "Brand", brand_code: "BR" });
   });
 
-  const rows = [{ "Product Name": "Bad Price", SKU: "BAD-1", Price: "abc", Stock: "1", Category: "Cat", Brand: "Brand" }];
+  const rows = [{ "Product Name": "Bad Price", SKU: "BAD-1", "Variant Title": "Default", Price: "abc", Stock: "1", Category: "Cat", Brand: "Brand" }];
   const mapping = service.autoDetectMapping(Object.keys(rows[0]));
   const validation = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
   const matrix = service.buildErrorReportRows({ rows: validation.rows, rowErrors: validation.rowErrors });
