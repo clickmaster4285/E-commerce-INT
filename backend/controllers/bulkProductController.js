@@ -76,6 +76,7 @@ const buildPreviewErrorSummary = (rows = []) => {
     if (!(item.rowErrors || []).length) return;
     const rowReference = {
       row: item.row,
+      displayNumber: item.displayNumber,
       page: Math.floor(invalidRowIndex / 50) + 1,
     };
     invalidRowIndex += 1;
@@ -133,6 +134,7 @@ const assertRequiredColumns = (mapping) => {
 
 const rowPreviewDto = (item) => ({
   row: item.row,
+  displayNumber: item.displayNumber,
   manual: Boolean(item.manual),
   manualId: item.manualId || null,
   values: item.record,

@@ -289,9 +289,12 @@ const buildLookups = async () => {
     });
     return map;
   };
+  const byId = (list) => new Map(list.map((item) => [String(item._id), item.name]));
   return {
     categories: byName(categories, "category_code"),
     brands: byName(brands, "brand_code"),
+    categoryNames: byId(categories),
+    brandNames: byId(brands),
   };
 };
 
@@ -451,6 +454,7 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
     return {
       row,
       rowNumber,
+      displayNumber: index + 1,
       record,
       correctedFields,
       rawValues: buildRawValues(row, mapping, rowCorrections),
@@ -471,6 +475,7 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
     const rawValues = { ...record };
     prepared.push({
       row: {}, rowNumber, record, correctedFields, rawValues,
+      displayNumber: rows.length + index + 1,
       manual: true, manualId,
     });
   });
@@ -497,12 +502,55 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
       existingMap.set(String(variant.sku).toLowerCase(), variant);
     });
   }
+  const existingProductIds = [...new Set([...existingMap.values()].map((variant) => String(variant.product_id)))];
+  const existingProducts = existingProductIds.length
+    ? await Product.find({ _id: { $in: existingProductIds }, is_deleted: { $ne: true } }).lean()
+    : [];
+  const existingProductMap = new Map(existingProducts.map((product) => [String(product._id), product]));
+  const existingTagIds = [...new Set(existingProducts.flatMap((product) => (product.tag_ids || []).map(String)))];
+  const existingTags = existingTagIds.length
+    ? await Tag.find({ _id: { $in: existingTagIds } }).select("name").lean()
+    : [];
+  const existingTagNames = new Map(existingTags.map((tag) => [String(tag._id), tag.name]));
 
   for (const item of prepared) {
-    const { record, rawValues, rowNumber, correctedFields, manual, manualId } = item;
+    const { record, rawValues, rowNumber, displayNumber, correctedFields, manual, manualId } = item;
     const rowErrors = [];
     const autoCreate = {};
     const sku = normalizeSku(record.sku);
+    const existing = sku ? existingMap.get(sku.toLowerCase()) || null : null;
+    const existingProduct = existing ? existingProductMap.get(String(existing.product_id)) : null;
+
+    if (existing && existingProduct) {
+      const attributes = existing.attributes || {};
+      const existingValues = {
+        name: existingProduct.name,
+        description: existingProduct.description || "",
+        category: lookups.categoryNames.get(String(existingProduct.category_id)) || String(existingProduct.category_id || ""),
+        brand: lookups.brandNames.get(String(existingProduct.brand_id)) || String(existingProduct.brand_id || ""),
+        status: existingProduct.status || "active",
+        tax: existingProduct.tax ?? 0,
+        tag_names: (existingProduct.tag_ids || []).map((id) => existingTagNames.get(String(id))).filter(Boolean),
+        variant_title: existing.title,
+        variant_description: existing.description || "",
+        selling_price: existing.selling_price,
+        cost_price: existing.cost_price,
+        quantity: existing.quantity,
+        compare_at_price: attributes.compare_at_price,
+        weight: attributes.weight,
+        barcode: attributes.barcode,
+        image_url: attributes.image_url,
+        variant_option1_name: attributes.option1_name,
+        variant_option1_value: attributes.option1_value,
+        variant_option2_name: attributes.option2_name,
+        variant_option2_value: attributes.option2_value,
+      };
+      Object.entries(existingValues).forEach(([key, value]) => {
+        if (value === undefined || correctedFields.has(key) || !isEmptyValue(record[key])) return;
+        record[key] = value;
+        rawValues[key] = Array.isArray(value) ? value.join("|") : value;
+      });
+    }
     const name = normalizeSku(record.name);
 
     const addError = (field, kind, message, suggested) => {
@@ -592,11 +640,11 @@ const validateRows = async ({ rows = [], mapping = {}, corrections = {} }) => {
       addError("image_url", "invalid", "Image URL must start with http:// or https://.");
     }
 
-    const existing = sku ? existingMap.get(sku.toLowerCase()) || null : null;
     const action = existing ? "update" : "create";
 
     results.push({
       row: rowNumber,
+      displayNumber,
       manual: Boolean(manual),
       manualId: manualId || null,
       record: {

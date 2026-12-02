@@ -396,13 +396,27 @@ test("SKU preview and final import agree for existing, new, and duplicate spread
   ];
   const rows = data.map((values) => Object.fromEntries(headers.map((header, index) => [header, values[index]])));
   const mapping = service.autoDetectMapping(headers);
+  const existingOnlyRow = Object.fromEntries(headers.map((header) => [header, ""]));
+  existingOnlyRow.SKU = "SKU 1";
+  const hydratedPreview = await runWithStore(storeId, () => service.validateRows({
+    rows: [existingOnlyRow],
+    mapping,
+  }));
+  assert.equal(hydratedPreview.summary.validRows, 1);
+  assert.equal(hydratedPreview.rows[0].displayNumber, 1);
+  assert.equal(hydratedPreview.rows[0].record.name, "Original Product");
+  assert.equal(hydratedPreview.rows[0].record.variant_title, "Original Variant");
+  assert.equal(hydratedPreview.rows[0].record.selling_price, 10);
+  assert.equal(hydratedPreview.rows[0].record.quantity, 1);
 
   const preview = await runWithStore(storeId, () => service.validateRows({ rows, mapping }));
   assert.equal(preview.summary.validRows, 2);
   assert.equal(preview.summary.invalidRows, 2);
   assert.equal(preview.rows[0].action, "update");
+  assert.equal(preview.rows[0].displayNumber, 1);
   assert.equal(preview.rows[0].existingProductId, String(seeded.product._id));
   assert.equal(preview.rows[1].action, "create");
+  assert.equal(preview.rows[1].displayNumber, 2);
   assert.equal(preview.rows[2].rowErrors.some((error) => error.field === "sku"), true);
   assert.equal(preview.rows[3].rowErrors.some((error) => error.field === "sku"), true);
 

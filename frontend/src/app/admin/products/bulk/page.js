@@ -615,7 +615,7 @@ function BulkProductsView() {
                               onClick={() => jumpToErrorRow(reference)}
                               className="rounded-sm underline decoration-danger/40 underline-offset-2 hover:text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
                             >
-                              {t("preview.rowReference", { row: reference.row })}
+                              {t("preview.rowReference", { row: reference.displayNumber ?? reference.row })}
                             </button>
                           ))}
                           {item.rows.length > 3 ? <span>+{item.rows.length - 3}</span> : null}
@@ -632,6 +632,19 @@ function BulkProductsView() {
               {t("preview.allValid")}
             </p>
           ) : null}
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {[
+              { label: t("confirm.newProducts"), count: summary.newProducts || 0, tone: "text-accent" },
+              { label: t("confirm.toUpdate"), count: summary.productsToUpdate || 0, tone: "text-warning" },
+              { label: t("confirm.invalidProductsSummary"), count: invalidRows, tone: "text-danger-text" },
+            ].map((item) => (
+              <div key={item.label} className="rounded-lg border border-line bg-card px-3 py-2">
+                <p className="text-[11px] text-fg-muted">{item.label}</p>
+                <p className={`mt-0.5 text-[18px] font-semibold tabular-nums ${item.tone}`}>{item.count}</p>
+              </div>
+            ))}
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("preview.filterLabel")}>
@@ -719,7 +732,7 @@ function BulkProductsView() {
             <table className="w-full min-w-[2000px] table-fixed border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:normal-case [&_th]:tracking-normal">
               <TableHead>
                 <Th className="!w-[56px] !px-3 !py-3 normal-case tracking-normal">{t("table.row")}</Th>
-                <Th className="!w-[140px] !px-3 !py-3 normal-case tracking-normal">{t("table.action")}</Th>
+                <Th className="!w-[150px] !px-3 !py-3 normal-case tracking-normal">{t("table.status")}</Th>
                 {tableColumns.map((column) => (
                   <Th key={column.key} className={`${column.width} !px-3 !py-3 whitespace-normal normal-case tracking-normal`}>
                     <span className="inline-flex min-w-0 items-center gap-1">
@@ -750,27 +763,32 @@ function BulkProductsView() {
                           title={issues ? t("preview.rowIssues", { count: issues }) : undefined}
                         >
                           {issues ? <AlertTriangle size={12} aria-hidden="true" /> : null}
-                          {row.row}
+                          {row.displayNumber}
                         </span>
+                        {row.manual ? (
+                          <button
+                            type="button"
+                            aria-label={t("preview.removeProduct")}
+                            title={t("preview.removeProduct")}
+                            onClick={() => removeManualProduct(row.manualId)}
+                            disabled={manualBusy || saving || importStarted}
+                            className="ms-1 inline-flex h-8 w-8 items-center justify-center rounded-md text-fg-muted transition hover:bg-danger-soft hover:text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+                          >
+                            <Trash2 size={15} aria-hidden="true" />
+                          </button>
+                        ) : null}
                       </Td>
                       <Td className="align-top">
-                        <div className="flex min-h-9 items-center justify-between gap-2">
-                          <span className={`inline-flex h-7 items-center rounded-md px-2 text-[11px] font-semibold ${
-                            row.action === "update" ? "bg-accent-soft text-accent" : "bg-subtle text-fg-secondary"
+                        <div className="flex min-h-9 flex-wrap items-center gap-1.5">
+                          <span className={`inline-flex min-h-7 items-center rounded-md px-2 text-[11px] font-semibold ${
+                            row.existing ? "bg-warning-soft text-warning" : "bg-accent-soft text-accent"
                           }`}>
-                            {t(row.action === "update" ? "table.willUpdate" : "table.willCreate")}
+                            {t(row.existing ? "preview.statusAlreadyExists" : "preview.statusNewProduct")}
                           </span>
-                          {row.manual ? (
-                            <button
-                              type="button"
-                              aria-label={t("preview.removeProduct")}
-                              title={t("preview.removeProduct")}
-                              onClick={() => removeManualProduct(row.manualId)}
-                              disabled={manualBusy || saving || importStarted}
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fg-muted transition hover:bg-danger-soft hover:text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
-                            >
-                              <Trash2 size={15} aria-hidden="true" />
-                            </button>
+                          {issues > 0 ? (
+                            <span className="inline-flex min-h-7 items-center rounded-md bg-danger-soft/60 px-2 text-[11px] font-semibold text-danger-text">
+                              {t("preview.statusInvalid")}
+                            </span>
                           ) : null}
                         </div>
                       </Td>
