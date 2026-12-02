@@ -1,6 +1,5 @@
 const mongoose = require("mongoose");
 const Coupon = require("../models/Coupon");
-const CouponUsage = require("../models/CouponUsage");
 const Product = require("../models/Product");
 const Variant = require("../models/Variant");
 const Category = require("../models/Category");
@@ -18,7 +17,7 @@ const fail = (res, error) => {
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const pick = (body) => {
   const data = {};
-  for (const key of ["code", "name", "description", "type", "value", "maxDiscountAmount", "minOrderAmount", "buyQuantity", "getQuantity", "applyTo", "productIds", "categoryIds", "brandIds", "startDate", "endDate", "usageLimit", "perCustomerLimit", "visibility", "isActive"]) {
+  for (const key of ["code", "name", "description", "type", "value", "maxDiscountAmount", "minOrderAmount", "buyQuantity", "getQuantity", "applyTo", "productIds", "categoryIds", "brandIds", "startDate", "endDate", "visibility", "isActive"]) {
     if (body[key] !== undefined) data[key] = body[key];
   }
   if (data.code != null) data.code = String(data.code).trim().toUpperCase();
@@ -41,8 +40,8 @@ function validateInput(data) {
   if (data.applyTo === "brands" && (!data.brandIds || !data.brandIds.length)) throw Object.assign(new Error("Choose at least one brand."), { status: 400 });
   for (const key of ["productIds", "categoryIds", "brandIds"]) if (data[key]?.some((id) => !mongoose.isValidObjectId(id))) throw Object.assign(new Error("One or more selected targets are invalid."), { status: 400 });
   if (data.startDate && data.endDate && new Date(data.endDate) <= new Date(data.startDate)) throw Object.assign(new Error("Expiry must be later than the start date."), { status: 400 });
-  for (const key of ["value", "maxDiscountAmount", "minOrderAmount", "buyQuantity", "getQuantity", "usageLimit", "perCustomerLimit"]) if (data[key] != null && (!Number.isFinite(Number(data[key])) || Number(data[key]) < 0)) throw Object.assign(new Error(key + " must be a non-negative number."), { status: 400 });
-  for (const key of ["buyQuantity", "getQuantity", "usageLimit", "perCustomerLimit"]) if (data[key] != null && Number(data[key]) < 1) throw Object.assign(new Error(key + " must be at least 1."), { status: 400 });
+  for (const key of ["value", "maxDiscountAmount", "minOrderAmount", "buyQuantity", "getQuantity"]) if (data[key] != null && (!Number.isFinite(Number(data[key])) || Number(data[key]) < 0)) throw Object.assign(new Error(key + " must be a non-negative number."), { status: 400 });
+  for (const key of ["buyQuantity", "getQuantity"]) if (data[key] != null && Number(data[key]) < 1) throw Object.assign(new Error(key + " must be at least 1."), { status: 400 });
   for (const key of ["startDate", "endDate"]) if (data[key] !== undefined && Number.isNaN(new Date(data[key]).getTime())) throw Object.assign(new Error(key + " must be a valid date."), { status: 400 });
 }
 
@@ -67,6 +66,7 @@ exports.create = async (req, res) => {
     if (!data.code || !data.name || !data.type || !data.startDate || !data.endDate) throw Object.assign(new Error("Code, name, type, start date, and expiry date are required."), { status: 400 });
     if (data.type === "free_shipping" || data.type === "buy_x_get_y") data.value = 0;
     if (data.visibility === undefined) data.visibility = "public";
+    if (data.isActive === undefined) data.isActive = true;
     data.createdBy = req.user._id;
     const coupon = await Coupon.create(data);
     res.status(201).json({ success: true, data: coupon });
@@ -81,12 +81,11 @@ exports.list = async (req, res) => {
     if (req.query.search) filter.$and = [{ $or: [{ code: { $regex: escapeRegex(req.query.search), $options: "i" } }, { name: { $regex: escapeRegex(req.query.search), $options: "i" } }] }];
     if (req.query.status === "active") Object.assign(filter, { isActive: true, startDate: { $lte: now }, endDate: { $gte: now } });
     if (req.query.status === "inactive") (filter.$and ||= []).push({ $or: [{ isActive: false }, { startDate: { $gt: now } }, { endDate: { $lt: now } }] });
-    const [data, total, usage] = await Promise.all([
+    const [data, total] = await Promise.all([
       Coupon.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
       Coupon.countDocuments(filter),
-      CouponUsage.aggregate([{ $match: { status: "redeemed" } }, { $group: { _id: null, redemptions: { $sum: 1 }, discount: { $sum: "$discount_amount" } } }]),
     ]);
-    const stats = { total: await Coupon.countDocuments({ isArchived: false }), active: await Coupon.countDocuments({ isArchived: false, isActive: true, startDate: { $lte: now }, endDate: { $gte: now } }), totalRedemptions: usage[0]?.redemptions || 0, totalDiscountGiven: usage[0]?.discount || 0 };
+    const stats = { total: await Coupon.countDocuments({ isArchived: false }), active: await Coupon.countDocuments({ isArchived: false, isActive: true, startDate: { $lte: now }, endDate: { $gte: now } }) };
     res.json({ success: true, data, stats, pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) } });
   } catch (error) { fail(res, error); }
 };
@@ -130,18 +129,6 @@ exports.setStatus = async (req, res) => {
 exports.archive = async (req, res) => {
   try { if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Coupon not found." }); const coupon = await Coupon.findOneAndUpdate({ _id: req.params.id, isArchived: false }, { $set: { isArchived: true, isActive: false, updatedBy: req.user._id }, $inc: { configVersion: 1 } }, { returnDocument: "after" }); if (!coupon) return res.status(404).json({ success: false, message: "Coupon not found." }); res.json({ success: true, data: coupon }); }
   catch (error) { fail(res, error); }
-};
-
-exports.redemptions = async (req, res) => {
-  try { if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Coupon not found." }); const usages = await CouponUsage.find({ coupon_id: req.params.id }).populate("user_id", "name email").populate("order_id", "order_number total status").sort({ createdAt: -1 }).limit(200).lean(); res.json({ success: true, data: usages }); }
-  catch (error) { fail(res, error); }
-};
-
-exports.analytics = async (req, res) => {
-  try {
-    const rows = await CouponUsage.aggregate([{ $match: { status: "redeemed" } }, { $group: { _id: "$coupon_id", redemptions: { $sum: 1 }, discount: { $sum: "$discount_amount" } } }]);
-    res.json({ success: true, data: rows });
-  } catch (error) { fail(res, error); }
 };
 
 exports.targetOptions = async (req, res) => {
@@ -244,7 +231,7 @@ exports.validate = async (req, res) => {
     const { calculateShipping } = require("./shippingController");
     const shippingQuote = hasFreeShippingDeal ? { fee: 0 } : await calculateShipping({ items: shippingItems, method: shippingMethod, subtotal });
     const shipping = Number(shippingQuote?.fee) || 0;
-    const couponResult = await validateCoupon({ storeId: req.store?._id, userId: req.user._id, code: req.body?.code, lines, subtotal, shipping });
+    const couponResult = await validateCoupon({ code: req.body?.code, lines, subtotal, shipping });
     const { coupon, discount } = couponResult;
     const tax = Math.round(lines.reduce((sum, line, index) => sum + line.price * line.qty * ((Number(pricingLines[index].product.tax) || 0) / 100), 0));
     res.json({ success: true, data: {
@@ -270,7 +257,7 @@ exports.available = async (_req, res) => {
   try {
     const now = new Date();
     const data = await Coupon.find({ isArchived: false, isActive: true, visibility: "public", startDate: { $lte: now }, endDate: { $gte: now } })
-      .select("code name description type value buyQuantity getQuantity applyTo productIds categoryIds brandIds minOrderAmount maxDiscountAmount startDate endDate usageLimit usageCount perCustomerLimit")
+      .select("code name description type value buyQuantity getQuantity applyTo productIds categoryIds brandIds minOrderAmount maxDiscountAmount startDate endDate")
       .populate("productIds", "name primary_image")
       .populate("categoryIds", "name")
       .populate("brandIds", "name")

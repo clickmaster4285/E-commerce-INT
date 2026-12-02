@@ -1,5 +1,4 @@
 const Coupon = require("../models/Coupon");
-const CouponUsage = require("../models/CouponUsage");
 const roundMoney = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 const refId = (value) => String(value?._id || value || "");
 const refName = (value) => String(value?.name || "");
@@ -85,13 +84,11 @@ function calculateCouponDiscount(coupon, lines, shipping) {
   return roundMoney(Math.min(eligibleSubtotal, Math.max(0, amount)));
 }
 
-async function validateCoupon({ storeId, userId, code, lines, subtotal, shipping = 0, session }) {
+async function validateCoupon({ code, lines, subtotal, shipping = 0 }) {
   const normalized = String(code || "").trim().toUpperCase();
   if (!normalized) throw Object.assign(new Error("Enter a coupon code."), { status: 400, code: "COUPON_CODE_REQUIRED" });
   const now = new Date();
-  const query = Coupon.findOne({ code: normalized, isArchived: false });
-  if (session) query.session(session);
-  const coupon = await query;
+  const coupon = await Coupon.findOne({ code: normalized, isArchived: false });
   if (!coupon) throw Object.assign(new Error("This coupon is not available."), { status: 400, code: "COUPON_INVALID" });
   if (!coupon.isActive || coupon.startDate > now || coupon.endDate < now) throw Object.assign(new Error("This coupon is inactive or expired."), { status: 400, code: "COUPON_INACTIVE" });
   const eligibility = getEligibility(coupon, lines);
@@ -109,11 +106,6 @@ async function validateCoupon({ storeId, userId, code, lines, subtotal, shipping
       details: eligibility,
     });
   }
-  let usageQuery = CouponUsage.countDocuments({ coupon_id: coupon._id, user_id: userId, status: "redeemed" });
-  if (session) usageQuery = usageQuery.session(session);
-  const usedByCustomer = await usageQuery;
-  if (coupon.perCustomerLimit && usedByCustomer >= coupon.perCustomerLimit) throw Object.assign(new Error("You have reached the usage limit for this coupon."), { status: 400, code: "COUPON_CUSTOMER_LIMIT" });
-  if (coupon.usageLimit != null && coupon.usageCount >= coupon.usageLimit) throw Object.assign(new Error("This coupon has reached its total usage limit."), { status: 400, code: "COUPON_USAGE_LIMIT" });
   const discount = roundMoney(coupon.type === "free_shipping"
     ? Math.min(Math.max(0, Number(shipping) || 0), calculateCouponDiscount(coupon, lines, shipping))
     : Math.min(eligibility.eligibleSubtotal, calculateCouponDiscount(coupon, lines, shipping)));
@@ -128,15 +120,3 @@ async function validateCoupon({ storeId, userId, code, lines, subtotal, shipping
 }
 
 module.exports = { validateCoupon, calculateCouponDiscount };
-
-async function reverseCouponUsage({ orderId, reason }) {
-  const usage = await CouponUsage.findOneAndUpdate(
-    { order_id: orderId, status: "redeemed" },
-    { $set: { status: "reversed", reversedAt: new Date(), reversalReason: String(reason || "order cancelled") } },
-    { returnDocument: "after" },
-  );
-  if (!usage) return false;
-  await Coupon.updateOne({ _id: usage.coupon_id, usageCount: { $gt: 0 } }, { $inc: { usageCount: -1 } });
-  return true;
-}
-module.exports.reverseCouponUsage = reverseCouponUsage;

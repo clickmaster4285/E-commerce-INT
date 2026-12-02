@@ -83,8 +83,6 @@ function explainCoupon(coupon) {
   }
   if (coupon.type === "free_shipping") lines.push("This voucher provides free shipping on eligible orders.");
   if (coupon.maxDiscountAmount != null) lines.push(`Maximum discount: Rs. ${Number(coupon.maxDiscountAmount).toLocaleString()}.`);
-  if (coupon.usageLimit != null) lines.push(`${Math.max(0, Number(coupon.usageLimit) - Number(coupon.usageCount || 0))} total uses remaining.`);
-  if (coupon.perCustomerLimit != null) lines.push(`Limit ${coupon.perCustomerLimit} use${Number(coupon.perCustomerLimit) === 1 ? "" : "s"} per customer.`);
   if (coupon.applyTo !== "all") lines.push(`This voucher applies only to selected ${coupon.applyTo}. Add eligible items to your cart to use it.`);
   if (coupon.endDate) lines.push(`Expires ${new Date(coupon.endDate).toLocaleDateString()}.`);
   if (!lines.length) lines.push("Add products to your cart and enter this code at checkout to use the voucher.");
@@ -158,12 +156,6 @@ export function CheckoutVoucherList({ vouchers, checks, hasCart, appliedCode, on
       } else if (errorCode === "COUPON_NOT_APPLICABLE") {
         state = "Not applicable";
         explanation = "Voucher Not Applicable — this voucher cannot be applied because your cart does not contain any eligible products.";
-      } else if (errorCode === "COUPON_CUSTOMER_LIMIT") {
-        state = "Already used";
-        explanation = "You have reached this voucher's usage limit.";
-      } else if (errorCode === "COUPON_USAGE_LIMIT") {
-        state = "Unavailable";
-        explanation = "This voucher has reached its total usage limit.";
       } else if (errorCode === "COUPON_INACTIVE") {
         const expired = coupon.endDate && new Date(coupon.endDate) < new Date();
         state = expired ? "Expired" : "Not active yet";
@@ -354,7 +346,7 @@ export function VoucherCard({ coupon, featured = false, hot = false, cartItems =
     </div>
     <div className="voucher-ticket-details flex min-w-0 flex-1 flex-col p-3 sm:p-3.5">
       <div className="flex items-start justify-between gap-2"><div className="min-w-0"><h2 className="line-clamp-1 text-[0.9375rem] font-semibold leading-5 text-user-fg">{couponName(coupon)}</h2>{coupon.description && <p className="mt-0.5 line-clamp-2 text-xs leading-4 text-user-fg-secondary">{displayValue(coupon.description)}</p>}</div><span className="max-w-[42%] shrink-0 truncate rounded-full bg-user-hover px-2 py-0.5 text-[0.625rem] font-medium text-user-fg-secondary">{scope}</span></div>
-      <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[0.625rem] leading-4 text-user-fg-secondary">{minSpend > 0 && <span>Min. eligible spend {money(minSpend)}</span>}{coupon.maxDiscountAmount != null && <span>Max discount {money(coupon.maxDiscountAmount)}</span>}{coupon.usageLimit != null && <span>{Math.max(0, Number(coupon.usageLimit) - Number(coupon.usageCount || 0))} total uses left</span>}{coupon.perCustomerLimit != null && <span>{coupon.perCustomerLimit} use{Number(coupon.perCustomerLimit) === 1 ? "" : "s"} per customer</span>}{coupon.endDate && <><span>Valid until {new Date(coupon.endDate).toLocaleDateString()}</span><span className={endingSoon ? "font-semibold text-user-accent" : ""}><VoucherCountdown endDate={coupon.endDate} /></span></>}</div>
+      <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[0.625rem] leading-4 text-user-fg-secondary">{minSpend > 0 && <span>Min. eligible spend {money(minSpend)}</span>}{coupon.maxDiscountAmount != null && <span>Max discount {money(coupon.maxDiscountAmount)}</span>}{coupon.endDate && <><span>Valid until {new Date(coupon.endDate).toLocaleDateString()}</span><span className={endingSoon ? "font-semibold text-user-accent" : ""}><VoucherCountdown endDate={coupon.endDate} /></span></>}</div>
       {names && <p className="mt-0.5 truncate text-[0.625rem] leading-4 text-user-fg-secondary" title={names}>Eligible {coupon.applyTo}: {names}</p>}
       <div className="mt-1.5 flex flex-nowrap items-center gap-1.5"><div className="flex min-w-0 items-center gap-2 rounded-md border border-dashed border-user-accent/40 bg-user-accent-soft px-2 py-1"><span className="shrink-0 text-[0.625rem] text-user-fg-secondary">Code</span><code className="truncate font-mono text-[0.6875rem] font-semibold tracking-wide text-user-accent">{coupon.code}</code></div><button type="button" onClick={copy} aria-label={`Copy voucher code ${coupon.code}`} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[0.6875rem] font-semibold text-user-accent transition hover:bg-user-accent-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-user-accent">{copied ? <><Check size={14} />Copied ✓</> : <><Copy size={14} />Copy</>}</button></div>
       <QualificationProgress coupon={coupon} cartItems={cartItems} />

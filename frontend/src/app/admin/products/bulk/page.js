@@ -729,10 +729,9 @@ function BulkProductsView() {
           </div>
         ) : rowItems.length ? (
           <TableScroll>
-            <table className="w-full min-w-[2000px] table-fixed border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:normal-case [&_th]:tracking-normal">
+            <table className="w-full min-w-[1850px] table-fixed border-collapse [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:normal-case [&_th]:tracking-normal">
               <TableHead>
                 <Th className="!w-[56px] !px-3 !py-3 normal-case tracking-normal">{t("table.row")}</Th>
-                <Th className="!w-[150px] !px-3 !py-3 normal-case tracking-normal">{t("table.status")}</Th>
                 {tableColumns.map((column) => (
                   <Th key={column.key} className={`${column.width} !px-3 !py-3 whitespace-normal normal-case tracking-normal`}>
                     <span className="inline-flex min-w-0 items-center gap-1">
@@ -777,28 +776,6 @@ function BulkProductsView() {
                             <Trash2 size={15} aria-hidden="true" />
                           </button>
                         ) : null}
-                      </Td>
-                      <Td className="align-top">
-                        <div className="flex min-h-9 flex-wrap items-center gap-1.5">
-                          <span className={`inline-flex min-h-7 items-center rounded-md px-2 text-[11px] font-semibold ${
-                            row.existing ? "bg-warning-soft text-warning" : "bg-accent-soft text-accent"
-                          }`}>
-                            {t(row.existing ? "preview.statusAlreadyExists" : "preview.statusNewProduct")}
-                          </span>
-                          {row.existing ? (
-                            <span className="w-full text-[10px] leading-4 text-warning" title={row.existingProductName || row.existingSku}>
-                              {t("preview.existingProductDetails", {
-                                name: row.existingProductName || t("preview.unknownProduct"),
-                                sku: row.existingSku,
-                              })}
-                            </span>
-                          ) : null}
-                          {issues > 0 ? (
-                            <span className="inline-flex min-h-7 items-center rounded-md bg-danger-soft/60 px-2 text-[11px] font-semibold text-danger-text">
-                              {t("preview.statusInvalid")}
-                            </span>
-                          ) : null}
-                        </div>
                       </Td>
                       {tableColumns.map((column) => (
                         <Td key={column.key} className="align-top">

@@ -14,7 +14,6 @@ const payments = require("../services/payments");
 const { toMinor } = require("../utils/money");
 const { normalizeMethod } = require("../config/paymentMethods");
 const { bumpStoreDaily } = require("../services/storeStats");
-const { reverseCouponUsage } = require("../services/couponService");
 
 // placeOrder ka core + socket emit helpers services/orderService.js me hain (§4.2)
 const { placeOrderCore, emitOrderEvent, emitStockEvent } = require("../services/orderService");
@@ -619,7 +618,6 @@ const updateOrderStatus = async (req, res) => {
     await loyalty.onOrderStatusChange(order, previousStatus, status);
 
     if (restoreClaimed) {
-      await reverseCouponUsage({ orderId: order._id, reason: "order cancelled" }).catch((err) => log.warn("coupon reversal on cancellation:", err?.message || err));
       const restoredVariants = [];
       for (const item of order.items || []) {
         if (!item.variant_id) continue;
@@ -932,7 +930,6 @@ const deleteOrder = async (req, res) => {
     if (!deletedOrder) {
       return res.status(409).json({ success: false, message: "Order was already changed or deleted" });
     }
-    await reverseCouponUsage({ orderId: deletedOrder._id, reason: "pending order deleted" }).catch((err) => log.warn("coupon reversal on pending order deletion:", err?.message || err));
 
     // ✅ Stock wapas restore = PAID + FREE via services/stock.js
     const restoredVariants = [];
@@ -1093,7 +1090,6 @@ const updatePaymentStatus = async (req, res) => {
         }
 
         if (status === "failed" || status === "refunded") {
-          await reverseCouponUsage({ orderId: updated._id, reason: status === "failed" ? "payment failed" : "order refunded" });
         }
 
         return updated;
