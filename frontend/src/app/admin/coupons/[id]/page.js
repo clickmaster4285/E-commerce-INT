@@ -13,6 +13,7 @@ const dateTime = (value) => value ? new Date(value).toLocaleString() : "Not set"
 const couponValue = (c) => c?.type === "percentage" ? `${c.value}% off` : "Legacy coupon (not redeemable)";
 const couponTypeLabel = (type) => type === "percentage" ? "Percentage Discount (%)" : "Legacy coupon (not redeemable)";
 const targetLabel = (c) => ({ all: "All products", products: "Selected products", categories: "Selected categories", brands: "Selected brands" }[c?.applyTo] || "All products");
+const uniqueItems = (items = []) => [...new Map(items.filter(Boolean).map((item) => [String(item?._id || item?.id || item), item])).values()];
 const remaining = (c, now) => {
   if (c?.endDate) {
     const diff = new Date(c.endDate).getTime() - now;
@@ -43,11 +44,34 @@ export default function CouponDetailsPage() {
 
   const copyCode = async () => {
     try {
-      await navigator.clipboard.writeText(coupon.code || "");
+      const code = String(coupon.code || "");
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        throw new Error("Clipboard API unavailable");
+      }
       setCopied(true);
       toast.success("Coupon code copied.");
       window.setTimeout(() => setCopied(false), 1600);
-    } catch { toast.error("Could not copy coupon code."); }
+    } catch {
+      try {
+        const input = document.createElement("textarea");
+        input.value = String(coupon.code || "");
+        input.setAttribute("readonly", "");
+        input.style.position = "fixed";
+        input.style.opacity = "0";
+        document.body.appendChild(input);
+        input.select();
+        const copied = document.execCommand("copy");
+        input.remove();
+        if (!copied) throw new Error("Copy command failed");
+        setCopied(true);
+        toast.success("Coupon code copied.");
+        window.setTimeout(() => setCopied(false), 1600);
+      } catch {
+        toast.error("Could not copy coupon code.");
+      }
+    }
   };
 
   if (isLoading) return <div className="p-6 text-sm" style={{ color: "var(--text-muted)" }}>Loading coupon details…</div>;
@@ -56,9 +80,9 @@ export default function CouponDetailsPage() {
   const status = getCouponStatus(coupon, now);
   const statusStyle = status === "Active" ? { color: "var(--success-text)", backgroundColor: "var(--success-soft)" } : { color: "var(--text-secondary)", backgroundColor: "var(--bg-tertiary)" };
   const targetGroups = [
-    { title: "Products", rows: coupon.productIds, icon: Package },
-    { title: "Categories", rows: coupon.categoryIds, icon: Layers },
-    { title: "Brands", rows: coupon.brandIds, icon: Tag },
+    { title: "Products", rows: uniqueItems(coupon.productIds), icon: Package },
+    { title: "Categories", rows: uniqueItems(coupon.categoryIds), icon: Layers },
+    { title: "Brands", rows: uniqueItems(coupon.brandIds), icon: Tag },
   ].filter((group) => group.rows?.length);
   const overview = [
     { title: "Discount", value: couponValue(coupon), icon: Percent },
@@ -110,17 +134,17 @@ export default function CouponDetailsPage() {
 
     <section>
       <div className="mb-2"><h2 className="text-sm font-semibold">Coupon overview</h2></div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-2.5 2xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 sm:gap-2.5 xl:grid-cols-4">
         {overview.map(({ title, value, icon: Icon }) => <div key={title} className="flex min-w-0 items-center gap-2 rounded-xl border p-2.5 sm:p-3" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}><span className="shrink-0" style={{ color: "var(--accent)" }}><Icon size={15} /></span><div className="min-w-0"><p className="text-[10px]" style={{ color: "var(--text-muted)" }}>{title}</p><p className="mt-0.5 break-words text-[12px] font-semibold sm:text-[13px]">{value}</p></div></div>)}
       </div>
     </section>
 
     <div className="grid items-start gap-4 lg:grid-cols-12">
-      <section className="min-w-0 overflow-hidden rounded-xl border lg:col-span-7" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
+      <section className="min-w-0 overflow-hidden rounded-xl border lg:col-span-12" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
         <header className="flex items-center gap-2 border-b px-3.5 py-2.5 sm:px-4" style={{ borderColor: "var(--border-color)" }}><span style={{ color: "var(--accent)" }}><Package size={15} /></span><h2 className="text-sm font-semibold">Eligibility & restrictions</h2></header>
         <div className="space-y-2.5 p-3.5 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2.5 py-2" style={{ backgroundColor: "var(--bg-tertiary)" }}><span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>Eligible items</span><span className="text-[12px] font-semibold">{targetLabel(coupon)}</span></div>
-          {targetGroups.length > 0 ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{targetGroups.map(({ title, rows, icon: Icon }) => <div key={title} className="min-w-0"><p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}><Icon size={13} />{title} · {rows.length}</p><ul className="space-y-1">{rows.map((item, index) => <li key={item?._id || String(item) || index} className="rounded-md border px-2.5 py-1.5 text-[11px]" style={{ borderColor: "var(--border-color)" }}>{item?.name || "Name unavailable"}</li>)}</ul></div>)}</div> : coupon.applyTo === "all" ? <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>This coupon is eligible on all products.</p> : <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>No linked eligible items are available to display.</p>}
+          {targetGroups.length > 0 ? <div className={`grid gap-3 ${targetGroups.length === 1 ? "grid-cols-1" : "sm:grid-cols-2 xl:grid-cols-3"}`}>{targetGroups.map(({ title, rows, icon: Icon }) => <div key={title} className="min-w-0"><p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}><Icon size={13} />{title} · {rows.length}</p><ul className={targetGroups.length === 1 ? "grid gap-1 sm:grid-cols-2 xl:grid-cols-3" : "space-y-1"}>{rows.map((item, index) => <li key={item?._id || String(item) || index} className="rounded-md border px-2.5 py-1.5 text-[11px]" style={{ borderColor: "var(--border-color)" }}>{item?.name || "Name unavailable"}</li>)}</ul></div>)}</div> : coupon.applyTo === "all" ? <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>This coupon is eligible on all products.</p> : <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>No linked eligible items are available to display.</p>}
           {restrictionDetails.length > 0 && <dl className="grid gap-x-4 gap-y-2 border-t pt-2.5 sm:grid-cols-2" style={{ borderColor: "var(--border-color)" }}>{restrictionDetails.map(({ label, value }) => <div key={label} className="flex min-w-0 items-start justify-between gap-3 text-[11px]"><dt style={{ color: "var(--text-secondary)" }}>{label}</dt><dd className="text-right font-medium capitalize">{value}</dd></div>)}</dl>}
         </div>
       </section>
@@ -138,7 +162,7 @@ export default function CouponDetailsPage() {
     </div>
 
     <div className="grid items-start gap-4 lg:grid-cols-12">
-      <section className="min-w-0 overflow-hidden rounded-xl border lg:col-span-5" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
+      <section className="min-w-0 overflow-hidden rounded-xl border lg:col-span-12" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
         <header className="flex items-center gap-2 border-b px-3.5 py-2.5 sm:px-4" style={{ borderColor: "var(--border-color)" }}><span style={{ color: "var(--accent)" }}><CalendarDays size={15} /></span><h2 className="text-sm font-semibold">Validity & schedule</h2></header>
         <div className="grid gap-2 p-3.5 sm:grid-cols-2 sm:p-4">
           {[{ label: "Starts", value: dateTime(coupon.startDate) }, { label: "Expires", value: dateTime(coupon.endDate) }].map((item) => <div key={item.label} className="min-w-0 rounded-lg border px-2.5 py-2" style={{ borderColor: "var(--border-color)" }}><p className="text-[10px]" style={{ color: "var(--text-muted)" }}>{item.label}</p><p className="mt-0.5 break-words text-[11px] font-semibold sm:text-[12px]">{item.value}</p></div>)}
