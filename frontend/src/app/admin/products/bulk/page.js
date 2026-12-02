@@ -814,20 +814,6 @@ function BulkProductsView() {
                 nextLabel={t("result.next")}
               />
             ) : null}
-            {invalidRows > 0 ? (
-              <Button
-                variant="secondary"
-                icon={Download}
-                className="h-9"
-                onClick={() =>
-                  bulkProductApi
-                    .downloadErrorReport(jobId)
-                    .catch(() => toast.error(t("error.failed")))
-                }
-              >
-                {t("preview.downloadErrors")}
-              </Button>
-            ) : null}
             <Button
               className="h-9 min-w-[140px]"
               disabled={!canImport || confirmMutation.isPending}
