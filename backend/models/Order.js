@@ -77,6 +77,14 @@ const orderSchema = new mongoose.Schema(
     // Loyalty — total = subtotal + shipping + tax − loyalty_discount
     loyalty_points_redeemed: { type: Number, default: 0 },
     loyalty_discount: { type: Number, default: 0 },
+    coupon: {
+      coupon_id: { type: mongoose.Schema.Types.ObjectId, ref: "Coupon", default: null },
+      code: { type: String, default: "" },
+      name: { type: String, default: "" },
+      type: { type: String, default: "" },
+      discount: { type: Number, default: 0 },
+      discount_minor: { type: Number, default: 0 },
+    },
     loyalty_points_earned: { type: Number, default: 0 },
     total: { type: Number, required: true },
     // Integer minor units (§3.9) — float fields upar FE/compat ke liye rehte hain
@@ -85,6 +93,7 @@ const orderSchema = new mongoose.Schema(
     shipping_minor: { type: Number, default: 0, min: 0 },
     tax_minor: { type: Number, default: 0, min: 0 },
     loyalty_discount_minor: { type: Number, default: 0, min: 0 },
+    coupon_discount_minor: { type: Number, default: 0, min: 0 },
     total_minor: { type: Number, default: 0, min: 0 },
 
     status: {

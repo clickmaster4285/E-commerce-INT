@@ -23,6 +23,9 @@ const payments = require("./payments");
 const { toMinor } = require("../utils/money");
 const { normalizeMethod } = require("../config/paymentMethods");
 const { bumpStoreDaily } = require("./storeStats");
+const { validateCoupon } = require("./couponService");
+const Coupon = require("../models/Coupon");
+const CouponUsage = require("../models/CouponUsage");
 
 const reply = (status, body) => ({ status, body });
 
@@ -53,6 +56,7 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
     bank_sender_name,
     bank_transaction_ref,
     loyalty_points,
+    coupon_code,
   } = body;
   const checkoutDraftId = mongoose.isValidObjectId(rawCheckoutDraftId)
     ? rawCheckoutDraftId
@@ -389,6 +393,16 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
 
   const tax = Math.round(taxTotal);
 
+  let couponRedemption = null;
+  if (String(coupon_code || "").trim()) {
+    try {
+      const couponLines = pricingLines.map((line, index) => ({ product: line.product, price: priced.get(index)?.unit || 0, qty: line.qty }));
+      couponRedemption = await validateCoupon({ storeId: store?._id, userId: user._id, code: coupon_code, lines: couponLines, subtotal, shipping });
+    } catch (error) {
+      return reply(error.status || 400, { success: false, code: error.code || "COUPON_INVALID", message: error.message });
+    }
+  }
+
   // ✅ Loyalty points — order banne se PEHLE kaat lo (atomic). orderId pehle
   //    se bana lete hain taake order/tx fail ho to points wapas ho saken.
   const orderId = new mongoose.Types.ObjectId();
@@ -397,7 +411,7 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
     try {
       redemption = await loyalty.redeemForCheckout(user._id, {
         requested: loyalty_points,
-        subtotal,
+        subtotal: Math.max(0, subtotal - (couponRedemption?.coupon?.type === "free_shipping" ? 0 : Number(couponRedemption?.discount || 0))),
         orderId,
       });
     } catch (err) {
@@ -405,12 +419,14 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
     }
   }
 
-  const total = subtotal + shipping + tax - redemption.discount;
+  const couponDiscount = Number(couponRedemption?.discount) || 0;
+  const total = Math.max(0, subtotal + shipping + tax - redemption.discount - couponDiscount);
   const currency = String(store?.currency || "PKR").toUpperCase();
   const subtotal_minor = toMinor(subtotal, currency);
   const shipping_minor = toMinor(shipping, currency);
   const tax_minor = toMinor(tax, currency);
   const loyalty_discount_minor = toMinor(redemption.discount, currency);
+  const coupon_discount_minor = toMinor(couponDiscount, currency);
   const total_minor = toMinor(total, currency);
   for (const oi of orderItems) {
     oi.price_minor = toMinor(oi.price, currency);
@@ -549,6 +565,19 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
         }
       }
 
+      // 2c) Coupon redemption — atomic store-wide cap + per-customer limit,
+      // saved in the same transaction as the order so failures roll everything back.
+      if (couponRedemption) {
+        const usedByCustomer = await CouponUsage.countDocuments({ coupon_id: couponRedemption.coupon._id, user_id: user._id, status: "redeemed" });
+        if (couponRedemption.coupon.perCustomerLimit && usedByCustomer >= couponRedemption.coupon.perCustomerLimit) {
+          throw new TxAbort(400, { success: false, code: "COUPON_CUSTOMER_LIMIT", message: "You have reached the usage limit for this coupon." });
+        }
+        const capFilter = { _id: couponRedemption.coupon._id, configVersion: Number(couponRedemption.coupon.configVersion) || 0, isActive: true, isArchived: false, startDate: { $lte: new Date() }, endDate: { $gte: new Date() } };
+        if (couponRedemption.coupon.usageLimit != null) capFilter.usageCount = { $lt: couponRedemption.coupon.usageLimit };
+        const reservedCoupon = await Coupon.findOneAndUpdate(capFilter, { $inc: { usageCount: 1 } }, { new: true });
+        if (!reservedCoupon) throw new TxAbort(400, { success: false, code: "COUPON_USAGE_LIMIT", message: "This coupon is no longer available." });
+      }
+
       // 3) Order number (atomic counter) + order (fixed _id so redeem source_key matches)
       const seq = await nextSeq("order", { seed: orderSeed });
       const [created] = await Order.create([{
@@ -576,6 +605,8 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
         tax,
         loyalty_points_redeemed: redemption.points,
         loyalty_discount: redemption.discount,
+        coupon: couponRedemption ? { coupon_id: couponRedemption.coupon._id, code: couponRedemption.coupon.code, name: couponRedemption.coupon.name, type: couponRedemption.coupon.type, discount: couponDiscount, discount_minor: coupon_discount_minor } : undefined,
+        coupon_discount_minor,
         total,
         currency,
         subtotal_minor,
@@ -590,6 +621,18 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
         bundle_ids: Array.from(uniqueBundleIds),
         total_bundle_savings: orderItems.reduce((sum, i) => sum + (i.bundle_savings || 0), 0),
       }]);
+
+      if (couponRedemption) {
+        await CouponUsage.create([{
+          coupon_id: couponRedemption.coupon._id,
+          order_id: orderId,
+          user_id: user._id,
+          code: couponRedemption.code,
+          discount_amount: couponDiscount,
+          discount_amount_minor: coupon_discount_minor,
+          status: "redeemed",
+        }]);
+      }
 
       // Payment pending (no ledger) — capture on mark-paid (§3.9)
       if (total_minor > 0) {

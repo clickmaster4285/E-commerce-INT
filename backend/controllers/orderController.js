@@ -14,6 +14,7 @@ const payments = require("../services/payments");
 const { toMinor } = require("../utils/money");
 const { normalizeMethod } = require("../config/paymentMethods");
 const { bumpStoreDaily } = require("../services/storeStats");
+const { reverseCouponUsage } = require("../services/couponService");
 
 // placeOrder ka core + socket emit helpers services/orderService.js me hain (§4.2)
 const { placeOrderCore, emitOrderEvent, emitStockEvent } = require("../services/orderService");
@@ -326,6 +327,8 @@ const mapFrontOrder = (order, locale) => ({
   tax: order.tax,
   loyalty_points_redeemed: order.loyalty_points_redeemed || 0,
   loyalty_discount: order.loyalty_discount || 0,
+  coupon: order.coupon || null,
+  coupon_discount_minor: order.coupon_discount_minor || 0,
   loyalty_points_earned: order.loyalty_points_earned || 0,
   total: order.total,
   status: order.status,
@@ -616,6 +619,7 @@ const updateOrderStatus = async (req, res) => {
     await loyalty.onOrderStatusChange(order, previousStatus, status);
 
     if (restoreClaimed) {
+      await reverseCouponUsage({ orderId: order._id, reason: "order cancelled" }).catch((err) => log.warn("coupon reversal on cancellation:", err?.message || err));
       const restoredVariants = [];
       for (const item of order.items || []) {
         if (!item.variant_id) continue;
@@ -710,6 +714,10 @@ const editOrder = async (req, res) => {
       return res.status(400).json({ success: false, message: "Only pending orders can be edited" });
     }
 
+    if (order.coupon?.coupon_id && Array.isArray(items) && items.length) {
+      return res.status(400).json({ success: false, code: "COUPON_ORDER_ITEMS_LOCKED", message: "Products on a coupon order cannot be edited. Cancel the order and place it again to change the cart." });
+    }
+
     const $set = {};
     // delta > 0 matlab shelf se aur units chahiye
     const stockDeltas = [];
@@ -786,8 +794,10 @@ const editOrder = async (req, res) => {
 
       // Points discount subtotal se zyada kabhi nahi (qty kam hone par)
       const pointsDiscount = Math.min(Number(order.loyalty_discount || 0), subtotal);
-      const nextTotal = subtotal + order.shipping + tax - pointsDiscount;
+      const couponDiscount = Math.min(Number(order.coupon?.discount) || 0, subtotal + Number(order.shipping || 0));
+      const nextTotal = Math.max(0, subtotal + order.shipping + tax - pointsDiscount - couponDiscount);
       const currency = String(order.currency || "PKR").toUpperCase();
+      const couponSnapshot = order.coupon?.toObject ? order.coupon.toObject() : order.coupon;
       for (const item of nextItems) {
         item.price_minor = toMinor(item.price, currency);
       }
@@ -795,6 +805,8 @@ const editOrder = async (req, res) => {
       $set.subtotal = subtotal;
       $set.tax = tax;
       $set.loyalty_discount = pointsDiscount;
+      $set.coupon = order.coupon ? { ...couponSnapshot, discount: couponDiscount, discount_minor: toMinor(couponDiscount, currency) } : null;
+      $set.coupon_discount_minor = toMinor(couponDiscount, currency);
       $set.total = nextTotal;
       $set.subtotal_minor = toMinor(subtotal, currency);
       $set.tax_minor = toMinor(tax, currency);
@@ -920,6 +932,7 @@ const deleteOrder = async (req, res) => {
     if (!deletedOrder) {
       return res.status(409).json({ success: false, message: "Order was already changed or deleted" });
     }
+    await reverseCouponUsage({ orderId: deletedOrder._id, reason: "pending order deleted" }).catch((err) => log.warn("coupon reversal on pending order deletion:", err?.message || err));
 
     // ✅ Stock wapas restore = PAID + FREE via services/stock.js
     const restoredVariants = [];
@@ -1077,6 +1090,10 @@ const updatePaymentStatus = async (req, res) => {
             received_by: req.user?._id || null,
             idempotency_key: `order:${updated._id}:refund`,
           });
+        }
+
+        if (status === "failed" || status === "refunded") {
+          await reverseCouponUsage({ orderId: updated._id, reason: status === "failed" ? "payment failed" : "order refunded" });
         }
 
         return updated;

@@ -613,6 +613,7 @@ export default function OrderDetailPage({ params }) {
             <div className="space-y-2.5 text-sm">
               <div className="flex justify-between text-user-fg-muted"><span>Subtotal</span><span className="font-semibold text-user-fg">{fmt(order.subtotal)}</span></div>
               {totalSavings > 0 && <div className="flex justify-between text-user-success"><span className="flex items-center gap-1.5 font-semibold"><Sparkles size={14} /> You Saved</span><span className="font-bold">-{fmt(totalSavings)}</span></div>}
+              {Number(order.coupon?.discount) > 0 && <div className="flex justify-between text-user-success"><span className="font-semibold">Coupon · {order.coupon.code}</span><span className="font-bold">-{fmt(order.coupon.discount)}</span></div>}
               <div className="flex justify-between text-user-fg-muted"><span>Shipping</span><span className="font-semibold text-user-fg">{order.shipping === 0 ? <span className="text-user-success font-bold">FREE</span> : fmt(order.shipping)}</span></div>
               {order.tax > 0 && <div className="flex justify-between text-user-fg-muted"><span>Tax</span><span className="font-semibold text-user-fg">{fmt(order.tax)}</span></div>}
               <div className="flex justify-between pt-3 mt-3 border-t-2 border-user-line"><span className="text-base font-bold text-user-fg">Total Paid</span><span className="text-2xl font-black text-user-fg">{fmt(order.total)}</span></div>
@@ -863,6 +864,7 @@ export default function OrderDetailPage({ params }) {
               <span className="font-black text-user-success">-{fmt(totalSavings)}</span>
             </div>
           )}
+          {Number(order.coupon?.discount) > 0 && <div className="flex justify-between text-user-success"><span className="font-semibold">Coupon · {order.coupon.code}</span><span className="font-black">-{fmt(order.coupon.discount)}</span></div>}
           <div className="flex justify-between">
             <span className="text-user-fg-muted">Shipping Fee</span>
             <span className={`font-bold ${order.shipping === 0 ? "text-user-success" : "text-user-fg"}`}>

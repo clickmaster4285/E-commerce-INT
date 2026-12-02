@@ -25,6 +25,7 @@ const AddressForm = dynamic(() => preloadAddressForm(), {
   loading: () => null,
 });
 import { orderApi } from "@/apis/user/orderApi";
+import { couponApi } from "@/apis/user/couponApi";
 import {
   calculateFreeItems,
   calculatePayableItems,
@@ -407,6 +408,9 @@ function CheckoutContent() {
   const [shippingMethod, setShippingMethod] = useState(() => getDefaultShippingMethod(null));
   const [userSelectedShipping, setUserSelectedShipping] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("cod");
+  const [couponCode, setCouponCode] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponApplying, setCouponApplying] = useState(false);
   const bankDetailsDesktopRef = useRef(null);
   const bankDetailsMobileRef = useRef(null);
   const [cardForm, setCardForm] = useState({ number: "", name: "", expiry: "" });
@@ -765,7 +769,34 @@ function CheckoutContent() {
     };
   });
 
+  const couponCartKey = activeItems.map((i) => `${i.productId || i.id}:${i.variant_id || ""}:${i.qty || 1}`).sort().join("|") + `:${shippingMethod}`;
+  useEffect(() => {
+    if (appliedCoupon && appliedCoupon.cartKey !== couponCartKey) {
+      setAppliedCoupon(null);
+      setCouponCode("");
+    }
+  }, [couponCartKey, appliedCoupon]);
+
+  const applyCoupon = async () => {
+    if (!couponCode.trim()) return toast.error("Enter a coupon code.");
+    setCouponApplying(true);
+    try {
+      const result = await couponApi.validate({
+        code: couponCode.trim(), shipping_method: shippingMethod,
+        items: itemsWithDiscounts.map((item) => ({ productId: item.productId || item.id, variant_id: item.variant_id || item.variantId, qty: item.qty })),
+      });
+      setAppliedCoupon({ ...result, cartKey: couponCartKey });
+      setCouponCode(result.coupon?.code || couponCode.trim().toUpperCase());
+      toast.success("Coupon applied successfully.");
+    } catch (error) {
+      setAppliedCoupon(null);
+      toast.error(error?.response?.data?.message || "This coupon could not be applied.");
+    } finally { setCouponApplying(false); }
+  };
+
   const subtotal = itemsWithDiscounts.reduce((s, i) => s + i.lineTotal, 0);
+  const couponDiscount = appliedCoupon?.cartKey === couponCartKey ? Number(appliedCoupon.discount) || 0 : 0;
+  const couponItemDiscount = appliedCoupon?.coupon?.type === "free_shipping" ? 0 : couponDiscount;
   // ✅ No double counting:
   // - Deal lines contribute `dealSavings` (deal section price drop + free items)
   // - Regular lines contribute `savings * qty` (regular-discount drop only)
@@ -845,13 +876,13 @@ function CheckoutContent() {
   // ✅ Loyalty — server wala hi formula (lib/loyalty); aakhri hisaab server karta hai
   const loyaltyProgram = rewards?.program;
   const pointsBalance = rewards?.account?.balance || 0;
-  const maxPointsQuote = quoteRedemption(loyaltyProgram, { balance: pointsBalance, subtotal, requested: pointsBalance });
+  const maxPointsQuote = quoteRedemption(loyaltyProgram, { balance: pointsBalance, subtotal: Math.max(0, subtotal - couponItemDiscount), requested: pointsBalance });
   const pointsQuote = usePoints
-    ? quoteRedemption(loyaltyProgram, { balance: pointsBalance, subtotal, requested: pointsWanted || maxPointsQuote.points })
+    ? quoteRedemption(loyaltyProgram, { balance: pointsBalance, subtotal: Math.max(0, subtotal - couponItemDiscount), requested: pointsWanted || maxPointsQuote.points })
     : { ok: false, points: 0, discount: 0 };
   const pointsDiscount = pointsQuote.ok ? pointsQuote.discount : 0;
-  const pointsToEarn = pointsForAmount(loyaltyProgram, subtotal - pointsDiscount);
-  const grandTotal = Math.round(subtotal + shipping + tax - pointsDiscount);
+  const pointsToEarn = pointsForAmount(loyaltyProgram, subtotal - couponItemDiscount - pointsDiscount);
+  const grandTotal = Math.max(0, Math.round(subtotal + shipping + tax - pointsDiscount - couponDiscount));
   const pointsCardProps = {
     rewards,
     usePoints,
@@ -1007,6 +1038,7 @@ function CheckoutContent() {
         shipping,
         checkout_draft_id: currentDraftId || null,
         loyalty_points: pointsQuote.ok ? pointsQuote.points : 0,
+        coupon_code: couponDiscount > 0 ? appliedCoupon.coupon?.code || couponCode.trim() : undefined,
         bank_sender_name: paymentMethod === "bank" ? bankForm.senderName.trim() : null,
         bank_transaction_ref: paymentMethod === "bank" ? bankForm.transactionRef.trim() : null,
       });
@@ -2119,6 +2151,14 @@ function CheckoutContent() {
                 <PackageCheck size={13} /> {t("checkout.summary.title")}
               </p>
               <RewardsSummaryBox {...pointsCardProps} />
+              <div className="rounded-lg border border-user-line p-2.5 space-y-2">
+                <label htmlFor="checkout-coupon" className="text-[0.6875rem] font-bold text-user-fg">Coupon code</label>
+                {appliedCoupon && couponDiscount > 0 ? (
+                  <div className="flex items-center justify-between gap-2 text-xs"><span className="font-semibold text-user-success">{appliedCoupon.coupon?.code} · saved Rs. {couponDiscount.toLocaleString()}</span><button type="button" onClick={() => { setAppliedCoupon(null); setCouponCode(""); }} className="text-user-fg-muted underline">Remove</button></div>
+                ) : (
+                  <div className="flex gap-2"><input id="checkout-coupon" value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Enter code" className="min-w-0 flex-1 h-9 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={applyCoupon} disabled={couponApplying} className="h-9 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-60">{couponApplying ? "Applying…" : "Apply"}</button></div>
+                )}
+              </div>
               <div className="space-y-1.5 text-[0.75rem]">
                 <div className="flex justify-between text-user-fg-muted">
                   <span>{t("checkout.summary.itemsTotal", { count: itemsWithDiscounts.length })}</span>
@@ -2130,6 +2170,7 @@ function CheckoutContent() {
                     <span className="font-black">-Rs. {totalSavings.toLocaleString()}</span>
                   </div>
                 )}
+                {couponDiscount > 0 && <div className="flex justify-between text-user-success"><span>Coupon ({appliedCoupon.coupon?.code})</span><span className="font-bold">−Rs. {couponDiscount.toLocaleString()}</span></div>}
                 <div className="flex justify-between text-user-fg-muted">
                   <span>{t("checkout.summary.shippingFee")}</span>
                   <span className={`font-bold ${shipping === 0 ? "text-user-success" : "text-user-fg"}`}>
@@ -2339,7 +2380,9 @@ function CheckoutContent() {
                     <p className="font-bold text-user-fg flex items-center gap-1.5 pt-1 border-t border-user-line"><CreditCard size={12} className="text-user-accent" /> {paymentMethod === "cod" ? t("checkout.payment.cod") : paymentMethod === "bank" ? t("checkout.payment.bank") : t("checkout.payment.debitCreditCard")}</p>
                   </div>
                   <div className="space-y-2.5 text-[0.75rem] pt-3">
+                    {appliedCoupon && couponDiscount > 0 ? <div className="flex items-center justify-between gap-2 rounded-lg border border-user-line p-2.5 text-xs"><span className="font-semibold text-user-success">{appliedCoupon.coupon?.code} · saved Rs. {couponDiscount.toLocaleString()}</span><button type="button" onClick={() => { setAppliedCoupon(null); setCouponCode(""); }} className="text-user-fg-muted underline">Remove</button></div> : <div className="flex gap-2"><input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Coupon code" className="min-w-0 flex-1 h-9 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={applyCoupon} disabled={couponApplying} className="h-9 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-60">{couponApplying ? "Applying…" : "Apply"}</button></div>}
                     <div className="flex justify-between text-user-fg-muted"><span>{t("checkout.summary.itemsTotal", { count: itemsWithDiscounts.length })}</span><span className="font-bold text-user-fg">Rs. {subtotal.toLocaleString()}</span></div>
+                    {couponDiscount > 0 && <div className="flex justify-between text-user-success"><span>Coupon ({appliedCoupon.coupon?.code})</span><span className="font-bold">−Rs. {couponDiscount.toLocaleString()}</span></div>}
                     {totalSavings > 0 && <div className="flex justify-between text-user-success"><span className="font-bold">{t("checkout.summary.youSave")}</span><span className="font-black">-Rs. {totalSavings.toLocaleString()}</span></div>}
                     <div className="flex justify-between text-user-fg-muted"><span>{t("cart.shipping")}</span><span className="font-bold">{shipping === 0 ? t("checkout.summary.free") : `Rs. ${shipping.toLocaleString()}`}</span></div>
                     <div className="flex justify-between items-baseline pt-3 border-t border-user-line"><span className="text-[0.8125rem] font-black text-user-fg">{t("cart.total")}</span><span className="text-lg font-black text-user-accent">Rs. {grandTotal.toLocaleString()}</span></div>

@@ -25,6 +25,7 @@ router.use("/stock", require("./stockRoutes"));
 router.use("/orders", require("./orderRoutes"));
 router.use("/cart", require("./cartRoutes"));
 router.use("/discounts", require("./discountRoutes"));
+router.use("/coupons", require("./couponRoutes"));
 router.use("/deals", require("./dealRoutes"));
 router.use("/bundles", require("./bundleRoutes"));
 router.use("/shipping", require("./shippingRoutes"));

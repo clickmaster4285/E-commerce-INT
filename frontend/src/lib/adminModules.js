@@ -62,6 +62,7 @@ export const ADMIN_MODULES = [
   { key: "featuredProducts", name: "Featured Products", section: "catalog", path: "/admin/featured-products", permissionKey: "featuredProducts", fallbackKey: "products", icon: Star, countable: true, nav: true },
   { key: "reviews", name: "Reviews", section: "catalog", path: "/admin/reviews", permissionKey: "reviews", fallbackKey: "products", icon: MessageSquareText, countable: true, nav: true },
   { key: "discounts", name: "Discounts", section: "sales", path: "/admin/discounts", permissionKey: "discounts", icon: Percent, countable: true, nav: true },
+  { key: "coupons", name: "Coupons", section: "sales", path: "/admin/coupons", permissionKey: "discounts", icon: Tag, countable: true, nav: true },
   { key: "deals", name: "Deals", section: "sales", path: "/admin/deals", permissionKey: "deals", icon: Gift, countable: true, nav: true },
   { key: "banners", name: "Banners", section: "sales", path: "/admin/banners", permissionKey: "banners", icon: ImageIcon, countable: true, nav: true },
   { key: "manageStock", name: "Manage Stock", section: "operations", path: "/admin/manage-stock", permissionKey: "manageStock", icon: Boxes, countable: false, nav: true },
