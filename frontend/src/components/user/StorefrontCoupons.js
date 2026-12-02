@@ -13,7 +13,7 @@ import FallbackImage from "@/components/common/FallbackImage";
 
 const StorefrontCouponsContext = createContext({ coupons: [], isLoading: false, isError: false });
 
-const couponValue = (coupon) => coupon.type === "percentage" ? `${coupon.value}% off` : coupon.type === "fixed" ? `Rs. ${Number(coupon.value).toLocaleString()} off` : coupon.type === "free_shipping" ? "Free shipping" : `Buy ${coupon.buyQuantity}, get ${coupon.getQuantity}`;
+const couponValue = (coupon) => coupon?.type === "percentage" ? `${coupon.value}% off` : "Unavailable coupon";
 
 function idOf(value) { return String(value?._id || value?.id || value || ""); }
 
@@ -77,11 +77,6 @@ function explainCoupon(coupon) {
   const lines = [];
   const minimum = Number(coupon.minOrderAmount) || 0;
   if (minimum > 0) lines.push(`Eligible products must total Rs. ${minimum.toLocaleString()} or more.`);
-  if (coupon.type === "buy_x_get_y") {
-    const required = (Number(coupon.buyQuantity) || 1) + (Number(coupon.getQuantity) || 1);
-    if (required > 0) lines.push(`Add at least ${required} eligible ${required === 1 ? "item" : "items"} to your cart to qualify.`);
-  }
-  if (coupon.type === "free_shipping") lines.push("This voucher provides free shipping on eligible orders.");
   if (coupon.maxDiscountAmount != null) lines.push(`Maximum discount: Rs. ${Number(coupon.maxDiscountAmount).toLocaleString()}.`);
   if (coupon.applyTo !== "all") lines.push(`This voucher applies only to selected ${coupon.applyTo}. Add eligible items to your cart to use it.`);
   if (coupon.endDate) lines.push(`Expires ${new Date(coupon.endDate).toLocaleDateString()}.`);
@@ -144,7 +139,7 @@ export function CheckoutVoucherList({ vouchers, checks, hasCart, appliedCode, on
       let explanation = !signedIn ? accountLoading ? "Checking your account…" : "Sign in to check this voucher against your cart." : !hasCart ? "Add eligible items to your cart to check this voucher." : "Checking your cart against this voucher…";
       if (result) explanation = result.excludedProducts?.length
         ? `Eligible subtotal ${money(result.eligibleSubtotal)} · ${uniqueProductCount(result.eligibleProducts)} eligible products; other cart products are excluded.`
-        : `You qualify · ${coupon.type === "free_shipping" ? "Free shipping" : `save ${money(result.discount)}`} on this order.`;
+        : `You qualify · save ${money(result.discount)} on this order.`;
       else if (errorCode === "COUPON_MIN_ORDER") {
         state = "Locked · minimum spend";
         const remaining = Number(failure?.details?.remainingAmount);
@@ -165,7 +160,7 @@ export function CheckoutVoucherList({ vouchers, checks, hasCart, appliedCode, on
         explanation = "Sign in to check whether you can use this voucher.";
       } else if (errorCode === "COUPON_NO_DISCOUNT") {
         state = "Not applicable";
-        explanation = coupon.type === "free_shipping" ? "Free shipping is not available for this order." : "This voucher does not discount the current cart.";
+        explanation = "This voucher does not discount the current cart.";
       } else if (check?.isError && check.error?.response?.status === 401) {
         state = "Sign in required";
         explanation = "Sign in to check whether you can use this voucher.";
@@ -235,15 +230,12 @@ export function StorefrontCouponsProvider({ children }) {
 }
 
 const ENDING_SOON_MS = 3 * 24 * 60 * 60 * 1000;
-const typeLabel = (type) => ({ percentage: "Percentage off", fixed: "Fixed amount off", free_shipping: "Free shipping", buy_x_get_y: "Buy X get Y" }[type] || "Store offer");
+const typeLabel = (type) => type === "percentage" ? "Percentage off" : "Unavailable coupon";
 const endTime = (coupon) => coupon.endDate ? new Date(coupon.endDate).getTime() : Infinity;
 const isEndingSoon = (coupon) => endTime(coupon) - Date.now() <= ENDING_SOON_MS;
 
 function offerAmount(coupon) {
-  if (coupon.type === "percentage") return `${Number(coupon.value) || 0}% OFF`;
-  if (coupon.type === "fixed") return `Rs. ${Number(coupon.value).toLocaleString()} OFF`;
-  if (coupon.type === "free_shipping") return "FREE SHIPPING";
-  return `BUY ${Number(coupon.buyQuantity) || 0} GET ${Number(coupon.getQuantity) || 0}`;
+  return coupon.type === "percentage" ? `${Number(coupon.value) || 0}% OFF` : "Unavailable";
 }
 
 function countdownText(endDate, now = Date.now()) {
@@ -280,18 +272,12 @@ function eligibleCartData(coupon, cartItems = []) {
   const subtotal = eligible.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
   const quantity = eligible.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
   const minimum = Number(coupon.minOrderAmount) || 0;
-  const requiredQuantity = coupon.type === "buy_x_get_y" ? (Number(coupon.buyQuantity) || 1) + (Number(coupon.getQuantity) || 1) : 0;
+  const requiredQuantity = 0;
   const minimumMet = minimum === 0 || subtotal >= minimum;
   const quantityMet = !requiredQuantity || quantity >= requiredQuantity;
   let savings = null;
-  if (targetsKnown && eligible.length && minimumMet && quantityMet) {
-    if (coupon.type === "percentage") savings = Math.min(subtotal * (Number(coupon.value) || 0) / 100, coupon.maxDiscountAmount == null ? Infinity : Number(coupon.maxDiscountAmount));
-    else if (coupon.type === "fixed") savings = Math.min(subtotal, Number(coupon.value) || 0);
-    else if (coupon.type === "buy_x_get_y") {
-      const freeCount = Math.floor(quantity / requiredQuantity) * (Number(coupon.getQuantity) || 1);
-      const units = eligible.flatMap((item) => Array.from({ length: Number(item.qty) || 0 }, () => Number(item.price) || 0)).sort((a, b) => a - b);
-      savings = units.slice(0, freeCount).reduce((sum, price) => sum + price, 0);
-    }
+  if (coupon.type === "percentage" && targetsKnown && eligible.length && minimumMet && quantityMet) {
+    savings = Math.min(subtotal * (Number(coupon.value) || 0) / 100, coupon.maxDiscountAmount == null ? Infinity : Number(coupon.maxDiscountAmount));
   }
   return { eligible, subtotal, quantity, minimum, requiredQuantity, minimumMet, quantityMet, savings, targetsKnown };
 }
@@ -431,10 +417,7 @@ export function EligibleProducts({ coupon, onClose }) {
 function bestOfferLabel(coupons) {
   const percentages = coupons.filter((coupon) => coupon.type === "percentage").sort((a, b) => Number(b.value) - Number(a.value));
   if (percentages.length) return `${Number(percentages[0].value)}% off`;
-  const fixed = coupons.filter((coupon) => coupon.type === "fixed").sort((a, b) => Number(b.value) - Number(a.value));
-  if (fixed.length) return `Rs. ${Number(fixed[0].value).toLocaleString()} off`;
-  const buyGet = coupons.find((coupon) => coupon.type === "buy_x_get_y");
-  return buyGet ? `Buy ${buyGet.buyQuantity}, get ${buyGet.getQuantity}` : coupons.length ? "Free shipping" : "—";
+  return "—";
 }
 
 function VoucherHowItWorks() {

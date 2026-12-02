@@ -410,7 +410,7 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
     try {
       redemption = await loyalty.redeemForCheckout(user._id, {
         requested: loyalty_points,
-        subtotal: Math.max(0, subtotal - (couponApplication?.coupon?.type === "free_shipping" ? 0 : Number(couponApplication?.discount || 0))),
+        subtotal: Math.max(0, subtotal - Number(couponApplication?.discount || 0)),
         orderId,
       });
     } catch (err) {

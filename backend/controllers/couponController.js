@@ -17,7 +17,7 @@ const fail = (res, error) => {
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const pick = (body) => {
   const data = {};
-  for (const key of ["code", "name", "description", "type", "value", "maxDiscountAmount", "minOrderAmount", "buyQuantity", "getQuantity", "applyTo", "productIds", "categoryIds", "brandIds", "startDate", "endDate", "visibility", "isActive"]) {
+  for (const key of ["code", "name", "description", "type", "value", "maxDiscountAmount", "minOrderAmount", "applyTo", "productIds", "categoryIds", "brandIds", "startDate", "endDate", "visibility", "isActive"]) {
     if (body[key] !== undefined) data[key] = body[key];
   }
   if (data.code != null) data.code = String(data.code).trim().toUpperCase();
@@ -28,10 +28,8 @@ const pick = (body) => {
 function validateInput(data) {
   if (data.code !== undefined && !/^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(data.code)) throw Object.assign(new Error("Coupon code must be 3–40 letters, numbers, hyphens or underscores."), { status: 400 });
   if (data.name !== undefined && !String(data.name).trim()) throw Object.assign(new Error("Coupon name is required."), { status: 400 });
-  if (data.type && !["percentage", "fixed", "free_shipping", "buy_x_get_y"].includes(data.type)) throw Object.assign(new Error("Unsupported coupon type."), { status: 400 });
-  if (data.type === "percentage" && (!(Number(data.value) > 0) || Number(data.value) > 100)) throw Object.assign(new Error("Percentage must be greater than 0 and at most 100."), { status: 400 });
-  if (data.type === "fixed" && !(Number(data.value) > 0)) throw Object.assign(new Error("Fixed discount must be greater than 0."), { status: 400 });
-  if (data.type === "buy_x_get_y" && (!(Number(data.buyQuantity) > 0) || !(Number(data.getQuantity) > 0))) throw Object.assign(new Error("Buy X Get Y requires positive buy and get quantities."), { status: 400 });
+  if (data.type !== undefined && data.type !== "percentage") throw Object.assign(new Error("Only percentage coupons are supported."), { status: 400 });
+  if (data.type === "percentage" && (!Number.isFinite(Number(data.value)) || !(Number(data.value) > 0) || Number(data.value) > 100)) throw Object.assign(new Error("Percentage must be greater than 0 and at most 100."), { status: 400 });
   if (data.visibility && !["public", "private"].includes(data.visibility)) throw Object.assign(new Error("Visibility must be public or private."), { status: 400 });
   if (data.isActive !== undefined && typeof data.isActive !== "boolean") throw Object.assign(new Error("Active status must be true or false."), { status: 400 });
   if (data.applyTo && !["all", "products", "categories", "brands"].includes(data.applyTo)) throw Object.assign(new Error("Invalid coupon targeting."), { status: 400 });
@@ -40,8 +38,7 @@ function validateInput(data) {
   if (data.applyTo === "brands" && (!data.brandIds || !data.brandIds.length)) throw Object.assign(new Error("Choose at least one brand."), { status: 400 });
   for (const key of ["productIds", "categoryIds", "brandIds"]) if (data[key]?.some((id) => !mongoose.isValidObjectId(id))) throw Object.assign(new Error("One or more selected targets are invalid."), { status: 400 });
   if (data.startDate && data.endDate && new Date(data.endDate) <= new Date(data.startDate)) throw Object.assign(new Error("Expiry must be later than the start date."), { status: 400 });
-  for (const key of ["value", "maxDiscountAmount", "minOrderAmount", "buyQuantity", "getQuantity"]) if (data[key] != null && (!Number.isFinite(Number(data[key])) || Number(data[key]) < 0)) throw Object.assign(new Error(key + " must be a non-negative number."), { status: 400 });
-  for (const key of ["buyQuantity", "getQuantity"]) if (data[key] != null && Number(data[key]) < 1) throw Object.assign(new Error(key + " must be at least 1."), { status: 400 });
+  for (const key of ["value", "maxDiscountAmount", "minOrderAmount"]) if (data[key] != null && (!Number.isFinite(Number(data[key])) || Number(data[key]) < 0)) throw Object.assign(new Error(key + " must be a non-negative number."), { status: 400 });
   for (const key of ["startDate", "endDate"]) if (data[key] !== undefined && Number.isNaN(new Date(data[key]).getTime())) throw Object.assign(new Error(key + " must be a valid date."), { status: 400 });
 }
 
@@ -63,8 +60,7 @@ async function validateTargetOwnership(data) {
 exports.create = async (req, res) => {
   try {
     const data = pick(req.body || {}); validateInput(data); await validateTargetOwnership(data);
-    if (!data.code || !data.name || !data.type || !data.startDate || !data.endDate) throw Object.assign(new Error("Code, name, type, start date, and expiry date are required."), { status: 400 });
-    if (data.type === "free_shipping" || data.type === "buy_x_get_y") data.value = 0;
+    if (!data.code || !data.name || data.type !== "percentage" || data.value == null || !data.startDate || !data.endDate) throw Object.assign(new Error("Code, name, percentage, start date, and expiry date are required."), { status: 400 });
     if (data.visibility === undefined) data.visibility = "public";
     if (data.isActive === undefined) data.isActive = true;
     data.createdBy = req.user._id;
@@ -114,7 +110,6 @@ exports.update = async (req, res) => {
     if (!coupon) return res.status(404).json({ success: false, message: "Coupon not found." });
     const merged = pick({ ...coupon.toObject(), ...data });
     validateInput(merged); await validateTargetOwnership(merged);
-    if (data.type === "free_shipping" || data.type === "buy_x_get_y") data.value = 0;
     coupon.set({ ...data, updatedBy: req.user._id, configVersion: (Number(coupon.configVersion) || 0) + 1 });
     await coupon.save();
     res.json({ success: true, data: coupon });
@@ -256,8 +251,8 @@ exports.validate = async (req, res) => {
 exports.available = async (_req, res) => {
   try {
     const now = new Date();
-    const data = await Coupon.find({ isArchived: false, isActive: true, visibility: "public", startDate: { $lte: now }, endDate: { $gte: now } })
-      .select("code name description type value buyQuantity getQuantity applyTo productIds categoryIds brandIds minOrderAmount maxDiscountAmount startDate endDate")
+    const data = await Coupon.find({ type: "percentage", isArchived: false, isActive: true, visibility: "public", startDate: { $lte: now }, endDate: { $gte: now } })
+      .select("code name description type value applyTo productIds categoryIds brandIds minOrderAmount maxDiscountAmount startDate endDate")
       .populate("productIds", "name primary_image")
       .populate("categoryIds", "name")
       .populate("brandIds", "name")

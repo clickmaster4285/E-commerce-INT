@@ -29,9 +29,7 @@ function getEligibility(coupon, lines) {
   const eligibleSubtotal = roundMoney(eligibleLines.reduce((sum, line) => sum + lineSubtotal(line), 0));
   const eligibleQuantity = eligibleLines.reduce((sum, line) => sum + Math.max(0, Number(line.qty) || 0), 0);
   const requiredAmount = Number(coupon.minOrderAmount) || 0;
-  const requiredQuantity = coupon.type === "buy_x_get_y"
-    ? Math.max(1, Number(coupon.buyQuantity) || 1) + Math.max(1, Number(coupon.getQuantity) || 1)
-    : 0;
+  const requiredQuantity = 0;
   const describeLine = (line) => ({
     productId: refId(line.product?._id),
     name: String(line.product?.name || "Product"),
@@ -59,27 +57,10 @@ function getEligibility(coupon, lines) {
 function calculateCouponDiscount(coupon, lines, shipping) {
   const eligible = getEligibleLines(coupon, lines);
   if (!eligible.length) return 0;
-  if (coupon.type === "free_shipping") {
-    const shippingDiscount = Math.max(0, Number(shipping) || 0);
-    return roundMoney(coupon.maxDiscountAmount != null
-      ? Math.min(shippingDiscount, Number(coupon.maxDiscountAmount))
-      : shippingDiscount);
-  }
   const eligibleSubtotal = roundMoney(eligible.reduce((sum, line) => sum + lineSubtotal(line), 0));
   if (!eligible.length || eligibleSubtotal <= 0) return 0;
-  let amount = 0;
-  if (coupon.type === "percentage") {
-    amount = eligibleSubtotal * Number(coupon.value || 0) / 100;
-  } else if (coupon.type === "fixed") {
-    amount = Math.min(eligibleSubtotal, Number(coupon.value || 0));
-  } else if (coupon.type === "buy_x_get_y") {
-    const buy = Math.max(1, Number(coupon.buyQuantity) || 1);
-    const get = Math.max(1, Number(coupon.getQuantity) || 1);
-    const quantity = eligible.reduce((sum, line) => sum + Math.max(0, Number(line.qty) || 0), 0);
-    const freeCount = Math.floor(quantity / (buy + get)) * get;
-    const sorted = eligible.flatMap((line) => Array.from({ length: Math.max(0, Number(line.qty) || 0) }, () => Number(line.price) || 0)).sort((a, b) => a - b);
-    amount = sorted.slice(0, freeCount).reduce((sum, price) => sum + price, 0);
-  }
+  if (coupon.type !== "percentage") return 0;
+  let amount = eligibleSubtotal * Number(coupon.value || 0) / 100;
   if (coupon.maxDiscountAmount != null) amount = Math.min(amount, Number(coupon.maxDiscountAmount));
   return roundMoney(Math.min(eligibleSubtotal, Math.max(0, amount)));
 }
@@ -88,7 +69,7 @@ async function validateCoupon({ code, lines, subtotal, shipping = 0 }) {
   const normalized = String(code || "").trim().toUpperCase();
   if (!normalized) throw Object.assign(new Error("Enter a coupon code."), { status: 400, code: "COUPON_CODE_REQUIRED" });
   const now = new Date();
-  const coupon = await Coupon.findOne({ code: normalized, isArchived: false });
+  const coupon = await Coupon.findOne({ code: normalized, type: "percentage", isArchived: false });
   if (!coupon) throw Object.assign(new Error("This coupon is not available."), { status: 400, code: "COUPON_INVALID" });
   if (!coupon.isActive || coupon.startDate > now || coupon.endDate < now) throw Object.assign(new Error("This coupon is inactive or expired."), { status: 400, code: "COUPON_INACTIVE" });
   const eligibility = getEligibility(coupon, lines);
@@ -106,9 +87,7 @@ async function validateCoupon({ code, lines, subtotal, shipping = 0 }) {
       details: eligibility,
     });
   }
-  const discount = roundMoney(coupon.type === "free_shipping"
-    ? Math.min(Math.max(0, Number(shipping) || 0), calculateCouponDiscount(coupon, lines, shipping))
-    : Math.min(eligibility.eligibleSubtotal, calculateCouponDiscount(coupon, lines, shipping)));
+  const discount = roundMoney(Math.min(eligibility.eligibleSubtotal, calculateCouponDiscount(coupon, lines, shipping)));
   if (!(discount > 0)) {
     throw Object.assign(new Error("This coupon does not discount the current order."), {
       status: 400,

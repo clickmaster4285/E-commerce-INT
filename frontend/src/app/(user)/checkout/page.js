@@ -861,7 +861,6 @@ function CheckoutContent() {
 
   const subtotal = itemsWithDiscounts.reduce((s, i) => s + i.lineTotal, 0);
   const couponDiscount = appliedCoupon?.cartKey === couponCartKey ? Number(appliedCoupon.discount) || 0 : 0;
-  const couponItemDiscount = appliedCoupon?.coupon?.type === "free_shipping" ? 0 : couponDiscount;
   // ✅ No double counting:
   // - Deal lines contribute `dealSavings` (deal section price drop + free items)
   // - Regular lines contribute `savings * qty` (regular-discount drop only)
@@ -941,12 +940,12 @@ function CheckoutContent() {
   // ✅ Loyalty — server wala hi formula (lib/loyalty); aakhri hisaab server karta hai
   const loyaltyProgram = rewards?.program;
   const pointsBalance = rewards?.account?.balance || 0;
-  const maxPointsQuote = quoteRedemption(loyaltyProgram, { balance: pointsBalance, subtotal: Math.max(0, subtotal - couponItemDiscount), requested: pointsBalance });
+  const maxPointsQuote = quoteRedemption(loyaltyProgram, { balance: pointsBalance, subtotal: Math.max(0, subtotal - couponDiscount), requested: pointsBalance });
   const pointsQuote = usePoints
-    ? quoteRedemption(loyaltyProgram, { balance: pointsBalance, subtotal: Math.max(0, subtotal - couponItemDiscount), requested: pointsWanted || maxPointsQuote.points })
+    ? quoteRedemption(loyaltyProgram, { balance: pointsBalance, subtotal: Math.max(0, subtotal - couponDiscount), requested: pointsWanted || maxPointsQuote.points })
     : { ok: false, points: 0, discount: 0 };
   const pointsDiscount = pointsQuote.ok ? pointsQuote.discount : 0;
-  const pointsToEarn = pointsForAmount(loyaltyProgram, subtotal - couponItemDiscount - pointsDiscount);
+  const pointsToEarn = pointsForAmount(loyaltyProgram, subtotal - couponDiscount - pointsDiscount);
   const grandTotal = Math.max(0, Math.round(subtotal + shipping + tax - pointsDiscount - couponDiscount));
   const pointsCardProps = {
     rewards,

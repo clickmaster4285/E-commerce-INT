@@ -110,7 +110,7 @@ test("coupon is store-scoped, priced server-side, and snapshotted on the order",
 test("inactive, expired, minimum-order, and targeted coupons are rejected when ineligible", async (t) => {
   if (!ctx) return t.skip("MongoDB unavailable");
   const admin = new mongoose.Types.ObjectId();
-  const base = { storeId: ctx.storeId, name: "Test", type: "fixed", value: 20, applyTo: "all", productIds: [], categoryIds: [], startDate: new Date(Date.now() - 86400000), endDate: new Date(Date.now() + 86400000), visibility: "private", isActive: true, isArchived: false, createdBy: admin };
+  const base = { storeId: ctx.storeId, name: "Test", type: "percentage", value: 20, applyTo: "all", productIds: [], categoryIds: [], startDate: new Date(Date.now() - 86400000), endDate: new Date(Date.now() + 86400000), visibility: "private", isActive: true, isArchived: false, createdBy: admin };
   await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "OFFLINE", isActive: false });
   await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "EXPIRED", endDate: new Date(Date.now() - 1000) });
   await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "MINIMUM", minOrderAmount: 2000 });
@@ -156,10 +156,13 @@ test("inactive, expired, minimum-order, and targeted coupons are rejected when i
 
 test("public storefront list includes only public active in-date coupons", async (t) => {
   if (!ctx) return t.skip("MongoDB unavailable");
-  await Coupon.collection.insertOne({ _id: new mongoose.Types.ObjectId(), storeId: ctx.storeId, code: "PUBLIC1", name: "Public", type: "fixed", value: 10, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "public", isActive: true, isArchived: false, createdBy: new mongoose.Types.ObjectId() });
+  await Coupon.collection.insertOne({ _id: new mongoose.Types.ObjectId(), storeId: ctx.storeId, code: "PUBLIC1", name: "Public", type: "percentage", value: 10, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "public", isActive: true, isArchived: false, createdBy: new mongoose.Types.ObjectId() });
+  await Coupon.collection.insertOne({ _id: new mongoose.Types.ObjectId(), storeId: ctx.storeId, code: "LEGACY1", name: "Legacy", type: "fixed", value: 10, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "public", isActive: true, isArchived: false, createdBy: new mongoose.Types.ObjectId() });
   const res = await request(app).get(`${API}/coupons/storefront/available`).set("Host", ctx.host);
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.ok(res.body.data.some((coupon) => coupon.code === "PUBLIC1"));
+  assert.ok(!res.body.data.some((coupon) => coupon.code === "LEGACY1"));
+  assert.equal((await validate("LEGACY1")).body.code, "COUPON_INVALID");
   assert.ok(!res.body.data.some((coupon) => coupon.code === "SAVE10"));
   const products = await request(app).get(`${API}/products/tiles?page=1&limit=10&category_ids=${ctx.categoryId}`).set("Host", ctx.host);
   assert.equal(products.status, 200, JSON.stringify(products.body));
@@ -171,7 +174,7 @@ test("public storefront list includes only public active in-date coupons", async
 test("coupon can be applied repeatedly by the same customer", async (t) => {
   if (!ctx) return t.skip("MongoDB unavailable");
   const admin = new mongoose.Types.ObjectId();
-  await Coupon.collection.insertOne({ _id: new mongoose.Types.ObjectId(), storeId: ctx.storeId, code: "REPEAT1", name: "Reusable offer", type: "fixed", value: 25, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "private", isActive: true, isArchived: false, createdBy: admin });
+  await Coupon.collection.insertOne({ _id: new mongoose.Types.ObjectId(), storeId: ctx.storeId, code: "REPEAT1", name: "Reusable offer", type: "percentage", value: 2.5, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "private", isActive: true, isArchived: false, createdBy: admin });
   const first = await place("REPEAT1");
   const second = await place("REPEAT1");
   assert.equal(first.status, 201, JSON.stringify(first.body));
@@ -198,19 +201,30 @@ test("admin coupon APIs create, inspect, update, toggle, and archive within the 
   };
   const create = await api().post(`${API}/coupons`).send({ code: "ADMIN10", name: "Admin test", type: "percentage", value: 10, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), isActive: true });
   assert.equal(create.status, 201, JSON.stringify(create.body));
+  for (const [payload, description] of [
+    [{ code: "FIXED10", name: "Fixed", type: "fixed", value: 10 }, "legacy type"],
+    [{ code: "ZERO10", name: "Zero", type: "percentage", value: 0 }, "zero percentage"],
+    [{ code: "OVER100", name: "Over", type: "percentage", value: 101 }, "percentage over 100"],
+    [{ code: "NOVALUE", name: "Missing value", type: "percentage" }, "missing percentage"],
+  ]) {
+    const invalid = await api().post(`${API}/coupons`).send({ ...payload, startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000) });
+    assert.equal(invalid.status, 400, description);
+  }
   const id = create.body.data._id;
   assert.equal(String(create.body.data.storeId), String(ctx.storeId));
   assert.equal(create.body.data.visibility, "public");
+  assert.equal((await api().patch(`${API}/coupons/${id}`).send({ type: "fixed", value: 10 })).status, 400);
+  assert.equal((await api().patch(`${API}/coupons/${id}`).send({ value: 101 })).status, 400);
   assert.equal((await api().get(`${API}/coupons/${create.body.data._id}/redemptions`)).status, 404);
   assert.equal((await api().get(`${API}/coupons/analytics`)).status, 404);
-  const duplicate = await api().post(`${API}/coupons`).send({ code: "ADMIN10", name: "Duplicate", type: "fixed", value: 5, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000) });
+  const duplicate = await api().post(`${API}/coupons`).send({ code: "ADMIN10", name: "Duplicate", type: "percentage", value: 5, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000) });
   assert.equal(duplicate.status, 409);
   assert.equal((await api().get(`${API}/coupons/${id}`)).status, 200);
   assert.ok((await api().get(`${API}/coupons/options/targets?type=products`)).body.data.length >= 1);
   const searchedTargets = await api().get(`${API}/coupons/options/targets?type=products&search=Coupon%20Product`);
   assert.ok(searchedTargets.body.data.some((target) => target.name === "Coupon Product"));
   assert.ok((await api().get(`${API}/coupons/options/targets?type=brands`)).body.data.length >= 1);
-  const brandCoupon = await api().post(`${API}/coupons`).send({ code: "BRAND10", name: "Brand test", type: "fixed", value: 10, applyTo: "brands", brandIds: [String(ctx.brandId)], startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "private", isActive: true });
+  const brandCoupon = await api().post(`${API}/coupons`).send({ code: "BRAND10", name: "Brand test", type: "percentage", value: 10, applyTo: "brands", brandIds: [String(ctx.brandId)], startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "private", isActive: true });
   assert.equal(brandCoupon.status, 201, JSON.stringify(brandCoupon.body));
   const update = await api().patch(`${API}/coupons/${id}`).send({ name: "Admin test updated" });
   assert.equal(update.status, 200); assert.equal(update.body.data.name, "Admin test updated");
@@ -232,7 +246,7 @@ test("admin coupon APIs create, inspect, update, toggle, and archive within the 
 
 test("refunding a paid coupon order retains its saved coupon snapshot", async (t) => {
   if (!ctx) return t.skip("MongoDB unavailable");
-  await Coupon.collection.insertOne({ _id: new mongoose.Types.ObjectId(), storeId: ctx.storeId, code: "REFUND1", name: "Refund test", type: "fixed", value: 20, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "private", isActive: true, isArchived: false, createdBy: new mongoose.Types.ObjectId() });
+  await Coupon.collection.insertOne({ _id: new mongoose.Types.ObjectId(), storeId: ctx.storeId, code: "REFUND1", name: "Refund test", type: "percentage", value: 2, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "private", isActive: true, isArchived: false, createdBy: new mongoose.Types.ObjectId() });
   const placed = await place("REFUND1"); assert.equal(placed.status, 201, JSON.stringify(placed.body));
   const id = placed.body.data._id;
   const admin = () => ({ patch: (path) => request(app).patch(path).set("Host", ctx.host).set("X-Auth-Aud", "admin").set("Authorization", `Bearer ${ctx.adminToken}`) });

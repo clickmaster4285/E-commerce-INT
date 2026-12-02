@@ -10,10 +10,10 @@ import { Award, CalendarDays, ChevronDown, Eye, Folder, Info, Layers, MoreVertic
 import { couponApi } from "@/apis/admin/couponApi";
 import { SelectionModal } from "../discounts/_components/discountModals";
 
-const emptyForm = (applyTo = "all") => ({ code: "", name: "", description: "", type: "percentage", value: "", minOrderAmount: "", maxDiscountAmount: "", startDate: "", endDate: "", visibility: "public", applyTo, productIds: "", categoryIds: "", brandIds: "", buyQuantity: "", getQuantity: "", isActive: true });
+const emptyForm = (applyTo = "all") => ({ code: "", name: "", description: "", type: "percentage", value: "", minOrderAmount: "", maxDiscountAmount: "", startDate: "", endDate: "", visibility: "public", applyTo, productIds: "", categoryIds: "", brandIds: "", isActive: true });
 const idsFrom = (items = []) => items.filter((item) => item != null).map((item) => String(item?._id || item?.id || item)).filter(Boolean);
-const displayType = (coupon) => coupon.type === "percentage" ? `${coupon.value}% off` : coupon.type === "fixed" ? `Rs. ${Number(coupon.value).toLocaleString()} off` : coupon.type === "free_shipping" ? "Free shipping" : `Buy ${coupon.buyQuantity}, get ${coupon.getQuantity}`;
-const getCouponStatus = (coupon) => !coupon.isActive ? "Inactive" : new Date(coupon.startDate) > new Date() ? "Scheduled" : new Date(coupon.endDate) < new Date() ? "Expired" : "Active";
+const displayType = (coupon) => coupon.type === "percentage" ? `${coupon.value}% off` : "Legacy coupon (not redeemable)";
+const getCouponStatus = (coupon) => coupon.type !== "percentage" ? "Legacy" : !coupon.isActive ? "Inactive" : new Date(coupon.startDate) > new Date() ? "Scheduled" : new Date(coupon.endDate) < new Date() ? "Expired" : "Active";
 const targetNames = (coupon) => ({ products: coupon.productIds, categories: coupon.categoryIds, brands: coupon.brandIds }[coupon.applyTo] || []).map((item) => item?.name).filter(Boolean);
 
 export default function CouponsPage() {
@@ -115,7 +115,8 @@ export default function CouponsPage() {
       category: (currentCoupon.categoryIds || []).filter((item) => item && typeof item === "object" && item.name),
       brand: (currentCoupon.brandIds || []).filter((item) => item && typeof item === "object" && item.name),
     });
-    setForm({ ...emptyForm(), ...currentCoupon, startDate: currentCoupon.startDate ? new Date(currentCoupon.startDate).toISOString().slice(0, 16) : "", endDate: currentCoupon.endDate ? new Date(currentCoupon.endDate).toISOString().slice(0, 16) : "", productIds: idsFrom(currentCoupon.productIds || []).join(", "), categoryIds: idsFrom(currentCoupon.categoryIds || []).join(", "), brandIds: idsFrom(currentCoupon.brandIds || []).join(", "), value: String(currentCoupon.value ?? ""), minOrderAmount: String(currentCoupon.minOrderAmount ?? ""), maxDiscountAmount: String(currentCoupon.maxDiscountAmount ?? ""), buyQuantity: String(currentCoupon.buyQuantity ?? 1), getQuantity: String(currentCoupon.getQuantity ?? 1) });
+    setForm({ ...emptyForm(), ...currentCoupon, type: "percentage", startDate: currentCoupon.startDate ? new Date(currentCoupon.startDate).toISOString().slice(0, 16) : "", endDate: currentCoupon.endDate ? new Date(currentCoupon.endDate).toISOString().slice(0, 16) : "", productIds: idsFrom(currentCoupon.productIds || []).join(", "), categoryIds: idsFrom(currentCoupon.categoryIds || []).join(", "), brandIds: idsFrom(currentCoupon.brandIds || []).join(", "), value: currentCoupon.type === "percentage" ? String(currentCoupon.value ?? "") : "", minOrderAmount: String(currentCoupon.minOrderAmount ?? ""), maxDiscountAmount: String(currentCoupon.maxDiscountAmount ?? "") });
+    if (currentCoupon.type !== "percentage") toast.info("Enter a new percentage; the legacy discount value was not converted.");
     setFormOpen(true);
   };
   useEffect(() => {
@@ -128,21 +129,13 @@ export default function CouponsPage() {
   }, [editId, editCouponData, router]);
   const submit = (event) => {
     event.preventDefault();
-    if (!form.type || !form.startDate || !form.endDate || new Date(form.endDate) <= new Date(form.startDate)) { toast.error("Choose a discount type and a valid start and expiry date."); return; }
+    const percentage = Number(form.value);
+    if (!Number.isFinite(percentage) || percentage <= 0 || percentage > 100) { toast.error("Enter a discount percentage greater than 0 and no more than 100."); return; }
+    if (!form.startDate || !form.endDate || new Date(form.endDate) <= new Date(form.startDate)) { toast.error("Choose a valid start and expiry date."); return; }
     if (form.applyTo === "products" && !form.productIds.trim()) { toast.error("Select at least one product for this coupon."); return; }
     if (form.applyTo === "categories" && !form.categoryIds.trim()) { toast.error("Select at least one category for this coupon."); return; }
     if (form.applyTo === "brands" && !form.brandIds.trim()) { toast.error("Select at least one brand for this coupon."); return; }
-    const payload = { ...form, isActive: Boolean(form.isActive), visibility: editing ? form.visibility : "public", code: form.code.trim().toUpperCase(), name: form.name.trim(), value: Number(form.value) || 0, minOrderAmount: Number(form.minOrderAmount) || 0, maxDiscountAmount: form.maxDiscountAmount === "" ? null : Number(form.maxDiscountAmount), startDate: new Date(form.startDate).toISOString(), endDate: new Date(form.endDate).toISOString(), productIds: form.productIds.split(",").map((v) => v.trim()).filter(Boolean), categoryIds: form.categoryIds.split(",").map((v) => v.trim()).filter(Boolean), brandIds: form.brandIds.split(",").map((v) => v.trim()).filter(Boolean) };
-    if (payload.type === "free_shipping" || payload.type === "buy_x_get_y") payload.value = 0;
-    if (payload.type === "buy_x_get_y") {
-      payload.buyQuantity = Number(form.buyQuantity) || 0;
-      payload.getQuantity = Number(form.getQuantity) || 0;
-    } else {
-      // Quantity fields are irrelevant for other coupon types. Keep them null;
-      // the API correctly validates these only when type is buy_x_get_y.
-      payload.buyQuantity = null;
-      payload.getQuantity = null;
-    }
+    const payload = { ...form, type: "percentage", isActive: Boolean(form.isActive), visibility: editing ? form.visibility : "public", code: form.code.trim().toUpperCase(), name: form.name.trim(), value: percentage, minOrderAmount: Number(form.minOrderAmount) || 0, maxDiscountAmount: form.maxDiscountAmount === "" ? null : Number(form.maxDiscountAmount), startDate: new Date(form.startDate).toISOString(), endDate: new Date(form.endDate).toISOString(), productIds: form.productIds.split(",").map((v) => v.trim()).filter(Boolean), categoryIds: form.categoryIds.split(",").map((v) => v.trim()).filter(Boolean), brandIds: form.brandIds.split(",").map((v) => v.trim()).filter(Boolean) };
     save.mutate({ id: editing?._id, payload });
   };
 
@@ -235,10 +228,10 @@ export default function CouponsPage() {
             </div></section>
 
             <section><SectionHeading icon={Tag} title="Coupon Value" subtitle="Configure how the coupon is calculated" /><div className="rounded-xl border p-4" style={{ borderColor: "var(--border-color)" }}><div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Discount type"><select value={form.type} onChange={(e) => setForm((current) => ({ ...current, type: e.target.value }))} className="coupon-input" aria-label="Discount type"><option value="percentage">Percentage discount (%)</option><option value="fixed">Fixed amount (Rs.)</option><option value="free_shipping">Free shipping</option><option value="buy_x_get_y">Buy X Get Y</option></select></Field>
-              {!['free_shipping', 'buy_x_get_y'].includes(form.type) && <Field label={form.type === "percentage" ? "Discount percentage (%) *" : "Discount amount (Rs.) *"}><input required type="number" min="0.01" max={form.type === "percentage" ? 100 : undefined} step="0.01" value={form.value} onChange={(e) => setForm((current) => ({ ...current, value: e.target.value }))} placeholder={form.type === "percentage" ? "e.g., 20" : "e.g., 200"} className="coupon-input" /></Field>}
-              {form.type === "buy_x_get_y" && <><Field label="Buy quantity *"><input type="number" min="1" required value={form.buyQuantity} onChange={(e) => setForm({ ...form, buyQuantity: e.target.value })} className="coupon-input" /></Field><Field label="Get quantity *"><input type="number" min="1" required value={form.getQuantity} onChange={(e) => setForm({ ...form, getQuantity: e.target.value })} className="coupon-input" /></Field></>}
-              {form.type === "percentage" && <Field label="Maximum discount (Rs.)"><input type="number" min="0" step="0.01" value={form.maxDiscountAmount} onChange={(e) => setForm({ ...form, maxDiscountAmount: e.target.value })} placeholder="No cap" className="coupon-input" /></Field>}
+              <Field label="Discount type"><input readOnly value="Percentage Discount (%)" aria-label="Discount type" className="coupon-input" /></Field>
+              <Field label="Discount percentage (%) *"><input required type="number" min="0" max="100" step="any" value={form.value} onChange={(e) => setForm((current) => ({ ...current, value: e.target.value }))} placeholder="e.g., 20" className="coupon-input" /></Field>
+              {editing?.type !== "percentage" && editing && <p className="sm:col-span-2 text-[11px]" style={{ color: "var(--text-muted)" }}>This legacy coupon is not redeemable. Enter a new percentage discount to convert it.</p>}
+              <Field label="Maximum discount (Rs.)"><input type="number" min="0" step="0.01" value={form.maxDiscountAmount} onChange={(e) => setForm({ ...form, maxDiscountAmount: e.target.value })} placeholder="No cap" className="coupon-input" /></Field>
             </div></div></section>
 
             <section><SectionHeading icon={Layers} title="Conditions" subtitle="Set the minimum order amount" /><div className="rounded-xl border p-4" style={{ borderColor: "var(--border-color)" }}><div className="grid gap-3 sm:grid-cols-2">

@@ -9,11 +9,12 @@ import { couponApi } from "@/apis/admin/couponApi";
 
 const money = (value) => `Rs. ${Number(value || 0).toLocaleString()}`;
 const dateTime = (value) => value ? new Date(value).toLocaleString() : "Not set";
-const couponValue = (c) => c?.type === "percentage" ? `${c.value}% off` : c?.type === "fixed" ? `${money(c.value)} off` : c?.type === "free_shipping" ? "Free shipping" : `Buy ${c?.buyQuantity || 0}, get ${c?.getQuantity || 0}`;
-const couponTypeLabel = (type) => ({ percentage: "Percentage", fixed: "Fixed amount", free_shipping: "Free shipping", buy_x_get_y: "Buy X get Y" }[type] || "Unknown");
+const couponValue = (c) => c?.type === "percentage" ? `${c.value}% off` : "Legacy coupon (not redeemable)";
+const couponTypeLabel = (type) => type === "percentage" ? "Percentage Discount (%)" : "Legacy coupon (not redeemable)";
 const targetLabel = (c) => ({ all: "All products", products: "Selected products", categories: "Selected categories", brands: "Selected brands" }[c?.applyTo] || "All products");
 const optionalCount = (value) => value == null || value === "" || !Number.isFinite(Number(value)) ? null : Math.max(0, Number(value));
 const statusLabel = (c, now) => {
+  if (c?.type !== "percentage") return "Legacy";
   if (!c?.isActive) return "Inactive";
   if (c?.endDate && new Date(c.endDate).getTime() < now) return "Expired";
   if (c?.startDate && new Date(c.startDate).getTime() > now) return "Scheduled";
@@ -145,7 +146,6 @@ export default function CouponDetailsPage() {
           {coupon.maxDiscountAmount != null && <div><dt style={{ color: "var(--text-secondary)" }}>Maximum discount</dt><dd className="mt-0.5 font-semibold">{money(coupon.maxDiscountAmount)}</dd></div>}
           <div><dt style={{ color: "var(--text-secondary)" }}>Minimum order</dt><dd className="mt-0.5 font-semibold">{Number(coupon.minOrderAmount) > 0 ? money(coupon.minOrderAmount) : "No minimum"}</dd></div>
           <div className="sm:col-span-2"><dt style={{ color: "var(--text-secondary)" }}>Applicable scope</dt><dd className="mt-0.5 font-semibold">{targetLabel(coupon)}</dd></div>
-          {coupon.type === "buy_x_get_y" && <div className="sm:col-span-2"><dt style={{ color: "var(--text-secondary)" }}>Quantity rule</dt><dd className="mt-0.5 font-semibold">Buy {coupon.buyQuantity} eligible items, get {coupon.getQuantity} free</dd></div>}
         </dl>
       </section>
     </div>
