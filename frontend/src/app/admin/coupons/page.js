@@ -10,6 +10,7 @@ import { couponApi } from "@/apis/admin/couponApi";
 import { SelectionModal } from "../discounts/_components/discountModals";
 
 const emptyForm = (applyTo = "all") => ({ code: "", name: "", description: "", type: "percentage", value: "", minOrderAmount: "", maxDiscountAmount: "", startDate: "", endDate: "", usageLimit: "", perCustomerLimit: "", visibility: "public", applyTo, productIds: "", categoryIds: "", brandIds: "", buyQuantity: "", getQuantity: "", isActive: false });
+const idsFrom = (items = []) => items.filter((item) => item != null).map((item) => String(item?._id || item?.id || item)).filter(Boolean);
 const displayType = (coupon) => coupon.type === "percentage" ? `${coupon.value}% off` : coupon.type === "fixed" ? `Rs. ${Number(coupon.value).toLocaleString()} off` : coupon.type === "free_shipping" ? "Free shipping" : `Buy ${coupon.buyQuantity}, get ${coupon.getQuantity}`;
 const couponTypeLabel = (type) => type === "percentage" ? "Percentage discount (%)" : type === "fixed" ? "Fixed amount (Rs.)" : type === "free_shipping" ? "Free shipping" : "Buy X Get Y";
 const getCouponStatus = (coupon) => !coupon.isActive ? "Inactive" : new Date(coupon.startDate) > new Date() ? "Scheduled" : new Date(coupon.endDate) < new Date() ? "Expired" : "Active";
@@ -31,13 +32,18 @@ export default function CouponsPage() {
   const [actionMenuPosition, setActionMenuPosition] = useState(null);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [selectionType, setSelectionType] = useState(null);
+  const [selectedTargetItems, setSelectedTargetItems] = useState({ product: [], category: [], brand: [] });
+  const [targetSearch, setTargetSearch] = useState("");
+  const [debouncedTargetSearch, setDebouncedTargetSearch] = useState("");
   const createMenuRef = useRef(null);
   const actionMenuRef = useRef(null);
   const { data, isLoading } = useQuery({ queryKey: ["coupons", search, status, page], queryFn: () => couponApi.list({ search, status, page, limit: 20 }) });
   const { data: editCouponData } = useQuery({ queryKey: ["coupon", editId], queryFn: () => couponApi.details(editId), enabled: Boolean(editId) });
-  const { data: productOptions = [] } = useQuery({ queryKey: ["couponProductOptions"], queryFn: () => couponApi.targetOptions("products"), enabled: formOpen && form.applyTo === "products" });
-  const { data: categoryOptions = [] } = useQuery({ queryKey: ["couponCategoryOptions"], queryFn: () => couponApi.targetOptions("categories"), enabled: formOpen && form.applyTo === "categories" });
-  const { data: brandOptions = [] } = useQuery({ queryKey: ["couponBrandOptions"], queryFn: () => couponApi.targetOptions("brands"), enabled: formOpen && form.applyTo === "brands" });
+  const { data: targetOptions = [] } = useQuery({
+    queryKey: ["couponTargetOptions", selectionType, debouncedTargetSearch],
+    queryFn: () => couponApi.targetOptions({ product: "products", category: "categories", brand: "brands" }[selectionType], debouncedTargetSearch),
+    enabled: formOpen && Boolean(selectionType),
+  });
   const { data: redemptions = [], isLoading: historyLoading } = useQuery({ queryKey: ["couponRedemptions", historyId], queryFn: () => couponApi.redemptions(historyId), enabled: Boolean(historyId) });
   const rows = data?.data || [];
   const stats = data?.stats || {};
@@ -51,6 +57,10 @@ export default function CouponsPage() {
   const visibleRows = rows;
   const pagination = data?.pagination || { page: 1, pages: 1, total: 0 };
   useEffect(() => { if (!isLoading && page > pagination.pages) setPage(Math.max(1, pagination.pages)); }, [isLoading, page, pagination.pages]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedTargetSearch(targetSearch.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [targetSearch]);
   useEffect(() => {
     const closeOutsideMenus = (event) => {
       if (createMenuRef.current && !createMenuRef.current.contains(event.target)) setCreateMenuOpen(false);
@@ -76,7 +86,8 @@ export default function CouponsPage() {
     };
   }, []);
 
-  const openCreate = (applyTo = "all") => { setEditing(null); setSelectionType(null); setForm(emptyForm(applyTo)); setCreateMenuOpen(false); setFormOpen(true); };
+  const openCreate = (applyTo = "all") => { setEditing(null); setSelectionType(null); setSelectedTargetItems({ product: [], category: [], brand: [] }); setTargetSearch(""); setForm(emptyForm(applyTo)); setCreateMenuOpen(false); setFormOpen(true); };
+  const openTargetSelection = (type) => { setTargetSearch(""); setSelectionType(type); };
   const toggleActionMenu = (event, id) => {
     if (actionMenuId === id) { setActionMenuId(null); setActionMenuPosition(null); return; }
     const rect = event.currentTarget.getBoundingClientRect();
@@ -85,10 +96,27 @@ export default function CouponsPage() {
     setActionMenuPosition({ top, left: Math.max(8, Math.min(rect.right - 192, window.innerWidth - 200)) });
     setActionMenuId(id);
   };
-  const openEdit = (coupon) => {
-    setEditing(coupon);
+  const openEdit = async (coupon) => {
+    let editableCoupon = coupon;
+    const targetKeys = ["productIds", "categoryIds", "brandIds"];
+    if (coupon?._id && targetKeys.some((key) => (coupon[key] || []).some((item) => !item?.name))) {
+      try {
+        editableCoupon = await couponApi.details(coupon._id);
+      } catch (error) {
+        toast.error(error?.response?.data?.message || "Could not load coupon targets.");
+        return;
+      }
+    }
+    const currentCoupon = editableCoupon;
+    setEditing(currentCoupon);
     setSelectionType(null);
-    setForm({ ...emptyForm(), ...coupon, startDate: coupon.startDate ? new Date(coupon.startDate).toISOString().slice(0, 16) : "", endDate: coupon.endDate ? new Date(coupon.endDate).toISOString().slice(0, 16) : "", productIds: (coupon.productIds || []).join(", "), categoryIds: (coupon.categoryIds || []).join(", "), brandIds: (coupon.brandIds || []).join(", "), value: String(coupon.value ?? ""), minOrderAmount: String(coupon.minOrderAmount ?? ""), maxDiscountAmount: String(coupon.maxDiscountAmount ?? ""), usageLimit: coupon.usageLimit == null ? "" : String(coupon.usageLimit), perCustomerLimit: String(coupon.perCustomerLimit ?? 1), buyQuantity: String(coupon.buyQuantity ?? 1), getQuantity: String(coupon.getQuantity ?? 1) });
+    setTargetSearch("");
+    setSelectedTargetItems({
+      product: (currentCoupon.productIds || []).filter((item) => item && typeof item === "object" && item.name),
+      category: (currentCoupon.categoryIds || []).filter((item) => item && typeof item === "object" && item.name),
+      brand: (currentCoupon.brandIds || []).filter((item) => item && typeof item === "object" && item.name),
+    });
+    setForm({ ...emptyForm(), ...currentCoupon, startDate: currentCoupon.startDate ? new Date(currentCoupon.startDate).toISOString().slice(0, 16) : "", endDate: currentCoupon.endDate ? new Date(currentCoupon.endDate).toISOString().slice(0, 16) : "", productIds: idsFrom(currentCoupon.productIds || []).join(", "), categoryIds: idsFrom(currentCoupon.categoryIds || []).join(", "), brandIds: idsFrom(currentCoupon.brandIds || []).join(", "), value: String(currentCoupon.value ?? ""), minOrderAmount: String(currentCoupon.minOrderAmount ?? ""), maxDiscountAmount: String(currentCoupon.maxDiscountAmount ?? ""), usageLimit: currentCoupon.usageLimit == null ? "" : String(currentCoupon.usageLimit), perCustomerLimit: String(currentCoupon.perCustomerLimit ?? 1), buyQuantity: String(currentCoupon.buyQuantity ?? 1), getQuantity: String(currentCoupon.getQuantity ?? 1) });
     setFormOpen(true);
   };
   useEffect(() => {
@@ -162,21 +190,32 @@ export default function CouponsPage() {
               <Field label="Description" className="sm:col-span-2"><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Add optional customer-facing details" className="coupon-input coupon-textarea" /></Field>
             </div></div></section>
 
-            {(form.applyTo !== "all" || editing) && <section><SectionHeading icon={Package} title="Target Selection" subtitle={form.applyTo === "all" ? "This coupon applies to all products" : "Choose which " + form.applyTo + " this coupon applies to"} /><div className="space-y-3 rounded-xl border p-4" style={{ borderColor: "var(--border-color)" }}>
-              {editing && <Field label="Applies to"><select value={form.applyTo} onChange={(e) => setForm({ ...form, applyTo: e.target.value })} className="coupon-input"><option value="all">All products</option><option value="products">Selected products</option><option value="categories">Selected categories</option><option value="brands">Selected brands</option></select></Field>}
-              {form.applyTo !== "all" && (() => {
+            <section><SectionHeading icon={Package} title="Voucher Applicability" subtitle="Choose which products qualify for this voucher" /><div className="space-y-3 rounded-xl border p-4" style={{ borderColor: "var(--border-color)" }}>
+              <Field label="Applies to"><select value={form.applyTo} onChange={(e) => setForm((previous) => ({ ...previous, applyTo: e.target.value }))} className="coupon-input"><option value="all">All Products</option><option value="products">Specific Products</option><option value="categories">Specific Categories</option><option value="brands">Specific Brands</option></select></Field>
+              {form.applyTo === "all" ? <div className="rounded-lg border p-3 text-xs" style={{ backgroundColor: "var(--bg-tertiary)", borderColor: "var(--border-color)", color: "var(--text-secondary)" }}>This voucher applies to all eligible products in the store.</div> : (() => {
                 const type = form.applyTo === "products" ? "product" : form.applyTo === "categories" ? "category" : "brand";
                 const key = type === "product" ? "productIds" : type === "category" ? "categoryIds" : "brandIds";
                 const label = type === "product" ? "Products" : type === "category" ? "Categories" : "Brands";
                 const selectedIds = form[key].split(",").map((id) => id.trim()).filter(Boolean);
-                const options = type === "product" ? productOptions : type === "category" ? categoryOptions : brandOptions;
-                const selectedNames = selectedIds.map((id) => options.find((item) => String(item._id) === id)?.name).filter(Boolean);
-                return <div className="flex items-center justify-between gap-3 rounded-lg border p-3" style={{ borderColor: "var(--border-color)" }}>
-                  <div className="flex min-w-0 items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-xs font-semibold" style={{ backgroundColor: selectedIds.length ? "var(--accent-soft)" : "var(--bg-tertiary)", color: selectedIds.length ? "var(--accent)" : "var(--text-muted)" }}>{selectedIds.length}</span><div className="min-w-0"><p className="text-[12px] font-semibold">{selectedIds.length ? selectedIds.length + " " + label.toLowerCase() + " selected" : "No " + label.toLowerCase() + " selected yet"}</p><p className="truncate text-[10px]" style={{ color: "var(--text-muted)" }}>{selectedNames.length ? selectedNames.slice(0, 3).join(", ") : "Choose " + label.toLowerCase() + " to include in this coupon"}</p></div></div>
-                  <button type="button" onClick={() => setSelectionType(type)} className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[11px] font-semibold transition hover:brightness-110" style={{ backgroundColor: "var(--accent)", color: "var(--accent-text)" }}><Plus size={14} />{selectedIds.length ? "Manage " + label : "Select " + label}</button>
+                const knownItems = new Map((selectedTargetItems[type] || []).map((item) => [String(item._id || item.id), item]));
+                const selectedItems = selectedIds.map((id) => knownItems.get(id) || { _id: id, name: "Selected " + type });
+                const removeItem = (removedId) => {
+                  setForm((previous) => ({ ...previous, [key]: previous[key].split(",").map((id) => id.trim()).filter((id) => id && id !== removedId).join(",") }));
+                  setSelectedTargetItems((previous) => ({ ...previous, [type]: (previous[type] || []).filter((item) => String(item._id || item.id) !== removedId) }));
+                };
+                const clearItems = () => {
+                  setForm((previous) => ({ ...previous, [key]: "" }));
+                  setSelectedTargetItems((previous) => ({ ...previous, [type]: [] }));
+                };
+                return <div className="space-y-3 rounded-lg border p-3" style={{ borderColor: "var(--border-color)" }}>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[12px] font-semibold">{selectedIds.length} {label.toLowerCase()} selected</p><div className="flex items-center gap-2"><button type="button" onClick={() => openTargetSelection(type)} className="flex h-9 items-center gap-1.5 rounded-lg px-3 text-[11px] font-semibold transition hover:brightness-110" style={{ backgroundColor: "var(--accent)", color: "var(--accent-text)" }}><Plus size={14} />{selectedIds.length ? "Manage " + label : "Select " + label}</button>{selectedIds.length > 0 && <button type="button" onClick={clearItems} className="rounded-md px-2 py-1 text-[11px] font-semibold underline" style={{ color: "var(--text-muted)" }}>Clear selection</button>}</div></div>
+                  {selectedItems.length > 0 ? <div className="flex flex-wrap gap-2">{selectedItems.map((item, index) => {
+                    const selectedId = selectedIds[index];
+                    return <span key={selectedId} className="inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px]" style={{ backgroundColor: "var(--bg-tertiary)", borderColor: "var(--border-color)" }}><span className="max-w-56 truncate">{item.name || "Selected " + type}</span><button type="button" onClick={() => removeItem(selectedId)} aria-label={`Remove ${item.name || type}`} className="rounded-full p-0.5 transition hover:bg-black/10"><X size={12} /></button></span>;
+                  })}</div> : <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>Search and select one or more {label.toLowerCase()} to include.</p>}
                 </div>;
               })()}
-            </div></section>}
+            </div></section>
 
             <section><SectionHeading icon={Tag} title="Coupon Value" subtitle="Configure how the coupon is calculated" /><div className="rounded-xl border p-4" style={{ borderColor: "var(--border-color)" }}><div className="grid gap-3 sm:grid-cols-2">
               <Field label="Discount type"><div className="coupon-input flex items-center" aria-label="Discount type">{couponTypeLabel(form.type)}</div></Field>
@@ -203,15 +242,24 @@ export default function CouponsPage() {
       </div>}
       {formOpen && selectionType && <SelectionModal
         type={selectionType}
-        items={selectionType === "product" ? productOptions : selectionType === "category" ? categoryOptions : brandOptions}
+        items={targetOptions}
         selectedIds={(selectionType === "product" ? form.productIds : selectionType === "category" ? form.categoryIds : form.brandIds).split(",").map((id) => id.trim()).filter(Boolean)}
         inputStyle={inputStyle}
         cardStyle={cardStyle}
-        onClose={() => setSelectionType(null)}
-        onApply={(ids) => {
+        hideProductTotal
+        onSearchChange={setTargetSearch}
+        onClose={() => { setSelectionType(null); setTargetSearch(""); }}
+        onApply={(ids, items = []) => {
           const key = selectionType === "product" ? "productIds" : selectionType === "category" ? "categoryIds" : "brandIds";
+          setSelectedTargetItems((previous) => {
+            const type = selectionType;
+            const byId = new Map((previous[type] || []).map((item) => [String(item._id || item.id), item]));
+            items.forEach((item) => byId.set(String(item._id || item.id), item));
+            return { ...previous, [type]: ids.map((id) => byId.get(String(id)) || { _id: String(id), name: "Selected " + type }) };
+          });
           setForm((previous) => ({ ...previous, [key]: ids.join(",") }));
           setSelectionType(null);
+          setTargetSearch("");
         }}
       />}
 

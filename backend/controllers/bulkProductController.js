@@ -72,11 +72,11 @@ const mappingAnalysisPayload = (analysis) => ({
 const buildPreviewErrorSummary = (rows = []) => {
   const byField = new Map();
   let invalidRowIndex = 0;
-  rows.forEach((item) => {
+  rows.forEach((item, index) => {
     if (!(item.rowErrors || []).length) return;
     const rowReference = {
       row: item.row,
-      displayNumber: item.displayNumber,
+      displayNumber: item.displayNumber ?? index + 1,
       page: Math.floor(invalidRowIndex / 50) + 1,
     };
     invalidRowIndex += 1;

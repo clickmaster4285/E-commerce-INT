@@ -399,7 +399,7 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
       const couponLines = pricingLines.map((line, index) => ({ product: line.product, price: priced.get(index)?.unit || 0, qty: line.qty }));
       couponRedemption = await validateCoupon({ storeId: store?._id, userId: user._id, code: coupon_code, lines: couponLines, subtotal, shipping });
     } catch (error) {
-      return reply(error.status || 400, { success: false, code: error.code || "COUPON_INVALID", message: error.message });
+      return reply(error.status || 400, { success: false, code: error.code || "COUPON_INVALID", message: error.message, ...(error.details ? { details: error.details } : {}) });
     }
   }
 
@@ -572,7 +572,10 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
         if (couponRedemption.coupon.perCustomerLimit && usedByCustomer >= couponRedemption.coupon.perCustomerLimit) {
           throw new TxAbort(400, { success: false, code: "COUPON_CUSTOMER_LIMIT", message: "You have reached the usage limit for this coupon." });
         }
-        const capFilter = { _id: couponRedemption.coupon._id, configVersion: Number(couponRedemption.coupon.configVersion) || 0, isActive: true, isArchived: false, startDate: { $lte: new Date() }, endDate: { $gte: new Date() } };
+        const configVersion = Number(couponRedemption.coupon.configVersion) || 0;
+        const capFilter = { _id: couponRedemption.coupon._id, isActive: true, isArchived: false, startDate: { $lte: new Date() }, endDate: { $gte: new Date() } };
+        if (configVersion === 0) capFilter.$or = [{ configVersion: 0 }, { configVersion: { $exists: false } }];
+        else capFilter.configVersion = configVersion;
         if (couponRedemption.coupon.usageLimit != null) capFilter.usageCount = { $lt: couponRedemption.coupon.usageLimit };
         const reservedCoupon = await Coupon.findOneAndUpdate(capFilter, { $inc: { usageCount: 1 } }, { new: true });
         if (!reservedCoupon) throw new TxAbort(400, { success: false, code: "COUPON_USAGE_LIMIT", message: "This coupon is no longer available." });

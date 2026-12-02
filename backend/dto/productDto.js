@@ -20,6 +20,11 @@ function imageUrl(doc) {
 /** Shop / home / search tile — ~8–10 KB shape */
 function toProductTile(doc, locale = "en") {
   if (!doc) return null;
+  const category = doc.category_id && typeof doc.category_id === "object"
+    ? { _id: doc.category_id._id, name: localizedName(doc.category_id, locale) || doc.category_id.name }
+    : doc.category_id
+      ? { _id: doc.category_id, name: "" }
+      : null;
   const brand = doc.brand_id && typeof doc.brand_id === "object"
     ? { _id: doc.brand_id._id, name: localizedName(doc.brand_id, locale) || doc.brand_id.name }
     : doc.brand_id
@@ -47,6 +52,7 @@ function toProductTile(doc, locale = "en") {
     _id: doc._id,
     name: localizedName(doc, locale) || doc.name || "",
     category_id: doc.category_id?._id || doc.category_id || null,
+    category,
     brand,
     price,
     compareAt: doc.compare_at != null ? Number(doc.compare_at) : undefined,

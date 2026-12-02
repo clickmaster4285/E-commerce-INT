@@ -615,7 +615,7 @@ function BulkProductsView() {
                               onClick={() => jumpToErrorRow(reference)}
                               className="rounded-sm underline decoration-danger/40 underline-offset-2 hover:text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
                             >
-                              {t("preview.rowReference", { row: reference.displayNumber ?? reference.row })}
+                              {t("preview.rowReference", { row: reference.displayNumber })}
                             </button>
                           ))}
                           {item.rows.length > 3 ? <span>+{item.rows.length - 3}</span> : null}
@@ -635,9 +635,9 @@ function BulkProductsView() {
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {[
-              { label: t("confirm.newProducts"), count: summary.newProducts || 0, tone: "text-accent" },
-              { label: t("confirm.toUpdate"), count: summary.productsToUpdate || 0, tone: "text-warning" },
-              { label: t("confirm.invalidProductsSummary"), count: invalidRows, tone: "text-danger-text" },
+              { label: t("preview.newProducts"), count: summary.newProducts || 0, tone: "text-accent" },
+              { label: t("preview.existingProducts"), count: summary.productsToUpdate || 0, tone: "text-warning" },
+              { label: t("preview.invalidProducts"), count: invalidRows, tone: "text-danger-text" },
             ].map((item) => (
               <div key={item.label} className="rounded-lg border border-line bg-card px-3 py-2">
                 <p className="text-[11px] text-fg-muted">{item.label}</p>

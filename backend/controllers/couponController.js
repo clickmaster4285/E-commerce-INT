@@ -147,12 +147,15 @@ exports.analytics = async (req, res) => {
 exports.targetOptions = async (req, res) => {
   try {
     const type = String(req.query.type || "");
+    const search = String(req.query.search || "").trim();
+    const nameFilter = search ? { name: { $regex: escapeRegex(search), $options: "i" } } : {};
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 100));
     let rows = type === "products"
-      ? await Product.find({ is_deleted: { $ne: true }, status: { $ne: "inactive" } }).select("_id name primary_image").sort({ name: 1 }).limit(200).lean()
+      ? await Product.find({ is_deleted: { $ne: true }, status: { $ne: "inactive" }, ...nameFilter }).select("_id name primary_image").sort({ name: 1 }).limit(limit).lean()
       : type === "categories"
-        ? await Category.find({ is_deleted: { $ne: true } }).select("_id name").sort({ name: 1 }).limit(200).lean()
+        ? await Category.find({ is_deleted: { $ne: true }, ...nameFilter }).select("_id name").sort({ name: 1 }).limit(limit).lean()
         : type === "brands"
-          ? await Brand.find({ is_deleted: { $ne: true } }).select("_id name").sort({ name: 1 }).limit(200).lean()
+          ? await Brand.find({ is_deleted: { $ne: true }, ...nameFilter }).select("_id name").sort({ name: 1 }).limit(limit).lean()
         : null;
     if (!rows) return res.status(400).json({ success: false, message: "Choose products, categories, or brands." });
     if (type === "products" && rows.length) {
@@ -173,14 +176,18 @@ async function resolveCart(req) {
   if (!raw.length || raw.length > 100) throw Object.assign(new Error("Your cart is empty or invalid."), { status: 400 });
   const ids = [...new Set(raw.map((i) => String(i.productId || i.product_id || i.id || "")))];
   if (ids.some((id) => !mongoose.isValidObjectId(id))) throw Object.assign(new Error("One or more cart products are invalid."), { status: 400 });
-  const products = await Product.find({ _id: { $in: ids }, is_deleted: { $ne: true } }).select("name category_id brand_id tax").lean();
+  const products = await Product.find({ _id: { $in: ids }, is_deleted: { $ne: true } })
+    .select("name primary_image category_id brand_id tax")
+    .populate("category_id", "name")
+    .populate("brand_id", "name")
+    .lean();
   const productMap = new Map(products.map((p) => [String(p._id), p]));
   const lines = [];
   for (const item of raw) {
     const product = productMap.get(String(item.productId || item.product_id || item.id));
     if (!product) throw Object.assign(new Error("A product in your cart is no longer available."), { status: 400 });
-    let variant = item.variant_id && mongoose.isValidObjectId(item.variant_id) ? await Variant.findOne({ _id: item.variant_id, product_id: product._id }).select("selling_price").lean() : null;
-    if (!variant) variant = await Variant.findOne({ product_id: product._id }).select("selling_price").lean();
+    let variant = item.variant_id && mongoose.isValidObjectId(item.variant_id) ? await Variant.findOne({ _id: item.variant_id, product_id: product._id }).select("selling_price images").lean() : null;
+    if (!variant) variant = await Variant.findOne({ product_id: product._id }).select("selling_price images").lean();
     if (!variant) throw Object.assign(new Error("A product variant in your cart is no longer available."), { status: 400 });
     lines.push({ product, variant, raw: item, price: Number(variant.selling_price) || 0, qty: Math.max(1, Math.floor(Number(item.qty) || 1)) });
   }
@@ -219,7 +226,7 @@ exports.validate = async (req, res) => {
     }
     const pricedResult = priceCheckout({ lines: pricingLines, discounts: activeDiscounts, now });
     if (pricedResult.errors.length) throw Object.assign(new Error("A discount or bundle in your cart is no longer valid. Refresh the cart and try again."), { status: 400, code: pricedResult.errors[0].code });
-    const lines = pricingLines.map((line) => ({ product: line.product, price: pricedResult.priced.get(line.index)?.unit || 0, qty: line.qty }));
+    const lines = pricingLines.map((line) => ({ product: line.product, variant: line.variant, price: pricedResult.priced.get(line.index)?.unit || 0, qty: line.qty }));
     const subtotal = Math.round(lines.reduce((sum, line) => sum + line.price * line.qty, 0) * 100) / 100;
     let shippingMethod = ["express", "standard"].includes(req.body?.shipping_method) ? req.body.shipping_method : "standard";
     if (req.body?.shipping_method && !["express", "standard"].includes(req.body.shipping_method)) {
@@ -229,13 +236,33 @@ exports.validate = async (req, res) => {
     }
     const freeShipDeals = uniqueDealIds.size ? await Deal.find({ _id: { $in: Array.from(uniqueDealIds) }, type: "free_shipping", isActive: true }).select("freeShippingMethods").lean() : [];
     const hasFreeShippingDeal = freeShipDeals.some((deal) => !Array.isArray(deal.freeShippingMethods) || deal.freeShippingMethods.length === 0 || deal.freeShippingMethods.includes(shippingMethod));
-    const shippingItems = lines.map((line) => ({ productId: line.product._id, brandId: line.product.brand_id, categoryId: line.product.category_id }));
+    const shippingItems = lines.map((line) => ({
+      productId: line.product._id,
+      brandId: line.product.brand_id?._id || line.product.brand_id,
+      categoryId: line.product.category_id?._id || line.product.category_id,
+    }));
     const { calculateShipping } = require("./shippingController");
     const shippingQuote = hasFreeShippingDeal ? { fee: 0 } : await calculateShipping({ items: shippingItems, method: shippingMethod, subtotal });
     const shipping = Number(shippingQuote?.fee) || 0;
-    const { coupon, discount } = await validateCoupon({ storeId: req.store?._id, userId: req.user._id, code: req.body?.code, lines, subtotal, shipping });
+    const couponResult = await validateCoupon({ storeId: req.store?._id, userId: req.user._id, code: req.body?.code, lines, subtotal, shipping });
+    const { coupon, discount } = couponResult;
     const tax = Math.round(lines.reduce((sum, line, index) => sum + line.price * line.qty * ((Number(pricingLines[index].product.tax) || 0) / 100), 0));
-    res.json({ success: true, data: { coupon: { _id: coupon._id, code: coupon.code, name: coupon.name, type: coupon.type }, discount, subtotal, shipping, tax, total: Math.max(0, subtotal + shipping + tax - discount) } });
+    res.json({ success: true, data: {
+      coupon: { _id: coupon._id, code: coupon.code, name: coupon.name, type: coupon.type, applyTo: coupon.applyTo },
+      discount,
+      subtotal,
+      eligibleSubtotal: couponResult.eligibleSubtotal,
+      eligibleQuantity: couponResult.eligibleQuantity,
+      eligibleProducts: couponResult.eligibleProducts,
+      excludedProducts: couponResult.excludedProducts,
+      requiredAmount: couponResult.requiredAmount,
+      remainingAmount: couponResult.remainingAmount,
+      requiredQuantity: couponResult.requiredQuantity,
+      remainingQuantity: couponResult.remainingQuantity,
+      shipping,
+      tax,
+      total: Math.max(0, subtotal + shipping + tax - discount),
+    } });
   } catch (error) { fail(res, error); }
 };
 
@@ -243,8 +270,8 @@ exports.available = async (_req, res) => {
   try {
     const now = new Date();
     const data = await Coupon.find({ isArchived: false, isActive: true, visibility: "public", startDate: { $lte: now }, endDate: { $gte: now } })
-      .select("code name description type value buyQuantity getQuantity applyTo productIds categoryIds brandIds minOrderAmount maxDiscountAmount startDate endDate")
-      .populate("productIds", "name")
+      .select("code name description type value buyQuantity getQuantity applyTo productIds categoryIds brandIds minOrderAmount maxDiscountAmount startDate endDate usageLimit usageCount perCustomerLimit")
+      .populate("productIds", "name primary_image")
       .populate("categoryIds", "name")
       .populate("brandIds", "name")
       .sort({ createdAt: -1 })

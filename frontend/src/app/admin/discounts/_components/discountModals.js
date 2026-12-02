@@ -806,7 +806,7 @@ export function DiscountFormModal({ formType, formData, setFormData, formErrors,
 }
 
 /* ==================== SELECTION MODAL ==================== */
-export function SelectionModal({ type, items, selectedIds, onClose, onApply, inputStyle, cardStyle }) {
+export function SelectionModal({ type, items, selectedIds, onClose, onApply, onSearchChange, hideProductTotal = false, inputStyle, cardStyle }) {
   const { t, locale, dir } = useTranslation();
   const [search, setSearch] = useState("");
   const [draftIds, setDraftIds] = useState(selectedIds.map(id => String(id?._id || id)));
@@ -876,7 +876,10 @@ export function SelectionModal({ type, items, selectedIds, onClose, onApply, inp
             <input
               autoFocus
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                onSearchChange?.(e.target.value);
+              }}
               placeholder={t("admin.discounts.page.search") + (type ? " (" + type + ")" : "")}
               className="w-full h-9 pl-9 pr-3 rounded-md text-[13px] outline-none transition focus:ring-2 focus:ring-accent/30"
               style={inputStyle}
@@ -992,7 +995,7 @@ export function SelectionModal({ type, items, selectedIds, onClose, onApply, inp
         >
           <div className="flex items-center gap-2">
             <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>
-              <span className="font-semibold" style={{ color: "var(--text-primary)" }}>{draftIds.length}</span>{" "}{t("admin.promotions.ui.generated.835f3b50e337")}{type === "product" && draftIds.length > 0 && (
+              <span className="font-semibold" style={{ color: "var(--text-primary)" }}>{draftIds.length}</span>{" "}{t("admin.promotions.ui.generated.835f3b50e337")}{type === "product" && draftIds.length > 0 && !hideProductTotal && (
                 <> Â· <span className="font-bold" style={{ color: "var(--success-text)" }}>{formatCurrency(totalDraftValue)}</span></>
               )}
             </span>
@@ -1014,7 +1017,7 @@ export function SelectionModal({ type, items, selectedIds, onClose, onApply, inp
             >{t("admin.discounts.delete.cancel")}</button>
             <button
               type="button"
-              onClick={() => onApply(draftIds)}
+              onClick={() => onApply(draftIds, items)}
               className="h-9 px-4 rounded-md text-[12px] font-bold transition hover:brightness-110"
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-text)" }}
             >{t("admin.promotions.ui.generated.71c040c39bf4")}</button>

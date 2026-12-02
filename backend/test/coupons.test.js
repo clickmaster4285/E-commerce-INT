@@ -13,6 +13,7 @@ const Employee = require("../models/Employee");
 const Address = require("../models/Address");
 const Product = require("../models/Product");
 const Brand = require("../models/Brand");
+const Category = require("../models/Category");
 const Variant = require("../models/Variant");
 const Coupon = require("../models/Coupon");
 const CouponUsage = require("../models/CouponUsage");
@@ -40,12 +41,14 @@ test.before(async () => {
   const productId = new mongoose.Types.ObjectId();
   const categoryId = new mongoose.Types.ObjectId();
   const brandId = new mongoose.Types.ObjectId();
+  await Category.collection.insertOne({ _id: categoryId, storeId, category_code: `CC${Date.now()}`, name: "Coupon Category", is_deleted: false });
   await Brand.collection.insertOne({ _id: brandId, storeId, brand_code: `CB${Date.now()}`, name: "Coupon Brand", is_deleted: false });
   await Product.collection.insertOne({ _id: productId, storeId, name: "Coupon Product", category_id: categoryId, brand_id: brandId, status: "active", is_deleted: false, tax: 0 });
   const variantId = new mongoose.Types.ObjectId();
   await Variant.collection.insertOne({ _id: variantId, storeId, product_id: productId, sku: "COUPON-1", title: "Default", cost_price: 100, selling_price: 1000, quantity: 50 });
   const secondProductId = new mongoose.Types.ObjectId();
   const secondCategoryId = new mongoose.Types.ObjectId();
+  await Category.collection.insertOne({ _id: secondCategoryId, storeId, category_code: `CO${Date.now()}`, name: "Other Category", is_deleted: false });
   await Product.collection.insertOne({ _id: secondProductId, storeId, name: "Other Product", category_id: secondCategoryId, brand_id: new mongoose.Types.ObjectId(), status: "active", is_deleted: false, tax: 0 });
   const secondVariantId = new mongoose.Types.ObjectId();
   await Variant.collection.insertOne({ _id: secondVariantId, storeId, product_id: secondProductId, sku: "COUPON-2", title: "Default", cost_price: 100, selling_price: 500, quantity: 50 });
@@ -128,15 +131,43 @@ test("inactive, expired, minimum-order, and targeted coupons are rejected when i
   await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "EXPIRED", endDate: new Date(Date.now() - 1000) });
   await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "MINIMUM", minOrderAmount: 2000 });
   await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "ONLYONE", applyTo: "products", productIds: [ctx.productId] });
+  await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "ONLYCATEGORY", applyTo: "categories", categoryIds: [ctx.categoryId] });
   await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "ONLYBRAND", applyTo: "brands", brandIds: [ctx.brandId] });
+  await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "ELIGIBLEMIN", minOrderAmount: 1200, applyTo: "products", productIds: [ctx.productId] });
   for (const [code, expected] of [["OFFLINE", "COUPON_INACTIVE"], ["EXPIRED", "COUPON_INACTIVE"], ["MINIMUM", "COUPON_MIN_ORDER"]]) {
     const res = await validate(code); assert.equal(res.status, 400); assert.equal(res.body.code, expected);
   }
   const restricted = await validate("ONLYONE", cart(ctx.secondProductId, ctx.secondVariantId, 500));
   assert.equal(restricted.status, 400); assert.equal(restricted.body.code, "COUPON_NOT_APPLICABLE");
+  assert.equal(restricted.body.message, "This voucher cannot be applied because your cart does not contain any eligible products.");
+  assert.equal(restricted.body.details.eligibleProducts.length, 0);
+  assert.equal(restricted.body.details.excludedProducts[0].name, "Other Product");
+  const categoryQualified = await validate("ONLYCATEGORY");
+  assert.equal(categoryQualified.status, 200);
+  assert.equal(categoryQualified.body.data.eligibleProducts[0].category, "Coupon Category");
+  const categoryRestricted = await validate("ONLYCATEGORY", cart(ctx.secondProductId, ctx.secondVariantId, 500));
+  assert.equal(categoryRestricted.status, 400);
+  assert.equal(categoryRestricted.body.code, "COUPON_NOT_APPLICABLE");
   assert.equal((await validate("ONLYBRAND")).status, 200);
   const brandRestricted = await validate("ONLYBRAND", cart(ctx.secondProductId, ctx.secondVariantId, 500));
   assert.equal(brandRestricted.status, 400); assert.equal(brandRestricted.body.code, "COUPON_NOT_APPLICABLE");
+
+  const mixedCart = [
+    ...cart(ctx.productId, ctx.variantId, 1),
+    ...cart(ctx.secondProductId, ctx.secondVariantId, 1),
+  ];
+  const partial = await validate("ONLYONE", mixedCart);
+  assert.equal(partial.status, 200, JSON.stringify(partial.body));
+  assert.equal(partial.body.data.eligibleSubtotal, 1000);
+  assert.equal(partial.body.data.eligibleProducts.length, 1);
+  assert.equal(partial.body.data.excludedProducts.length, 1);
+  assert.equal(partial.body.data.excludedProducts[0].name, "Other Product");
+
+  const belowEligibleMinimum = await validate("ELIGIBLEMIN", mixedCart);
+  assert.equal(belowEligibleMinimum.status, 400);
+  assert.equal(belowEligibleMinimum.body.code, "COUPON_MIN_ORDER");
+  assert.equal(belowEligibleMinimum.body.details.currentAmount, 1000);
+  assert.equal(belowEligibleMinimum.body.details.remainingAmount, 200);
 });
 
 test("public storefront list includes only public active in-date coupons", async (t) => {
@@ -146,6 +177,11 @@ test("public storefront list includes only public active in-date coupons", async
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.ok(res.body.data.some((coupon) => coupon.code === "PUBLIC1"));
   assert.ok(!res.body.data.some((coupon) => coupon.code === "SAVE10"));
+  const products = await request(app).get(`${API}/products/tiles?page=1&limit=10&category_ids=${ctx.categoryId}`).set("Host", ctx.host);
+  assert.equal(products.status, 200, JSON.stringify(products.body));
+  assert.equal(products.body.data.length, 1);
+  assert.equal(products.body.data[0].category.name, "Coupon Category");
+  assert.equal(products.body.data[0].brand.name, "Coupon Brand");
 });
 
 test("concurrent redemption respects a one-use cap and cancellation reverses usage", async (t) => {
@@ -192,6 +228,8 @@ test("admin coupon APIs create, inspect, update, toggle, report history, and arc
   assert.equal((await api().get(`${API}/coupons/${id}/redemptions`)).status, 200);
   assert.equal((await api().get(`${API}/coupons/analytics`)).status, 200);
   assert.ok((await api().get(`${API}/coupons/options/targets?type=products`)).body.data.length >= 1);
+  const searchedTargets = await api().get(`${API}/coupons/options/targets?type=products&search=Coupon%20Product`);
+  assert.ok(searchedTargets.body.data.some((target) => target.name === "Coupon Product"));
   assert.ok((await api().get(`${API}/coupons/options/targets?type=brands`)).body.data.length >= 1);
   const brandCoupon = await api().post(`${API}/coupons`).send({ code: "BRAND10", name: "Brand test", type: "fixed", value: 10, applyTo: "brands", brandIds: [String(ctx.brandId)], startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "private", isActive: true });
   assert.equal(brandCoupon.status, 201, JSON.stringify(brandCoupon.body));

@@ -9,5 +9,5 @@ export const couponApi = {
   archive: (id) => adminHttp.delete(`/coupons/${id}`).then((res) => res.data?.data),
   redemptions: (id) => adminHttp.get(`/coupons/${id}/redemptions`).then((res) => res.data?.data || []),
   analytics: () => adminHttp.get("/coupons/analytics").then((res) => res.data?.data || []),
-  targetOptions: (type) => adminHttp.get("/coupons/options/targets", { params: { type } }).then((res) => res.data?.data || []),
+  targetOptions: (type, search = "") => adminHttp.get("/coupons/options/targets", { params: { type, search, limit: 100 } }).then((res) => res.data?.data || []),
 };

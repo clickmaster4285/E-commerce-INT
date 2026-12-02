@@ -2735,6 +2735,7 @@ const getProductTiles = async (req, res) => {
       Product.countDocuments(filter),
       Product.find(filter)
         .select("name translations category_id brand_id price_from stock_total variant_count primary_image rating_avg rating_count compare_at is_featured")
+        .populate({ path: "category_id", select: "name translations" })
         .populate({ path: "brand_id", select: "name translations" })
         .sort(sort)
         .skip((page - 1) * limit)

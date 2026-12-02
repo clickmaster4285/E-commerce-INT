@@ -26,7 +26,7 @@ const AddressForm = dynamic(() => preloadAddressForm(), {
 });
 import { orderApi } from "@/apis/user/orderApi";
 import { couponApi } from "@/apis/user/couponApi";
-import { CheckoutVoucherList } from "@/components/user/StorefrontCoupons";
+import { CheckoutVoucherList, CouponEligibilityDetails } from "@/components/user/StorefrontCoupons";
 import {
   calculateFreeItems,
   calculatePayableItems,
@@ -431,6 +431,7 @@ function CheckoutContent() {
   const [paymentMethod, setPaymentMethod] = useState("cod");
   const [couponCode, setCouponCode] = useState(() => urlCouponCode?.toUpperCase() || "");
   const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponFeedback, setCouponFeedback] = useState(null);
   const [couponApplying, setCouponApplying] = useState(false);
   const restoredCouponKey = useRef(null);
   const bankDetailsDesktopRef = useRef(null);
@@ -816,6 +817,7 @@ function CheckoutContent() {
 
   const applyCoupon = useCallback(async (requestedCode = couponCode) => {
     if (!requestedCode.trim()) return toast.error("Enter a coupon code.");
+    setCouponFeedback(null);
     setCouponApplying(true);
     try {
       const result = await couponApi.validate({
@@ -823,11 +825,23 @@ function CheckoutContent() {
         items: couponValidationItems,
       });
       setAppliedCoupon({ ...result, cartKey: couponCartKey });
+      setCouponFeedback({ status: "success", data: result, code: result.coupon?.code || requestedCode.trim().toUpperCase(), cartKey: couponCartKey });
       setCouponCode(result.coupon?.code || requestedCode.trim().toUpperCase());
-      toast.success("Coupon applied successfully.");
+      const eligibleCount = new Set((result.eligibleProducts || []).map((item) => item.productId).filter(Boolean)).size;
+      toast.success(result.excludedProducts?.length
+        ? `Voucher applied to ${eligibleCount} eligible products. Other products are excluded.`
+        : "Coupon applied successfully.");
     } catch (error) {
       setAppliedCoupon(null);
-      toast.error(error?.response?.data?.message || "This coupon could not be applied.");
+      const failure = error?.response?.data || {};
+      setCouponFeedback({
+        status: "error",
+        code: failure.code,
+        message: failure.message || "This coupon could not be applied.",
+        data: failure.details || null,
+        cartKey: couponCartKey,
+      });
+      toast.error(failure.code === "COUPON_NOT_APPLICABLE" ? "Voucher Not Applicable" : failure.message || "This coupon could not be applied.");
     } finally { setCouponApplying(false); }
   }, [couponCode, couponCartKey, shippingMethod, couponValidationItems]);
   const applyCouponRef = useRef(applyCoupon);
@@ -1128,6 +1142,11 @@ function CheckoutContent() {
           queryClient.invalidateQueries({ queryKey: [key] }),
         );
         toast.error(t("checkout.order.priceChanged"));
+      } else if (String(e.response?.data?.code || "").startsWith("COUPON_")) {
+        const failure = e.response.data;
+        setAppliedCoupon(null);
+        setCouponFeedback({ status: "error", code: failure.code, message: failure.message, data: failure.details || null, cartKey: couponCartKey });
+        toast.error(failure.code === "COUPON_NOT_APPLICABLE" ? "Voucher Not Applicable" : failure.message || "This coupon could not be applied.");
       } else {
         toast.error(toUserMessage(e, t("checkout.order.placeFailed")));
       }
@@ -1231,8 +1250,9 @@ function CheckoutContent() {
         {couponDiscount > 0 && <div className="flex justify-between text-user-success"><span className="font-medium">Coupon ({appliedCoupon.coupon?.code})</span><span className="font-bold">− Rs. {couponDiscount.toLocaleString()}</span></div>}
         <div className="rounded-lg border border-user-line bg-user-hover/30 p-2.5">
           {appliedCoupon && couponDiscount > 0 ? (
-            <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[0.6875rem] font-semibold text-user-success">{displayText(appliedCoupon.coupon?.name) || "Coupon applied"}</p><p className="mt-0.5 truncate text-[0.625rem] text-user-fg-muted">Code {appliedCoupon.coupon?.code}</p></div><div className="shrink-0 text-right"><p className="text-xs font-bold text-user-success">− Rs. {couponDiscount.toLocaleString()}</p><button type="button" onClick={() => { setAppliedCoupon(null); setCouponCode(""); toast.success("Coupon removed."); }} className="mt-1 text-[0.625rem] text-user-fg-muted underline">Remove</button></div></div>
-          ) : <><label htmlFor="checkout-coupon-summary" className="mb-1.5 block text-[0.6875rem] font-semibold text-user-fg">Apply coupon</label><div className="flex gap-2"><input id="checkout-coupon-summary" value={couponCode} onChange={(event) => setCouponCode(event.target.value.toUpperCase())} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon(); } }} placeholder="Enter coupon code" className="h-9 min-w-0 flex-1 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={() => applyCoupon()} disabled={couponApplying || !itemsWithDiscounts.length} className="h-9 shrink-0 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-50">{couponApplying ? "Applying…" : "Apply"}</button></div></>}
+            <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[0.6875rem] font-semibold text-user-success">{displayText(appliedCoupon.coupon?.name) || "Coupon applied"}</p><p className="mt-0.5 truncate text-[0.625rem] text-user-fg-muted">Code {appliedCoupon.coupon?.code}</p></div><div className="shrink-0 text-right"><p className="text-xs font-bold text-user-success">− Rs. {couponDiscount.toLocaleString()}</p><button type="button" onClick={() => { setAppliedCoupon(null); setCouponFeedback(null); setCouponCode(""); toast.success("Coupon removed."); }} className="mt-1 text-[0.625rem] text-user-fg-muted underline">Remove</button></div></div>
+          ) : <><label htmlFor="checkout-coupon-summary" className="mb-1.5 block text-[0.6875rem] font-semibold text-user-fg">Apply coupon</label><div className="flex gap-2"><input id="checkout-coupon-summary" value={couponCode} onChange={(event) => { setCouponCode(event.target.value.toUpperCase()); setCouponFeedback(null); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon(); } }} placeholder="Enter coupon code" className="h-9 min-w-0 flex-1 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={() => applyCoupon()} disabled={couponApplying || !itemsWithDiscounts.length} className="h-9 shrink-0 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-50">{couponApplying ? "Applying…" : "Apply"}</button></div></>}
+          {couponFeedback?.cartKey === couponCartKey && <CouponEligibilityDetails status={couponFeedback.status} code={couponFeedback.code} message={couponFeedback.message} data={couponFeedback.data} coupon={couponFeedback.data?.coupon || publicVouchers.find((voucher) => voucher.code?.toUpperCase() === couponFeedback.code)} />}
         </div>
         <div className="checkout-summary-total-row flex justify-between items-center pt-3 border-t border-user-line">
           <span className={`${review ? "text-sm" : "text-base"} font-black text-user-fg`}>{t("cart.total")}</span>
@@ -2211,7 +2231,7 @@ function CheckoutContent() {
               <div className="rounded-lg border border-user-line p-2.5 space-y-2">
                 <label htmlFor="checkout-coupon" className="text-[0.6875rem] font-bold text-user-fg">Coupon code</label>
                 {appliedCoupon && couponDiscount > 0 ? (
-                  <div className="flex items-center justify-between gap-2 text-xs"><span className="font-semibold text-user-success">{appliedCoupon.coupon?.code} · saved Rs. {couponDiscount.toLocaleString()}</span><button type="button" onClick={() => { setAppliedCoupon(null); setCouponCode(""); }} className="text-user-fg-muted underline">Remove</button></div>
+                  <div className="flex items-center justify-between gap-2 text-xs"><span className="font-semibold text-user-success">{appliedCoupon.coupon?.code} · saved Rs. {couponDiscount.toLocaleString()}</span><button type="button" onClick={() => { setAppliedCoupon(null); setCouponFeedback(null); setCouponCode(""); }} className="text-user-fg-muted underline">Remove</button></div>
                 ) : (
                   <div className="flex gap-2"><input id="checkout-coupon" value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Enter code" className="min-w-0 flex-1 h-9 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={applyCoupon} disabled={couponApplying} className="h-9 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-60">{couponApplying ? "Applying…" : "Apply"}</button></div>
                 )}
@@ -2438,7 +2458,7 @@ function CheckoutContent() {
                     <p className="font-bold text-user-fg flex items-center gap-1.5 pt-1 border-t border-user-line"><CreditCard size={12} className="text-user-accent" /> {paymentMethod === "cod" ? t("checkout.payment.cod") : paymentMethod === "bank" ? t("checkout.payment.bank") : t("checkout.payment.debitCreditCard")}</p>
                   </div>
                   <div className="space-y-2.5 text-[0.75rem] pt-3">
-                    {appliedCoupon && couponDiscount > 0 ? <div className="flex items-center justify-between gap-2 rounded-lg border border-user-line p-2.5 text-xs"><span className="font-semibold text-user-success">{appliedCoupon.coupon?.code} · saved Rs. {couponDiscount.toLocaleString()}</span><button type="button" onClick={() => { setAppliedCoupon(null); setCouponCode(""); }} className="text-user-fg-muted underline">Remove</button></div> : <div className="flex gap-2"><input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Coupon code" className="min-w-0 flex-1 h-9 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={applyCoupon} disabled={couponApplying} className="h-9 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-60">{couponApplying ? "Applying…" : "Apply"}</button></div>}
+                    {appliedCoupon && couponDiscount > 0 ? <div className="flex items-center justify-between gap-2 rounded-lg border border-user-line p-2.5 text-xs"><span className="font-semibold text-user-success">{appliedCoupon.coupon?.code} · saved Rs. {couponDiscount.toLocaleString()}</span><button type="button" onClick={() => { setAppliedCoupon(null); setCouponFeedback(null); setCouponCode(""); }} className="text-user-fg-muted underline">Remove</button></div> : <div className="flex gap-2"><input value={couponCode} onChange={(e) => { setCouponCode(e.target.value.toUpperCase()); setCouponFeedback(null); }} placeholder="Coupon code" className="min-w-0 flex-1 h-9 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={applyCoupon} disabled={couponApplying} className="h-9 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-60">{couponApplying ? "Applying…" : "Apply"}</button></div>}
                     <CheckoutVoucherList vouchers={publicVouchers} checks={voucherChecks} hasCart={couponValidationItems.length > 0} signedIn={Boolean(user)} accountLoading={userLoading} appliedCode={appliedCoupon?.coupon?.code} onApply={applyCoupon} loading={vouchersLoading} error={vouchersError} />
                     <div className="flex justify-between text-user-fg-muted"><span>{t("checkout.summary.itemsTotal", { count: itemsWithDiscounts.length })}</span><span className="font-bold text-user-fg">Rs. {subtotal.toLocaleString()}</span></div>
                     {couponDiscount > 0 && <div className="flex justify-between text-user-success"><span>Coupon ({appliedCoupon.coupon?.code})</span><span className="font-bold">−Rs. {couponDiscount.toLocaleString()}</span></div>}
