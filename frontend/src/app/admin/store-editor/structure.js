@@ -297,9 +297,86 @@ export const AREAS = {
   },
 };
 
+// ── Dropdowns + hamburger sidebar — chuno to preview khud kholta hai (Header.js / HomeNav.js) ──
+// Ye header / nav ke andar hain → part naam header ke parts (logo, cart, account, bar, link …) se alag rakhein
+const PANEL = (width) => [
+  S("panel", "background", "Background color"),
+  S("panel", "borderColor", "Border color"),
+  S("panel", "radius", "Rounded corners", { fallback: 16, range: [0, 32] }),
+  S("panel", "shadow", "Shadow"),
+  ...(width ? [S("panel", "width", "Width", width)] : []),
+];
+const ROW = (part, padding = true) => [
+  S(part, "background", "Background color"),
+  S(part, "color", "Text color"),
+  S(part, "fontSize", "Text size", { fallback: 13, range: [10, 22] }),
+  S(part, "fontWeight", "Thickness"),
+  S(part, "radius", "Rounded corners", { fallback: 12, range: [0, 24] }),
+  ...(padding ? [GAP_V(part, "Row height (inside gap)"), GAP_H(part, "Row sides (inside gap)")] : []),
+];
+const ICON_BOX = (part) => [S(part, "scale", "Size"), S(part, "color", "Icon color"), S(part, "background", "Background color"), S(part, "radius", "Rounded corners", { fallback: 8, range: [0, 24] }), S(part, "borderColor", "Border color"), HIDE(part)];
+
+AREAS.profilemenu = {
+  label: "Profile menu",
+  anchor: "a:profilemenu",
+  root: "panel",
+  controls: PANEL({ fallback: 240, range: [180, 400] }),
+  children: [
+    ONE("top", "Name box", [S("top", "background", "Background color"), S("top", "borderColor", "Line color"), GAP_V("top"), GAP_H("top")]),
+    ONE("name", "Customer name", [...TEXT("name", 14, [10, 24]), HIDE("name")]),
+    ONE("email", "Email", [S("email", "fontSize", "Text size", { fallback: 12, range: [9, 20] }), S("email", "color", "Color"), HIDE("email")]),
+    ONE("item", "Links (My account, My orders)", ROW("item")),
+    ONE("itemIcon", "Link icons", [S("itemIcon", "scale", "Size"), S("itemIcon", "color", "Icon color"), HIDE("itemIcon")]),
+    ONE("divider", "Divider line", [S("divider", "background", "Color"), HIDE("divider")]),
+    ONE("logout", "Logout button", ROW("logout")),
+  ],
+};
+AREAS.navmenu = {
+  label: "Dropdown menus (More categories, menu links)",
+  anchor: "a:navmenu",
+  root: "panel",
+  controls: PANEL(),
+  children: [
+    ONE("heading", "Heading", [...TEXT("heading", 11, [8, 20]), HIDE("heading")]),
+    ONE("item", "Rows / links", ROW("item")),
+    ONE("itemIcon", "Category icons", ICON_BOX("itemIcon")),
+    ONE("itemName", "Names", [...TEXT("itemName", 13, [10, 22])]),
+    ONE("count", "Product counts", [S("count", "fontSize", "Text size", { fallback: 10, range: [8, 18] }), S("count", "color", "Text color"), S("count", "background", "Background color"), HIDE("count")]),
+    ONE("itemImage", "Menu images (mega menu)", [S("itemImage", "radius", "Rounded corners", { fallback: 8, range: [0, 24] }), S("itemImage", "borderColor", "Border color"), S("itemImage", "background", "Background color"), HIDE("itemImage")]),
+    ONE("viewAll", "“View all” / “All categories” link", [...TEXT("viewAll", 13, [10, 22]), S("viewAll", "background", "Background color"), HIDE("viewAll")]),
+  ],
+};
+AREAS.sidebar = {
+  label: "Menu sidebar (hamburger)",
+  anchor: "a:sidebar",
+  root: "panel",
+  controls: [
+    S("panel", "background", "Background color"),
+    S("panel", "color", "Text color"),
+    S("panel", "width", "Width", { fallback: 340, range: [240, 480] }),
+  ],
+  children: [
+    ONE("top", "Top box (logo + store name)", [S("top", "background", "Background color"), S("top", "borderColor", "Line color"), GAP_V("top"), GAP_H("top")]),
+    ONE("storeTitle", "Store name", [...TEXT("storeTitle", 14, [10, 28]), HIDE("storeTitle")]),
+    ONE("tagline", "Tagline under the name", [...TEXT("tagline", 9, [8, 18]), HIDE("tagline")]),
+    ONE("close", "Close button", [S("close", "scale", "Size"), S("close", "color", "Icon color"), S("close", "background", "Background color"), S("close", "borderColor", "Border color")]),
+    ONE("loginButton", "Login / sign up button", [S("loginButton", "background", "Button color"), S("loginButton", "color", "Text color"), S("loginButton", "fontSize", "Text size", { fallback: 12, range: [10, 20] }), S("loginButton", "radius", "Rounded corners", { fallback: 8, range: [0, 30] }), S("loginButton", "height", "Height", { fallback: 36, range: [28, 60] })]),
+    ONE("tile", "Account tiles", [S("tile", "background", "Background color"), S("tile", "borderColor", "Border color"), S("tile", "radius", "Rounded corners", { fallback: 12, range: [0, 24] }), GAP_V("tile"), HIDE("tile")]),
+    ONE("tileIcon", "Tile icons", ICON_BOX("tileIcon")),
+    ONE("tileLabel", "Tile names", [...TEXT("tileLabel", 12, [9, 20])]),
+    ONE("heading", "Headings (Top categories, Top brands)", [...TEXT("heading", 11, [8, 22]), HIDE("heading")]),
+    ONE("item", "Category / brand rows", ROW("item")),
+    ONE("itemIcon", "Row icons / logos", ICON_BOX("itemIcon")),
+    ONE("itemName", "Row names", [...TEXT("itemName", 14, [10, 22])]),
+    ONE("itemMeta", "Product counts", [S("itemMeta", "fontSize", "Text size", { fallback: 10, range: [8, 18] }), S("itemMeta", "color", "Color"), HIDE("itemMeta")]),
+    ONE("bottom", "Bottom box", [S("bottom", "background", "Background color"), S("bottom", "borderColor", "Line color"), HIDE("bottom")]),
+    ONE("copyright", "Copyright text", [S("copyright", "fontSize", "Text size", { fallback: 10, range: [8, 18] }), S("copyright", "color", "Color"), HIDE("copyright")]),
+  ],
+};
+
 export const TOP_AREAS = ["announcement", "header", "nav"];
-// Har page par list ke neeche "Popups"
-export const POPUP_AREAS = ["cart", "quickbuy"];
+// Har page par list ke neeche "Popups & menus"
+export const POPUP_AREAS = ["cart", "quickbuy", "profilemenu", "navmenu", "sidebar"];
 
 // Tabs ka style — har tab button "tab" part hai → ek control sab tabs par ek saath lagta hai
 // (tabActive = abhi khula tab, tabLine = uske neeche ki line, tabs = poori row)
@@ -375,7 +452,7 @@ export const CARD_PARTS = ["cardImage", "cardBadge", "cardWishlist", "cardBrand"
 
 // Area ke DOM parts → list ka item (footer, filters: { title: "titles" } …)
 const PART_ITEM = Object.fromEntries(
-  ["footer", "filters", "cart", "quickbuy"].map((area) => [area, Object.fromEntries(AREAS[area].children.flatMap((c) => c.parts.map((p) => [p, c.id])))]),
+  ["footer", "filters", "cart", "quickbuy", "profilemenu", "navmenu", "sidebar"].map((area) => [area, Object.fromEntries(AREAS[area].children.flatMap((c) => c.parts.map((p) => [p, c.id])))]),
 );
 
 // ── Page parts (product / category / cart / checkout … — <main> ke andar, section ke bahar) ──
@@ -421,6 +498,39 @@ export const PAGE_PARTS = {
   thumb: { label: "Thumbnails", controls: [S("thumb", "scale", "Size"), ...PICTURE("thumb")] },
   label: { label: "Field labels", controls: TEXTX("label", 13, [9, 24]) },
   optionButton: { label: "Option buttons", controls: BUTTON("optionButton", 13) },
+  // Checkout delivery / payment option cards ke andar ke hisse
+  optionTitle: { label: "Option names", controls: TEXTX("optionTitle", 14, [10, 24]) },
+  optionText: { label: "Option details", controls: TEXTX("optionText", 12, [9, 20]) },
+  optionIcon: {
+    label: "Option icons",
+    controls: [
+      S("optionIcon", "scale", "Size"),
+      S("optionIcon", "color", "Icon color"),
+      S("optionIcon", "background", "Background color"),
+      S("optionIcon", "radius", "Rounded corners", { fallback: 8, range: [0, 24] }),
+      S("optionIcon", "borderColor", "Border color"),
+      HIDE("optionIcon"),
+    ],
+  },
+  optionCheck: { label: "Option select circles", controls: [S("optionCheck", "scale", "Size"), S("optionCheck", "borderColor", "Border color"), HIDE("optionCheck")] },
+  notice: {
+    label: "Free shipping notice",
+    controls: [
+      S("notice", "background", "Background color"),
+      S("notice", "color", "Text color"),
+      S("notice", "borderColor", "Border color"),
+      S("notice", "fontSize", "Text size", { fallback: 12, range: [9, 22] }),
+      S("notice", "fontWeight", "Thickness"),
+      S("notice", "radius", "Rounded corners", { fallback: 12, range: [0, 30] }),
+      { part: "notice", prop: "padding", sides: ["t", "r", "b", "l"], label: "Inner space", range: [0, 40] },
+      HIDE("notice"),
+    ],
+  },
+  noticeText: { label: "Free shipping notice text", controls: TEXTX("noticeText", 12, [9, 22]) },
+  infoBox: { label: "Bank / card details box", controls: BOX("infoBox") },
+  infoTitle: { label: "Bank details title", controls: TEXTX("infoTitle", 12, [9, 22]) },
+  infoText: { label: "Bank details text", controls: TEXTX("infoText", 12, [9, 20]) },
+  paymentCard: { label: "Card picture", controls: [S("paymentCard", "scale", "Size"), S("paymentCard", "radius", "Rounded corners", { fallback: 24, range: [0, 40] }), S("paymentCard", "shadow", "Shadow"), HIDE("paymentCard")] },
   quantity: { label: "Quantity box", controls: [S("quantity", "background", "Background color"), S("quantity", "color", "Text color"), S("quantity", "radius", "Rounded corners", { fallback: 8, range: [0, 30] }), S("quantity", "borderColor", "Border color"), S("quantity", "scale", "Size"), HIDE("quantity")] },
   primaryButton: { label: "Main button", controls: BUTTON("primaryButton") },
   secondaryButton: { label: "Second button", controls: BUTTON("secondaryButton") },
@@ -463,7 +573,7 @@ export const PAGE_PART_ORDER = Object.keys(PAGE_PARTS).filter((p) => !CARD_PARTS
    { kind: "section", id } · { kind: "sectionPart", id, part } · { kind: "block", id, blockId }
    (section ke blocks: Featured products ke apne tabs, slides …) · { kind: "productBlock", ... } */
 
-const ANCHOR_AREA = { "a:announcement": "announcement", "a:header": "header", "a:nav": "nav", "a:filters": "filters", "a:footer": "footer", "a:cart": "cart", "a:quickbuy": "quickbuy" };
+const ANCHOR_AREA = { "a:announcement": "announcement", "a:header": "header", "a:nav": "nav", "a:filters": "filters", "a:footer": "footer", "a:cart": "cart", "a:quickbuy": "quickbuy", "a:profilemenu": "profilemenu", "a:navmenu": "navmenu", "a:sidebar": "sidebar" };
 
 /** Selection → preview me kaun sa element highlight ho (element key) */
 export function selectionKey(sel, pageScope = "home") {

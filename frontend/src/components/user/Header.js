@@ -258,10 +258,17 @@ const LOGO_SIZES = {
   large: "w-10 h-10 lg:w-12 lg:h-12",
 };
 
+// Store editor preview me login na ho to Profile menu isi namoona user se dikhta hai
+const PREVIEW_USER = { name: "Customer name", email: "customer@example.com" };
+
 export default function Header() {
   const router = useRouter();
   // ⚠️ "theme" yahan light/dark state hai — store theme alag naam se
-  const { theme: storeTheme } = useStoreTheme();
+  const { theme: storeTheme, isPreview, selectedElementKey } = useStoreTheme();
+  // Store editor preview: "Profile menu" / "Menu sidebar" chuna → khud khule (asli store par kabhi nahi)
+  const editorAnchor = isPreview ? String(selectedElementKey || "").split("~")[1] : null;
+  const editorProfile = editorAnchor === "a:profilemenu";
+  const editorSidebar = editorAnchor === "a:sidebar";
   const headerCfg = storeTheme?.settings?.header;
   const isSticky = headerCfg?.sticky !== false;
   const logoSizeClass = LOGO_SIZES[headerCfg?.logoSize] || LOGO_SIZES.default;
@@ -274,6 +281,7 @@ export default function Header() {
   const { fieldOf } = useLocalized();
   const [open, setOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const sidebarOpen = open || editorSidebar;
   const [loginOpen, setLoginOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -596,9 +604,23 @@ export default function Header() {
             )}
           </button>
         );
-      case "account":
-        return user ? (
+      case "account": {
+        // Editor me login na ho tab bhi Profile menu dikhe (namoona user)
+        const menuUser = user || PREVIEW_USER;
+        const showMenu = profileOpen || editorProfile;
+        const loginButton = (
+          <button
+            onClick={() => setLoginOpen(true)}
+            data-sf-part="account"
+            className="storefront-login ml-1 flex h-8 items-center gap-1.5 rounded-xl border border-user-accent/25 bg-user-accent-soft px-2.5 text-xs font-medium text-user-accent transition-colors hover:bg-user-accent/15 active:scale-[0.96] lg:px-3"
+          >
+            <User size={13} />
+            {t("header.login")}
+          </button>
+        );
+        return user || editorProfile ? (
           <div className="relative">
+            {user ? (
             <button
               onClick={() => setProfileOpen(!profileOpen)}
               aria-label={t("header.accountMenu")}
@@ -608,37 +630,43 @@ export default function Header() {
               <Avatar user={user} sizeClass="w-8 h-8 lg:w-9 lg:h-9" textClass="text-xs lg:text-sm" />
               <ChevronDown
                 size={12}
-                className={`hidden lg:block text-user-fg-muted transition-transform duration-200 ${profileOpen ? "rotate-180" : ""}`}
+                className={`hidden lg:block text-user-fg-muted transition-transform duration-200 ${showMenu ? "rotate-180" : ""}`}
               />
             </button>
+            ) : (
+              loginButton
+            )}
 
-            {profileOpen && (
+            {showMenu && (
               <>
-                <div className="fixed inset-0 z-40" onClick={() => setProfileOpen(false)} />
-                <div dir={dir} lang={locale} className="storefront-popover absolute end-0 top-11 z-50 w-60 rounded-2xl border border-user-line bg-user-card p-2 shadow-lg">
-                  <div className="px-3 py-2.5 border-b border-user-line mb-1">
-                    <p className="truncate text-sm font-medium text-user-fg">{user.name || user.username}</p>
-                    <p className="text-user-fg-muted text-xs truncate">{user.email}</p>
+                {profileOpen ? <div className="fixed inset-0 z-40" onClick={() => setProfileOpen(false)} /> : null}
+                <div dir={dir} lang={locale} data-sf-anchor="profilemenu" data-sf-part="panel" className="storefront-popover absolute end-0 top-11 z-50 w-60 rounded-2xl border border-user-line bg-user-card p-2 shadow-lg">
+                  <div data-sf-part="top" className="px-3 py-2.5 border-b border-user-line mb-1">
+                    <p data-sf-part="name" className="truncate text-sm font-medium text-user-fg">{menuUser.name || menuUser.username}</p>
+                    <p data-sf-part="email" className="text-user-fg-muted text-xs truncate">{menuUser.email}</p>
                   </div>
                   <Link
                     href="/account"
                     onClick={() => setProfileOpen(false)}
+                    data-sf-part="item"
                     className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-user-fg-secondary hover:bg-user-hover hover:text-user-fg text-sm transition"
                   >
-                    <User size={16} className="text-user-accent" />
+                    <span data-sf-part="itemIcon" className="inline-flex text-user-accent"><User size={16} /></span>
                     {t("header.myAccount")}
                   </Link>
                   <Link
                     href="/orders"
                     onClick={() => setProfileOpen(false)}
+                    data-sf-part="item"
                     className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-user-fg-secondary hover:bg-user-hover hover:text-user-fg text-sm transition"
                   >
-                    <Package size={16} className="text-user-accent" />
+                    <span data-sf-part="itemIcon" className="inline-flex text-user-accent"><Package size={16} /></span>
                     {t("header.myOrders")}
                   </Link>
-                  <div className="h-px bg-user-line my-1" />
+                  <div data-sf-part="divider" className="h-px bg-user-line my-1" />
                   <button
                     onClick={handleLogout}
+                    data-sf-part="logout"
                     className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-user-danger hover:bg-red-500/10 text-sm transition"
                   >
                     <LogOut size={16} />
@@ -649,15 +677,9 @@ export default function Header() {
             )}
           </div>
         ) : (
-          <button
-            onClick={() => setLoginOpen(true)}
-            data-sf-part="account"
-            className="storefront-login ml-1 flex h-8 items-center gap-1.5 rounded-xl border border-user-accent/25 bg-user-accent-soft px-2.5 text-xs font-medium text-user-accent transition-colors hover:bg-user-accent/15 active:scale-[0.96] lg:px-3"
-          >
-            <User size={13} />
-            {t("header.login")}
-          </button>
+          loginButton
         );
+      }
       default:
         return null;
     }
@@ -709,7 +731,7 @@ export default function Header() {
         @keyframes badgePop { 0% { transform: scale(0.4); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
       `}</style>
 
-      {open && (
+      {sidebarOpen && (
         <div
           onClick={() => setOpen(false)}
           className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40"
@@ -748,8 +770,10 @@ export default function Header() {
       <div
         dir={dir}
         lang={locale}
+        data-sf-anchor="sidebar"
+        data-sf-part="panel"
         className={`fixed top-0 ${dir === "rtl" ? "right-0 left-auto" : "left-0 right-auto"} h-full w-[85%] max-w-[21.25rem] bg-user-elevated z-50 shadow-2xl transition-transform duration-500 ease-out flex flex-col ${
-          open ? "translate-x-0" : dir === "rtl" ? "translate-x-full" : "-translate-x-full"
+          sidebarOpen ? "translate-x-0" : dir === "rtl" ? "translate-x-full" : "-translate-x-full"
         }`}
         style={{ transformOrigin: dir === "rtl" ? "right center" : "left center" }}
       >
@@ -773,7 +797,7 @@ export default function Header() {
           .sidebar-item:nth-child(5) { animation-delay: 0.25s; }
         `}</style>
 
-        <div className="px-4 py-2.5 border-b border-user-line shrink-0 bg-gradient-to-br from-user-card to-user-hover">
+        <div data-sf-part="top" className="px-4 py-2.5 border-b border-user-line shrink-0 bg-gradient-to-br from-user-card to-user-hover">
           <div className="flex items-center justify-between">
             <Link
               href="/"
@@ -785,10 +809,10 @@ export default function Header() {
                 <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-user-success rounded-full border-2 border-user-elevated" />
               </div>
               <div className="min-w-0">
-                <span className="block truncate text-sm font-medium leading-tight tracking-tight text-user-fg">
+                <span data-sf-part="storeTitle" className="block truncate text-sm font-medium leading-tight tracking-tight text-user-fg">
                   {storeName}
                 </span>
-                <span className="text-[0.5625rem] font-medium uppercase tracking-wider text-user-fg-muted">
+                <span data-sf-part="tagline" className="text-[0.5625rem] font-medium uppercase tracking-wider text-user-fg-muted">
                   {t("header.shopPremium")}
                 </span>
               </div>
@@ -796,12 +820,10 @@ export default function Header() {
             <button
               onClick={() => setOpen(false)}
               aria-label={t("header.closeMenu")}
-              className="w-8 h-8 rounded-full bg-user-card border border-user-line flex items-center justify-center hover:bg-user-danger hover:border-user-danger hover:text-white transition-all duration-300 hover:rotate-90 active:scale-90 shrink-0"
+              data-sf-part="close"
+              className="w-8 h-8 text-user-fg rounded-full bg-user-card border border-user-line flex items-center justify-center hover:bg-user-danger hover:border-user-danger hover:text-white transition-all duration-300 hover:rotate-90 active:scale-90 shrink-0"
             >
-              <X
-                size={14}
-                className="text-user-fg hover:text-white"
-              />
+              <X size={14} />
             </button>
           </div>
 
@@ -811,6 +833,7 @@ export default function Header() {
                 setOpen(false);
                 setLoginOpen(true);
               }}
+              data-sf-part="loginButton"
               className="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-user-accent text-xs font-medium text-user-accent-fg transition hover:opacity-90 active:scale-[0.98]"
             >
               <User size={14} />
@@ -820,18 +843,18 @@ export default function Header() {
         </div>
 
         <div className="flex-1 overflow-y-auto overscroll-contain">
-          {user && (
+          {(user || editorSidebar) && (
             <div className="p-5 border-b border-user-line">
               <div className="grid grid-cols-2 gap-2.5">
                 <Link
                   href="/account"
                   onClick={() => setOpen(false)}
-                  className="sidebar-item flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
+                  data-sf-part="tile" className="sidebar-item flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
                 >
-                  <div className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center">
-                    <User size={18} className="text-user-accent" />
+                  <div data-sf-part="tileIcon" className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center text-user-accent">
+                    <User size={18} />
                   </div>
-                  <span className="text-xs font-medium text-user-fg">
+                  <span data-sf-part="tileLabel" className="text-xs font-medium text-user-fg">
                     {t("header.account")}
                   </span>
                 </Link>
@@ -839,12 +862,12 @@ export default function Header() {
                 <Link
                   href="/orders"
                   onClick={() => setOpen(false)}
-                  className="sidebar-item flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
+                  data-sf-part="tile" className="sidebar-item flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
                 >
-                  <div className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center">
-                    <Package size={18} className="text-user-accent" />
+                  <div data-sf-part="tileIcon" className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center text-user-accent">
+                    <Package size={18} />
                   </div>
-                  <span className="text-xs font-medium text-user-fg">
+                  <span data-sf-part="tileLabel" className="text-xs font-medium text-user-fg">
                     {t("header.orders")}
                   </span>
                 </Link>
@@ -852,17 +875,17 @@ export default function Header() {
                 <Link
                   href="/wishlist"
                   onClick={() => setOpen(false)}
-                  className="sidebar-item flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
+                  data-sf-part="tile" className="sidebar-item flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
                 >
-                  <div className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center relative">
-                    <Heart size={18} className="text-user-accent" />
+                  <div data-sf-part="tileIcon" className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center relative text-user-accent">
+                    <Heart size={18} />
                     {wishlistCount > 0 && (
                       <span className="absolute -right-1 -top-1 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-user-danger px-1 text-[0.5625rem] font-medium text-white">
                         {wishlistCount}
                       </span>
                     )}
                   </div>
-                  <span className="text-xs font-medium text-user-fg">
+                  <span data-sf-part="tileLabel" className="text-xs font-medium text-user-fg">
                     {t("header.wishlist")}
                   </span>
                 </Link>
@@ -870,12 +893,12 @@ export default function Header() {
                 <Link
                   href="/chats"
                   onClick={() => setOpen(false)}
-                  className="sidebar-item flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
+                  data-sf-part="tile" className="sidebar-item flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
                 >
-                  <div className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center">
-                    <MessageCircle size={18} className="text-user-accent" />
+                  <div data-sf-part="tileIcon" className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center text-user-accent">
+                    <MessageCircle size={18} />
                   </div>
-                  <span className="text-xs font-medium text-user-fg">
+                  <span data-sf-part="tileLabel" className="text-xs font-medium text-user-fg">
                     {t("header.orderSupport")}
                   </span>
                 </Link>
@@ -889,17 +912,17 @@ export default function Header() {
                         new CustomEvent("account:tab", { detail: "rewards" }),
                       );
                     }}
-                    className="sidebar-item relative flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
+                    data-sf-part="tile" className="sidebar-item relative flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
                   >
-                    <div className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center">
-                      <Gift size={18} className="text-user-accent" />
+                    <div data-sf-part="tileIcon" className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center text-user-accent">
+                      <Gift size={18} />
                     </div>
                     {coinBalance !== null && (
                       <span className="absolute end-2 top-2 rounded-full bg-user-accent px-1.5 py-0.5 text-[0.625rem] font-medium leading-none text-user-accent-fg">
                         {n(coinBalance)}
                       </span>
                     )}
-                    <span className="text-xs font-medium text-user-fg">
+                    <span data-sf-part="tileLabel" className="text-xs font-medium text-user-fg">
                       {t("header.rewards")}
                     </span>
                   </Link>
@@ -913,12 +936,12 @@ export default function Header() {
                       new CustomEvent("account:tab", { detail: "settings" }),
                     );
                   }}
-                  className="sidebar-item flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
+                  data-sf-part="tile" className="sidebar-item flex flex-col items-center gap-2 p-3 rounded-xl bg-user-card border border-user-line hover:border-user-accent hover:shadow-lg hover:shadow-user-accent/10 transition-all duration-300 hover:-translate-y-0.5 active:scale-95"
                 >
-                  <div className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center">
-                    <Settings size={18} className="text-user-accent" />
+                  <div data-sf-part="tileIcon" className="w-10 h-10 rounded-lg bg-user-accent/10 flex items-center justify-center text-user-accent">
+                    <Settings size={18} />
                   </div>
-                  <span className="text-xs font-medium text-user-fg">
+                  <span data-sf-part="tileLabel" className="text-xs font-medium text-user-fg">
                     {t("header.settings")}
                   </span>
                 </Link>
@@ -928,7 +951,7 @@ export default function Header() {
 
           <div className="p-5 border-b border-user-line">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-[0.6875rem] font-medium uppercase tracking-[0.16em] text-user-fg">
+              <h3 data-sf-part="heading" className="text-[0.6875rem] font-medium uppercase tracking-[0.16em] text-user-fg">
                 {t("header.topCategories")}
               </h3>
             </div>
@@ -938,17 +961,17 @@ export default function Header() {
                   key={category._id}
                   href={`/filtering-product?category=${category._id}`}
                   onClick={() => setOpen(false)}
-                  className="sidebar-item flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-gradient-to-r hover:from-user-accent/10 hover:to-user-accent/5 transition-all duration-300 group active:scale-[0.98]"
+                  data-sf-part="item" className="sidebar-item flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-gradient-to-r hover:from-user-accent/10 hover:to-user-accent/5 transition-all duration-300 group active:scale-[0.98]"
                   style={{ animationDelay: `${0.05 * (idx + 1)}s` }}
                 >
-                  <span className="w-10 h-10 rounded-lg bg-user-card border border-user-line flex items-center justify-center text-user-accent group-hover:bg-user-accent group-hover:text-user-accent-fg group-hover:shadow-md transition-all duration-300 shrink-0">
+                  <span data-sf-part="itemIcon" className="w-10 h-10 rounded-lg bg-user-card border border-user-line flex items-center justify-center text-user-accent group-hover:bg-user-accent group-hover:text-user-accent-fg group-hover:shadow-md transition-all duration-300 shrink-0">
                     {getIcon(fieldOf(category, "name"))}
                   </span>
                   <div className="flex-1 min-w-0">
-                    <span className="block truncate text-sm font-medium capitalize text-user-fg transition-colors group-hover:text-user-accent">
+                    <span data-sf-part="itemName" className="block truncate text-sm font-medium capitalize text-user-fg transition-colors group-hover:text-user-accent">
                       {fieldOf(category, "name")}
                     </span>
-                    <span className="text-[0.625rem] text-user-fg-muted">
+                    <span data-sf-part="itemMeta" className="text-[0.625rem] text-user-fg-muted">
                       {t("header.productsCount", { count: category.count })}
                     </span>
                   </div>
@@ -963,7 +986,7 @@ export default function Header() {
 
           <div className="p-5 border-b border-user-line">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-[0.6875rem] font-medium uppercase tracking-[0.16em] text-user-fg">
+              <h3 data-sf-part="heading" className="text-[0.6875rem] font-medium uppercase tracking-[0.16em] text-user-fg">
                 {t("header.topBrands")}
               </h3>
             </div>
@@ -977,11 +1000,11 @@ export default function Header() {
                     key={brand._id}
                     href={`/filtering-product?brand=${brand._id}`}
                     onClick={() => setOpen(false)}
-                    className="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-gradient-to-r hover:from-user-accent/10 hover:to-user-accent/5 transition-all duration-300 group active:scale-[0.98]"
+                    data-sf-part="item" className="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-gradient-to-r hover:from-user-accent/10 hover:to-user-accent/5 transition-all duration-300 group active:scale-[0.98]"
                     style={{ animationDelay: `${0.05 * (idx + 1)}s` }}
                   >
                     {logoUrl ? (
-                      <span className="relative w-10 h-10 rounded-full bg-white p-2 shrink-0 shadow-sm group-hover:shadow-md transition-shadow">
+                      <span data-sf-part="itemIcon" className="relative w-10 h-10 rounded-full bg-white p-2 shrink-0 shadow-sm group-hover:shadow-md transition-shadow">
                         <FallbackImage nextImage
                           src={logoUrl}
                           alt={fieldOf(brand, "name")}
@@ -992,15 +1015,15 @@ export default function Header() {
                         />
                       </span>
                     ) : (
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-user-accent text-sm font-medium text-user-accent-fg transition-shadow group-hover:shadow-md">
+                      <span data-sf-part="itemIcon" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-user-accent text-sm font-medium text-user-accent-fg transition-shadow group-hover:shadow-md">
                         {fieldOf(brand, "name")?.charAt(0).toUpperCase()}
                       </span>
                     )}
                     <div className="flex-1 min-w-0">
-                      <span className="block truncate text-sm font-medium capitalize text-user-fg transition-colors group-hover:text-user-accent">
+                      <span data-sf-part="itemName" className="block truncate text-sm font-medium capitalize text-user-fg transition-colors group-hover:text-user-accent">
                         {fieldOf(brand, "name")}
                       </span>
-                      <span className="text-[0.625rem] text-user-fg-muted">
+                      <span data-sf-part="itemMeta" className="text-[0.625rem] text-user-fg-muted">
                         {t("header.productsCount", { count: productCount })}
                       </span>
                     </div>
@@ -1015,8 +1038,8 @@ export default function Header() {
           </div>
         </div>
 
-        <div className="p-4 border-t border-user-line shrink-0 bg-user-card">
-          <p className="text-[0.625rem] text-user-fg-subtle text-center">
+        <div data-sf-part="bottom" className="p-4 border-t border-user-line shrink-0 bg-user-card">
+          <p data-sf-part="copyright" className="text-[0.625rem] text-user-fg-subtle text-center">
             © 2026 {storeName}. {t("header.allRightsReserved")}
           </p>
         </div>

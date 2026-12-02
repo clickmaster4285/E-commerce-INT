@@ -106,3 +106,13 @@ test("cart and quick-buy drawer anchors are accepted", () => {
   assert.deepEqual(r.errors, []);
   assert.equal(Object.keys(r.value).length, 2);
 });
+
+test("profile menu, nav dropdown and sidebar anchors are accepted", () => {
+  const r = validateElements({
+    "*~a:profilemenu~@panel": { background: "#ffffff" },
+    "*~a:navmenu~@item": { color: "#222222" },
+    "*~a:sidebar~@itemName": { fontSize: 15 },
+  });
+  assert.deepEqual(r.errors, []);
+  assert.equal(Object.keys(r.value).length, 3);
+});

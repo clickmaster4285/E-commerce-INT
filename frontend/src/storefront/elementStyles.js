@@ -11,7 +11,7 @@
    ========================================================== */
 
 const SCOPE_RE = /^(?:\*|[a-z0-9_-]{1,40}(?:\/[a-z0-9_-]{1,40}){0,4})$/;
-const ANCHOR_RE = /^(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|nav|filters|main|footer|mobilenav|whatsapp|cart|quickbuy))$/;
+const ANCHOR_RE = /^(?:s:[a-z0-9_:-]{1,60}|a:(?:announcement|header|nav|filters|main|footer|mobilenav|whatsapp|cart|quickbuy|profilemenu|navmenu|sidebar))$/;
 // "div.3" = 3rd child; "div.*" = har div child (list ka har item — product cards, category tiles …)
 const SEGMENT_RE = /^([a-z][a-z0-9]{0,9})\.([1-9]\d{0,2}|\*)$/;
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -25,7 +25,7 @@ const MAX_DEPTH = 40;
 const MAX_KEY = 600;
 
 // Har page par (scope "*"): header / footer / announcement / mobile bottom nav / WhatsApp button
-export const GLOBAL_ANCHORS = ["announcement", "header", "nav", "filters", "footer", "mobilenav", "whatsapp", "cart", "quickbuy"];
+export const GLOBAL_ANCHORS = ["announcement", "header", "nav", "filters", "footer", "mobilenav", "whatsapp", "cart", "quickbuy", "profilemenu", "navmenu", "sidebar"];
 
 // Editor sliders + backend clamp ranges
 export const ELEMENT_RANGES = {

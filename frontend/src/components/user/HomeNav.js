@@ -83,13 +83,16 @@ function DropdownPanel({ style, panelRef, title, meta, footer, children, onMouse
         if (panelRef) panelRef.current = el;
       }}
       style={style}
+      // Store editor: "Dropdown menus" (More + menu dropdowns) — styles har nav dropdown par
+      data-sf-anchor="navmenu"
+      data-sf-part="panel"
       className="storefront-popover fixed z-[60] overflow-hidden rounded-2xl border border-user-line bg-user-elevated shadow-[var(--user-shadow-lg)]"
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
       {title ? (
         <div className="flex items-center justify-between gap-3 border-b border-user-line bg-user-card px-3.5 py-2.5">
-          <p className="text-[0.6875rem] font-black uppercase tracking-[0.16em] text-user-fg">{title}</p>
+          <p data-sf-part="heading" className="text-[0.6875rem] font-black uppercase tracking-[0.16em] text-user-fg">{title}</p>
           {meta ? <span className="text-[0.625rem] font-semibold text-user-fg-subtle">{meta}</span> : null}
         </div>
       ) : null}
@@ -105,16 +108,17 @@ function CategoryRow({ category, count = 0, onPick, fieldOf }) {
     <Link
       href={`/filtering-product?category=${category._id}`}
       onClick={onPick}
+      data-sf-part="item"
       className="flex min-w-0 items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-user-hover"
     >
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover text-user-accent">
+      <span data-sf-part="itemIcon" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover text-user-accent">
         <CategoryIcon name={categoryName} size={15} />
       </span>
-      <span className="min-w-0 flex-1 truncate text-[0.78125rem] font-medium capitalize text-user-fg-secondary">
+      <span data-sf-part="itemName" className="min-w-0 flex-1 truncate text-[0.78125rem] font-medium capitalize text-user-fg-secondary">
         {categoryName}
       </span>
       {count > 0 ? (
-        <span className="shrink-0 rounded-full bg-user-hover px-1.5 py-0.5 text-[0.625rem] font-bold text-user-fg-subtle">
+        <span data-sf-part="count" className="shrink-0 rounded-full bg-user-hover px-1.5 py-0.5 text-[0.625rem] font-bold text-user-fg-subtle">
           {count}
         </span>
       ) : null}
@@ -123,13 +127,13 @@ function CategoryRow({ category, count = 0, onPick, fieldOf }) {
 }
 
 /* Internal → next/link, external → naya tab */
-function MenuLink({ href, onClick, className, children }) {
+function MenuLink({ href, onClick, className, children, part }) {
   return isExternalHref(href) ? (
-    <a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick} className={className}>
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick} data-sf-part={part} className={className}>
       {children}
     </a>
   ) : (
-    <Link href={href} onClick={onClick} className={className}>
+    <Link href={href} onClick={onClick} data-sf-part={part} className={className}>
       {children}
     </Link>
   );
@@ -146,6 +150,7 @@ function MegaMenuGrid({ links, onPick }) {
             key={link.id}
             href={link.href}
             onClick={onPick}
+            part="item"
             className="block truncate rounded-xl px-3 py-2.5 text-[0.8125rem] font-medium text-user-fg-secondary transition-colors hover:bg-user-hover hover:text-user-fg"
           >
             {link.label}
@@ -157,8 +162,8 @@ function MegaMenuGrid({ links, onPick }) {
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
       {links.map((link) => (
-        <MenuLink key={link.id} href={link.href} onClick={onPick} className="group block rounded-xl p-1.5 transition-colors hover:bg-user-hover">
-          <span className="block aspect-[4/3] overflow-hidden rounded-lg border border-user-line bg-user-hover">
+        <MenuLink key={link.id} href={link.href} onClick={onPick} part="item" className="group block rounded-xl p-1.5 transition-colors hover:bg-user-hover">
+          <span data-sf-part="itemImage" className="block aspect-[4/3] overflow-hidden rounded-lg border border-user-line bg-user-hover">
             {link.image ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -169,7 +174,7 @@ function MegaMenuGrid({ links, onPick }) {
               />
             ) : null}
           </span>
-          <span className="mt-1.5 block truncate px-0.5 text-[0.8125rem] font-semibold text-user-fg">{link.label}</span>
+          <span data-sf-part="itemName" className="mt-1.5 block truncate px-0.5 text-[0.8125rem] font-semibold text-user-fg">{link.label}</span>
         </MenuLink>
       ))}
     </div>
@@ -182,7 +187,7 @@ export default function HomeNav() {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { theme } = useStoreTheme();
+  const { theme, isPreview, selectedElementKey } = useStoreTheme();
   // Store editor Theme → Navigation (default = purana nav)
   const navCfg = theme?.settings?.navigation || {};
   const showNav = navCfg.show !== false;
@@ -329,6 +334,24 @@ export default function HomeNav() {
     openMenuPanel(key);
     morePinnedRef.current = true; // touch / click → hover band hone par bhi khula rahe
   };
+
+  /* Store editor preview: "Dropdown menus" chuna → dropdown khud khule (More, warna pehla menu dropdown)
+     taake dikhe kya badal raha hai. Selection hata to jo HUMNE khola wahi band. */
+  const editorWantsDropdown = isPreview && String(selectedElementKey || "").split("~")[1] === "a:navmenu";
+  const editorOpenedRef = useRef(false);
+  const firstMenuDropdown = themeMenu.find((m) => m.children.length);
+  const editorPanelKey = hasMoreCategories ? "more" : firstMenuDropdown ? `menu-${firstMenuDropdown.id}` : null;
+  useEffect(() => {
+    if (editorWantsDropdown && editorPanelKey && !panel) {
+      editorOpenedRef.current = true;
+      morePinnedRef.current = true;
+      positionPanel(editorPanelKey);
+      setPanel(editorPanelKey);
+    } else if (!editorWantsDropdown && editorOpenedRef.current) {
+      editorOpenedRef.current = false;
+      closePanel();
+    }
+  }, [editorWantsDropdown, editorPanelKey, panel, positionPanel, closePanel]);
 
   /* Best Offers / New Arrivals: ?tab= URL me set + Featured section tak
      smooth scroll + wahi tab select (event se, taake same-page click par
@@ -512,7 +535,7 @@ export default function HomeNav() {
                   footer={
                     item.href ? (
                       <div className="border-t border-user-line px-3.5 py-2.5">
-                        <MenuLink href={item.href} onClick={closePanel} className="text-[0.78125rem] font-semibold text-user-accent hover:underline">
+                        <MenuLink href={item.href} onClick={closePanel} part="viewAll" className="text-[0.78125rem] font-semibold text-user-accent hover:underline">
                           {t("storefront.navigation.viewAll")} →
                         </MenuLink>
                       </div>
@@ -540,6 +563,7 @@ export default function HomeNav() {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={closePanel}
+                      data-sf-part="item"
                       className="block rounded-xl px-2.5 py-2 text-[0.8125rem] font-medium text-user-fg-secondary transition-colors hover:bg-user-hover hover:text-user-fg"
                     >
                       {link.label}
@@ -549,6 +573,7 @@ export default function HomeNav() {
                       key={link.id}
                       href={link.href}
                       onClick={closePanel}
+                      data-sf-part="item"
                       className="block rounded-xl px-2.5 py-2 text-[0.8125rem] font-medium text-user-fg-secondary transition-colors hover:bg-user-hover hover:text-user-fg"
                     >
                       {link.label}
@@ -572,7 +597,7 @@ export default function HomeNav() {
         >
           {hiddenParents.length > 0 ? (
             <>
-              <p className="px-2.5 pb-1.5 pt-1 text-[0.625rem] font-black uppercase tracking-[0.16em] text-user-fg-subtle">
+              <p data-sf-part="heading" className="px-2.5 pb-1.5 pt-1 text-[0.625rem] font-black uppercase tracking-[0.16em] text-user-fg-subtle">
                 {t("storefront.navigation.moreCategories")}
               </p>
               {hiddenParents.slice(0, MORE_DROPDOWN_LIMIT).map((category) => (
@@ -588,6 +613,7 @@ export default function HomeNav() {
                 <Link
                   href="/filtering-product?allCategories=1"
                   onClick={closePanel}
+                  data-sf-part="viewAll"
                   className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-user-hover text-user-accent font-medium"
                 >
                   <span className="text-[0.78125rem]">{t("admin.products.filter.allCategories")}</span>

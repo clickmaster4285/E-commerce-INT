@@ -353,7 +353,7 @@ const getCardBrand = (number) => {
 
 // 💳 Card Preview — intentionally dark (credit-card look), white text OK
 const CardPreview = ({ number, name, expiry, t }) => (
-  <div className="relative w-full max-w-[22.5rem] h-[12.5rem] rounded-3xl mx-auto mb-6 overflow-hidden shadow-2xl"
+  <div data-sf-part="paymentCard" className="relative w-full max-w-[22.5rem] h-[12.5rem] rounded-3xl mx-auto mb-6 overflow-hidden shadow-2xl"
     style={{ background: "linear-gradient(135deg, #0b1220 0%, #16213e 55%, #065f46 130%)" }}>
     <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent" />
     <div className="absolute -top-20 -right-20 w-60 h-60 rounded-full bg-white/10 blur-3xl" />
@@ -1430,8 +1430,8 @@ function CheckoutContent() {
                     </div>
                   </div>
                   {cfg.free_shipping_over > 0 && (
-                    <div className="mb-4 p-3 rounded-xl bg-user-success/10 border border-user-success/20">
-                      <p className="text-xs text-user-success font-bold flex items-center gap-2"><Gift size={14} /> {t("checkout.shipping.freeOver", { amount: `Rs. ${cfg.free_shipping_over.toLocaleString()}` })}</p>
+                    <div data-sf-part="notice" className="mb-4 p-3 rounded-xl bg-user-success/10 border border-user-success/20 text-user-success">
+                      <p data-sf-part="noticeText" className="text-xs font-bold flex items-center gap-2"><Gift size={14} /> {t("checkout.shipping.freeOver", { amount: `Rs. ${cfg.free_shipping_over.toLocaleString()}` })}</p>
                     </div>
                   )}
                   <div className="grid auto-rows-fr grid-cols-1 gap-3">
@@ -1453,21 +1453,21 @@ function CheckoutContent() {
                       const showNotApplicableHint = freeShippingByActiveItems && !isFreeForThisMethod;
                       return (
                         <button data-sf-part="optionButton" key={m.id} aria-pressed={active} onClick={() => { setShippingMethod(m.id); setUserSelectedShipping(true); }} className={`checkout-selection-card flex h-full min-h-[5.75rem] w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-all duration-150 hover:border-user-accent/40 sm:gap-4 sm:p-4 ${active ? "is-selected" : ""}`}>
-                          <span className={`checkout-option-indicator ${active ? "is-selected" : ""}`}>
+                          <span data-sf-part="optionCheck" className={`checkout-option-indicator ${active ? "is-selected" : ""}`}>
                             {active && <Check size={12} strokeWidth={2.5} aria-hidden="true" />}
                           </span>
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover/60">
-                            <IconComp size={18} className={active ? "text-user-accent" : "text-user-fg-muted"} />
+                          <span data-sf-part="optionIcon" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover/60 ${active ? "text-user-accent" : "text-user-fg-muted"}`}>
+                            <IconComp size={18} />
                           </span>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold leading-5 text-user-fg">{m.titleKey ? t(m.titleKey) : m.title}</p>
-                            <p className="mt-0.5 text-xs leading-4 text-user-fg-muted">{m.time}</p>
-                            {showRateDescription && <p className="text-[0.625rem] leading-4 text-user-fg-muted">{rateDescription}</p>}
+                            <p data-sf-part="optionTitle" className="text-sm font-semibold leading-5 text-user-fg">{m.titleKey ? t(m.titleKey) : m.title}</p>
+                            <p data-sf-part="optionText" className="mt-0.5 text-xs leading-4 text-user-fg-muted">{m.time}</p>
+                            {showRateDescription && <p data-sf-part="optionText" className="text-[0.625rem] leading-4 text-user-fg-muted">{rateDescription}</p>}
                             <div className="mt-1 min-h-4">
-                              {active && shippingReason && <p className="text-[0.625rem] leading-4 text-user-success font-medium">{shippingReason}</p>}
+                              {active && shippingReason && <p data-sf-part="optionText" className="text-[0.625rem] leading-4 text-user-success font-medium">{shippingReason}</p>}
                             {/* ✅ Non-covered method hint (only when a deal exists AND it's not covering this method) */}
                             {showNotApplicableHint && (
-                              <p className="text-[0.625rem] leading-4 text-user-fg-muted font-medium italic">
+                              <p data-sf-part="optionText" className="text-[0.625rem] leading-4 text-user-fg-muted font-medium italic">
                                 {t("checkout.shipping.freeNotApplicable")}
                               </p>
                             )}
@@ -1497,23 +1497,23 @@ function CheckoutContent() {
                       { id: "card", icon: CreditCard, titleKey: "checkout.payment.card", subKey: "checkout.payment.cardDescription" },
                     ].map((m) => (
                       <button data-sf-part="optionButton" key={m.id} aria-pressed={paymentMethod === m.id} onClick={() => selectPaymentMethod(m.id)} className={`checkout-selection-card flex h-full min-h-[4.75rem] w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-all duration-150 hover:border-user-accent/40 sm:gap-4 sm:p-4 ${paymentMethod === m.id ? "is-selected" : ""}`}>
-                        <span className={`checkout-option-indicator ${paymentMethod === m.id ? "is-selected" : ""}`}>
+                        <span data-sf-part="optionCheck" className={`checkout-option-indicator ${paymentMethod === m.id ? "is-selected" : ""}`}>
                           {paymentMethod === m.id && <Check size={12} strokeWidth={2.5} aria-hidden="true" />}
                         </span>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold leading-5 text-user-fg">{t(m.titleKey)}</p>
-                          <p className="mt-0.5 text-xs leading-4 text-user-fg-muted">{t(m.subKey)}</p>
+                          <p data-sf-part="optionTitle" className="text-sm font-semibold leading-5 text-user-fg">{t(m.titleKey)}</p>
+                          <p data-sf-part="optionText" className="mt-0.5 text-xs leading-4 text-user-fg-muted">{t(m.subKey)}</p>
                         </div>
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover/60">
-                          <m.icon size={18} className={paymentMethod === m.id ? "text-user-accent" : "text-user-fg-muted"} />
+                        <span data-sf-part="optionIcon" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover/60 ${paymentMethod === m.id ? "text-user-accent" : "text-user-fg-muted"}`}>
+                          <m.icon size={18} />
                         </span>
                       </button>
                     ))}
                   </div>
                                    {paymentMethod === "bank" && (
-                    <div ref={bankDetailsDesktopRef} className="checkout-bank-details mt-4 rounded-xl bg-user-hover border-2 border-user-line p-4 space-y-3">
-                      <p className="text-xs font-bold text-user-fg">{t("checkout.bank.details")}</p>
-                      <div className="space-y-1 text-xs text-user-fg-muted">
+                    <div ref={bankDetailsDesktopRef} data-sf-part="infoBox" className="checkout-bank-details mt-4 rounded-xl bg-user-hover border-2 border-user-line p-4 space-y-3">
+                      <p data-sf-part="infoTitle" className="text-xs font-bold text-user-fg">{t("checkout.bank.details")}</p>
+                      <div data-sf-part="infoText" className="space-y-1 text-xs text-user-fg-muted">
                         <p>{t("checkout.bank.account")}: <span className="font-bold text-user-fg">{BANK_DETAILS.title}</span></p>
                         <p>{t("checkout.bank.bank")}: <span className="font-bold text-user-fg">{BANK_DETAILS.bank}</span></p>
                         <p>{t("checkout.bank.iban")}: <span className="font-mono font-bold text-user-fg">{BANK_DETAILS.iban}</span></p>
@@ -1545,14 +1545,14 @@ function CheckoutContent() {
                           />
                           {bankFormErrors.transactionRef && <p className="text-xs text-user-danger mt-1.5 font-medium">{bankFormErrors.transactionRef}</p>}
                         </div>
-                        <p className="text-[0.625rem] text-user-fg-muted">{t("checkout.bank.verificationHint")}</p>
+                        <p data-sf-part="infoText" className="text-[0.625rem] text-user-fg-muted">{t("checkout.bank.verificationHint")}</p>
                       </div>
                     </div>
                   )}
                   {paymentMethod === "card" && (
                     <div className="mt-5">
                       <CardPreview number={cardForm.number} name={cardForm.name} expiry={cardForm.expiry} t={t} />
-                      <div className="space-y-3 rounded-xl bg-user-hover border-2 border-user-line p-4">
+                      <div data-sf-part="infoBox" className="space-y-3 rounded-xl bg-user-hover border-2 border-user-line p-4">
                         <div><label data-sf-part="label" className={labelCls}>{t("checkout.card.number")}</label>
                           <input data-sf-part="input" name="card-number" value={cardForm.number} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 19); setCardForm({ ...cardForm, number: v.replace(/(\d{4})(?=\d)/g, "$1 ") }); if (cardFormErrors.number) setCardFormErrors({ ...cardFormErrors, number: "" }); }} placeholder="1234 5678 9012 3456" className={`${inputCls} ${cardFormErrors.number ? "!border-red-500 focus:!border-red-500" : ""}`} />
                           {cardFormErrors.number && <p className="text-xs text-user-danger mt-1.5 font-medium">{cardFormErrors.number}</p>}
@@ -1920,7 +1920,7 @@ function CheckoutContent() {
 
               {/* Free shipping threshold banner (matches desktop) */}
               {cfg.free_shipping_over > 0 && (
-                <p className="text-[0.625rem] font-bold text-user-success bg-user-success/10 border border-user-success/20 rounded-lg px-2 py-1.5 flex items-center gap-1.5">
+                <p data-sf-part="notice" className="text-[0.625rem] font-bold text-user-success bg-user-success/10 border border-user-success/20 rounded-lg px-2 py-1.5 flex items-center gap-1.5">
                   <Gift size={11} /> {t("checkout.shipping.freeOver", { amount: `Rs. ${cfg.free_shipping_over.toLocaleString()}` })}
                 </p>
               )}
@@ -1958,16 +1958,16 @@ function CheckoutContent() {
                         onChange={() => { setShippingMethod(m.id); setUserSelectedShipping(true); }}
                         className="sr-only"
                       />
-                      <span className={`checkout-option-indicator ${active ? "is-selected" : ""}`}>
+                      <span data-sf-part="optionCheck" className={`checkout-option-indicator ${active ? "is-selected" : ""}`}>
                         {active && <Check size={12} strokeWidth={2.5} aria-hidden="true" />}
                       </span>
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover/60">
-                        <IconComp size={17} className={active ? "text-user-accent" : "text-user-fg-muted"} />
+                      <span data-sf-part="optionIcon" className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover/60 ${active ? "text-user-accent" : "text-user-fg-muted"}`}>
+                        <IconComp size={17} />
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-[0.8125rem] font-semibold leading-5 text-user-fg">{m.titleKey ? t(m.titleKey) : m.title}</p>
-                        <p className="text-xs leading-4 text-user-fg-muted">{m.time}</p>
-                        <p className="text-[0.625rem] leading-4 text-user-fg-muted">{t(m.rateDescriptionKey || "checkout.shipping.deliveryRate")}</p>
+                        <p data-sf-part="optionTitle" className="text-[0.8125rem] font-semibold leading-5 text-user-fg">{m.titleKey ? t(m.titleKey) : m.title}</p>
+                        <p data-sf-part="optionText" className="text-xs leading-4 text-user-fg-muted">{m.time}</p>
+                        <p data-sf-part="optionText" className="text-[0.625rem] leading-4 text-user-fg-muted">{t(m.rateDescriptionKey || "checkout.shipping.deliveryRate")}</p>
                       </div>
                       <span data-sf-part="price" className={`min-w-[4.75rem] shrink-0 text-right text-xs font-semibold ${isFree ? "text-user-success" : "text-user-fg"}`}>
                         {isFree ? t("checkout.summary.free") : `Rs. ${displayFee.toLocaleString()}`}
@@ -2006,15 +2006,15 @@ function CheckoutContent() {
                         active ? "is-selected" : "bg-user-card text-user-fg-secondary"
                       }`}
                     >
-                      <span className={`checkout-option-indicator checkout-option-indicator--compact ${active ? "is-selected" : ""}`}>
+                      <span data-sf-part="optionCheck" className={`checkout-option-indicator checkout-option-indicator--compact ${active ? "is-selected" : ""}`}>
                         {active && <Check size={10} strokeWidth={2.5} aria-hidden="true" />}
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-[0.8125rem] font-semibold leading-5 text-user-fg">{t(m.titleKey)}</p>
-                        <p className="text-xs leading-4 text-user-fg-muted">{t(m.subKey)}</p>
+                        <p data-sf-part="optionTitle" className="text-[0.8125rem] font-semibold leading-5 text-user-fg">{t(m.titleKey)}</p>
+                        <p data-sf-part="optionText" className="text-xs leading-4 text-user-fg-muted">{t(m.subKey)}</p>
                       </div>
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover/60">
-                        <m.icon size={17} className={active ? "text-user-accent" : "text-user-fg-muted"} />
+                      <span data-sf-part="optionIcon" className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover/60 ${active ? "text-user-accent" : "text-user-fg-muted"}`}>
+                        <m.icon size={17} />
                       </span>
                     </button>
                   );
@@ -2023,9 +2023,9 @@ function CheckoutContent() {
 
               {/* ✅ Mobile: Bank transfer info + fillable fields */}
               {paymentMethod === "bank" && (
-                <div ref={bankDetailsMobileRef} className="checkout-bank-details rounded-lg bg-user-hover/60 border border-user-line p-3 space-y-2.5">
-                  <p className="text-[0.6875rem] font-bold text-user-fg">{t("checkout.bank.details")}</p>
-                  <div className="space-y-1 text-[0.6875rem] text-user-fg-muted">
+                <div ref={bankDetailsMobileRef} data-sf-part="infoBox" className="checkout-bank-details rounded-lg bg-user-hover/60 border border-user-line p-3 space-y-2.5">
+                  <p data-sf-part="infoTitle" className="text-[0.6875rem] font-bold text-user-fg">{t("checkout.bank.details")}</p>
+                  <div data-sf-part="infoText" className="space-y-1 text-[0.6875rem] text-user-fg-muted">
                     <p>{t("checkout.bank.account")}: <span className="font-bold text-user-fg">{BANK_DETAILS.title}</span></p>
                     <p>{t("checkout.bank.bank")}: <span className="font-bold text-user-fg">{BANK_DETAILS.bank}</span></p>
                     <p>{t("checkout.bank.iban")}: <span className="font-mono font-bold text-user-fg">{BANK_DETAILS.iban}</span></p>
@@ -2063,7 +2063,7 @@ function CheckoutContent() {
 
               {/* ✅ Mobile: Card form */}
               {paymentMethod === "card" && (
-                <div className="rounded-lg bg-user-hover/60 border border-user-line p-3 space-y-2.5">
+                <div data-sf-part="infoBox" className="rounded-lg bg-user-hover/60 border border-user-line p-3 space-y-2.5">
                   <div>
                     <label data-sf-part="label" className="block text-[0.625rem] font-bold text-user-fg-secondary mb-1 uppercase tracking-wider">{t("checkout.card.number")}</label>
                     <input data-sf-part="input" 

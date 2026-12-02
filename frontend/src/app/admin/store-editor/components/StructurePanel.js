@@ -440,8 +440,8 @@ export default function StructurePanel({ schema, pageLabel, middle = null, onAdd
         <AreaNode area="footer" selected={selected} open={isOpen("footer")} onToggle={() => toggle("footer")} />
       </ul>
 
-      {/* Drawers — chuno to preview me khud khulte hain */}
-      <GroupTitle>Popups</GroupTitle>
+      {/* Drawers, dropdowns, hamburger sidebar — chuno to preview me khud khulte hain */}
+      <GroupTitle>Popups &amp; menus</GroupTitle>
       <ul className="space-y-0.5">
         {POPUP_AREAS.map((area) => (
           <AreaNode key={area} area={area} selected={selected} open={isOpen(area)} onToggle={() => toggle(area)} />
