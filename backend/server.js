@@ -162,7 +162,11 @@ process.on("uncaughtException", (error) => {
 // ==========================================
 const startServer = async () => {
   try {
-    await connectDB(); // fails fast unless MongoDB is a replica set (§3.1)
+    const configuredRetries = Number(process.env.MONGO_CONNECT_RETRIES);
+    const retries = Number.isFinite(configuredRetries)
+      ? Math.max(0, Math.trunc(configuredRetries))
+      : process.env.NODE_ENV === "production" ? 0 : 12;
+    await connectDB({ retries, retryDelayMs: 2000 }); // wait briefly for local MongoDB startup in development
     await ChatConversation.ensureChatIndexes();
     createUploadDirectories();
     await seedDefaultData();

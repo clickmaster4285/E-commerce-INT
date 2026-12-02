@@ -106,6 +106,7 @@ function BulkProductsView() {
   const resultHandledRef = useRef(false);
   const rowRefs = useRef({});
   const pendingFocusRef = useRef(null);
+  const pendingErrorRowRef = useRef(null);
 
   useEffect(() => {
     if (!jobId) router.replace("/admin/products");
@@ -172,14 +173,23 @@ function BulkProductsView() {
   );
 
   useEffect(() => {
-    if (!pendingFocusRef.current) return;
-    const target = rowItems.find((item) => item.manualId === pendingFocusRef.current);
-    if (!target) return;
-    const element = rowRefs.current[target.row];
-    if (!element) return;
-    element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
-    element.querySelector("input")?.focus({ preventScroll: true });
-    pendingFocusRef.current = null;
+    if (pendingErrorRowRef.current !== null) {
+      const target = rowItems.find((item) => Number(item.row) === pendingErrorRowRef.current);
+      const element = target ? rowRefs.current[target.row] : null;
+      if (element) {
+        element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+        pendingErrorRowRef.current = null;
+      }
+    }
+    if (pendingFocusRef.current) {
+      const target = rowItems.find((item) => item.manualId === pendingFocusRef.current);
+      const element = target ? rowRefs.current[target.row] : null;
+      if (element) {
+        element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+        element.querySelector("input")?.focus({ preventScroll: true });
+        pendingFocusRef.current = null;
+      }
+    }
   }, [rowItems]);
 
   const tableColumns = useMemo(() => {
@@ -386,6 +396,18 @@ function BulkProductsView() {
     }
   };
 
+  const jumpToErrorRow = (reference) => {
+    setFilter("errors");
+    setPage(reference.page);
+    const current = rowItems.find((item) => Number(item.row) === reference.row);
+    const element = current ? rowRefs.current[current.row] : null;
+    if (element) {
+      element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    } else {
+      pendingErrorRowRef.current = reference.row;
+    }
+  };
+
   const dirty = Object.keys(draft).length > 0;
   const canImport =
     Boolean(jobId) &&
@@ -565,7 +587,7 @@ function BulkProductsView() {
       </header>
 
       <Card className="overflow-hidden rounded-xl shadow-sm">
-        <div className="space-y-4 border-b border-line px-5 py-4 sm:px-6">
+        <div className="flex flex-col gap-4 border-b border-line px-5 py-4 sm:px-6">
           {invalidRows > 0 ? (
             <div className="rounded-lg border border-danger/30 bg-danger-soft/50 px-4 py-3">
               <p className="flex items-center gap-2 text-[13px] font-semibold text-danger-text">
@@ -576,13 +598,30 @@ function BulkProductsView() {
               {errorSummary.length ? (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {errorSummary.map((item) => (
-                    <span
+                    <div
                       key={item.field}
-                      className="inline-flex items-center gap-1 rounded-full border border-danger/20 bg-card px-2.5 py-1 text-[11px] font-medium text-danger-text"
+                      className="inline-flex max-w-full flex-col gap-1 rounded-lg border border-danger/20 bg-card px-2.5 py-1.5 text-[11px] font-medium text-danger-text"
                     >
-                      {item.label || fieldLabelFor(item.field)}
-                      <span className="tabular-nums opacity-80">· {item.count}</span>
-                    </span>
+                      <span>
+                        {item.label || fieldLabelFor(item.field)}
+                        <span className="ms-1 tabular-nums opacity-80">· {item.count}</span>
+                      </span>
+                      {item.rows?.length ? (
+                        <span className="flex flex-wrap items-center gap-x-2 border-t border-danger/15 pt-1 text-[10px] font-normal text-danger-text/80">
+                          {item.rows.slice(0, 3).map((reference) => (
+                            <button
+                              key={reference.row}
+                              type="button"
+                              onClick={() => jumpToErrorRow(reference)}
+                              className="rounded-sm underline decoration-danger/40 underline-offset-2 hover:text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
+                            >
+                              {t("preview.rowReference", { row: reference.row })}
+                            </button>
+                          ))}
+                          {item.rows.length > 3 ? <span>+{item.rows.length - 3}</span> : null}
+                        </span>
+                      ) : null}
+                    </div>
                   ))}
                 </div>
               ) : null}

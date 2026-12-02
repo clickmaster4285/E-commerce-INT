@@ -71,15 +71,26 @@ const mappingAnalysisPayload = (analysis) => ({
 // summary dikha sake ("Price: 2, Stock: 1") bina saari rows client par bheje.
 const buildPreviewErrorSummary = (rows = []) => {
   const byField = new Map();
+  let invalidRowIndex = 0;
   rows.forEach((item) => {
+    if (!(item.rowErrors || []).length) return;
+    const rowReference = {
+      row: item.row,
+      page: Math.floor(invalidRowIndex / 50) + 1,
+    };
+    invalidRowIndex += 1;
     (item.rowErrors || []).forEach((error) => {
       const field = error.field || "other";
       const entry = byField.get(field) || {
         field,
         label: error.fieldLabel || fieldLabelFor(field),
         count: 0,
+        rows: [],
       };
       entry.count += 1;
+      if (!entry.rows.some((reference) => reference.row === rowReference.row)) {
+        entry.rows.push(rowReference);
+      }
       byField.set(field, entry);
     });
   });

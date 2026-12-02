@@ -100,7 +100,12 @@ const getProfile = async () => {
     // by the login redirect below. Keep the console for unexpected failures.
     const status = err?.response?.status;
     if (status !== 401 && status !== 403) {
-      console.error('getProfile failed:', err?.message || err, '| code:', err?.code || 'N/A');
+      console.error('getProfile failed:', {
+        status,
+        message: err?.response?.data?.message || err?.message || 'Unknown error',
+        code: err?.code || 'N/A',
+        path: err?.config?.url,
+      });
     }
     throw err;
   }

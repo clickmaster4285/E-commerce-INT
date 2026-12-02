@@ -542,6 +542,7 @@ const getProfile = async (req, res) => {
         .json({ success: false, message: "User not found" });
     res.json({ success: true, user: entity });
   } catch (error) {
+    log.error({ err: error, userType: req.userType, userId: req.user?._id }, "getProfile failed");
     res.status(500).json({ success: false, message: error.message });
   }
 };

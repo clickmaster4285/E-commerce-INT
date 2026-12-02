@@ -3,6 +3,7 @@ import "./user.css";
 import Providers from "./providers";
 import { LanguageProvider } from "@/i18n/LanguageProvider";
 import Script from "next/script";
+import { headers } from "next/headers";
 
 export const metadata = {
   title: "Store",
@@ -22,7 +23,8 @@ const adminThemeScript = `(function(){try{if(!${isAdminLikePanel})return;var m=d
 
 const userThemeScript = `(function(){try{if(${isAdminLikePanel})return;var m=document.cookie.match("(^|;)\\s*user-theme\\s*=\\s*([^;]+)");var t=m?decodeURIComponent(m[2]):"light";if(t==="dark"){document.documentElement.classList.add("user-dark");}}catch(e){}})()`;
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  const nonce = (await headers()).get("x-nonce") || undefined;
   return (
     <html lang="en" dir="ltr" suppressHydrationWarning>
       <body>
@@ -38,11 +40,13 @@ export default function RootLayout({ children }) {
         <Script
           id="admin-theme-script"
           strategy="beforeInteractive"
+          nonce={nonce}
           dangerouslySetInnerHTML={{ __html: adminThemeScript }}
         />
         <Script
           id="user-theme-script"
           strategy="beforeInteractive"
+          nonce={nonce}
           dangerouslySetInnerHTML={{ __html: userThemeScript }}
         />
         <Providers>
