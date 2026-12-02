@@ -75,13 +75,13 @@ exports.list = async (req, res) => {
     const filter = { isArchived: false };
     const now = new Date();
     if (req.query.search) filter.$and = [{ $or: [{ code: { $regex: escapeRegex(req.query.search), $options: "i" } }, { name: { $regex: escapeRegex(req.query.search), $options: "i" } }] }];
-    if (req.query.status === "active") Object.assign(filter, { isActive: true, startDate: { $lte: now }, endDate: { $gte: now } });
-    if (req.query.status === "inactive") (filter.$and ||= []).push({ $or: [{ isActive: false }, { startDate: { $gt: now } }, { endDate: { $lt: now } }] });
+    if (req.query.status === "active") Object.assign(filter, { type: "percentage", value: { $gt: 0, $lte: 100 }, isActive: true, startDate: { $lte: now }, endDate: { $gte: now } });
+    if (req.query.status === "inactive") (filter.$and ||= []).push({ $or: [{ type: { $ne: "percentage" } }, { value: { $lte: 0 } }, { value: { $gt: 100 } }, { value: { $exists: false } }, { isActive: false }, { startDate: { $gt: now } }, { endDate: { $lt: now } }] });
     const [data, total] = await Promise.all([
       Coupon.find(filter).populate("productIds", "name").populate("categoryIds", "name").populate("brandIds", "name").sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
       Coupon.countDocuments(filter),
     ]);
-    const stats = { total: await Coupon.countDocuments({ isArchived: false }), active: await Coupon.countDocuments({ isArchived: false, isActive: true, startDate: { $lte: now }, endDate: { $gte: now } }) };
+    const stats = { total: await Coupon.countDocuments({ isArchived: false }), active: await Coupon.countDocuments({ isArchived: false, type: "percentage", value: { $gt: 0, $lte: 100 }, isActive: true, startDate: { $lte: now }, endDate: { $gte: now } }) };
     res.json({ success: true, data, stats, pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) } });
   } catch (error) { fail(res, error); }
 };
@@ -228,10 +228,12 @@ exports.validate = async (req, res) => {
     const shipping = Number(shippingQuote?.fee) || 0;
     const couponResult = await validateCoupon({ code: req.body?.code, lines, subtotal, shipping });
     const { coupon, discount } = couponResult;
-    const tax = Math.round(lines.reduce((sum, line, index) => sum + line.price * line.qty * ((Number(pricingLines[index].product.tax) || 0) / 100), 0));
+    const taxBeforeCoupon = lines.reduce((sum, line, index) => sum + line.price * line.qty * ((Number(pricingLines[index].product.tax) || 0) / 100), 0);
+    const tax = Math.max(0, Math.round(taxBeforeCoupon - couponResult.taxDiscount));
     res.json({ success: true, data: {
-      coupon: { _id: coupon._id, code: coupon.code, name: coupon.name, type: coupon.type, applyTo: coupon.applyTo },
+      coupon: { _id: coupon._id, code: coupon.code, name: coupon.name, type: coupon.type, value: coupon.value, minOrderAmount: coupon.minOrderAmount, maxDiscountAmount: coupon.maxDiscountAmount, applyTo: coupon.applyTo, configVersion: coupon.configVersion },
       discount,
+      taxDiscount: couponResult.taxDiscount,
       subtotal,
       eligibleSubtotal: couponResult.eligibleSubtotal,
       eligibleQuantity: couponResult.eligibleQuantity,
@@ -251,8 +253,8 @@ exports.validate = async (req, res) => {
 exports.available = async (_req, res) => {
   try {
     const now = new Date();
-    const data = await Coupon.find({ type: "percentage", isArchived: false, isActive: true, visibility: "public", startDate: { $lte: now }, endDate: { $gte: now } })
-      .select("code name description type value applyTo productIds categoryIds brandIds minOrderAmount maxDiscountAmount startDate endDate")
+    const data = await Coupon.find({ type: "percentage", value: { $gt: 0, $lte: 100 }, isArchived: false, isActive: true, visibility: "public", startDate: { $lte: now }, endDate: { $gte: now } })
+      .select("code name description type value applyTo productIds categoryIds brandIds minOrderAmount maxDiscountAmount startDate endDate configVersion")
       .populate("productIds", "name primary_image")
       .populate("categoryIds", "name")
       .populate("brandIds", "name")

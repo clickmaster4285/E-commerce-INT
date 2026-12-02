@@ -135,7 +135,7 @@ function priceCheckout({ lines, discounts, now = new Date() }) {
     const unitDiff = Number.isFinite(clientUnit) ? Math.abs(clientUnit - p.unit) : Infinity;
     const freeDiff = Math.abs((Number(line.clientFree) || 0) - p.free);
     if (unitDiff > PRICE_TOLERANCE || freeDiff > 0) {
-      mismatches.push({ index: line.index, clientUnit, serverUnit: p.unit, clientFree: Number(line.clientFree) || 0, serverFree: p.free });
+      mismatches.push({ index: line.index, clientUnit, serverUnit: p.unit, serverRegularPrice: p.regularPrice, clientFree: Number(line.clientFree) || 0, serverFree: p.free });
     }
   }
 

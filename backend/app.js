@@ -195,6 +195,16 @@ app.use(cookieParser());
 const { limiters } = require("./middleware/rateLimit");
 app.use(API_PREFIX, (req, res, next) => {
   if (req.path === "/health" || req.path === "/ready") return next();
+  // Trusted Next.js server-side tenant checks share one backend IP across all
+  // visitors. Do not let that internal traffic exhaust the public API budget.
+  // resolveStore verifies this same secret before honoring x-store-host.
+  const expectedProxySecret = process.env.INTERNAL_PROXY_SECRET;
+  const givenProxySecret = req.headers["x-internal-proxy-secret"];
+  if (req.path === "/store/resolve" && req.headers["x-store-host"] && expectedProxySecret && givenProxySecret) {
+    const expected = Buffer.from(String(expectedProxySecret));
+    const given = Buffer.from(String(givenProxySecret));
+    if (expected.length === given.length && crypto.timingSafeEqual(expected, given)) return next();
+  }
   // Chat has a dedicated limiter so storefront browsing cannot exhaust its API budget.
   if (req.path === "/chats" || req.path.startsWith("/chats/")) return next();
   return limiters.global(req, res, next);

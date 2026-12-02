@@ -4,22 +4,15 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Activity, ArrowLeft, CalendarDays, Check, Copy, Eye, Globe, Layers, Package, Percent, Tag, Trash2, Users } from "lucide-react";
+import { Activity, ArrowLeft, CalendarDays, Check, Copy, Eye, Globe, Layers, Package, Percent, Tag, Trash2 } from "lucide-react";
 import { couponApi } from "@/apis/admin/couponApi";
+import { getCouponStatus } from "@/utils/couponStatus";
 
 const money = (value) => `Rs. ${Number(value || 0).toLocaleString()}`;
 const dateTime = (value) => value ? new Date(value).toLocaleString() : "Not set";
 const couponValue = (c) => c?.type === "percentage" ? `${c.value}% off` : "Legacy coupon (not redeemable)";
 const couponTypeLabel = (type) => type === "percentage" ? "Percentage Discount (%)" : "Legacy coupon (not redeemable)";
 const targetLabel = (c) => ({ all: "All products", products: "Selected products", categories: "Selected categories", brands: "Selected brands" }[c?.applyTo] || "All products");
-const optionalCount = (value) => value == null || value === "" || !Number.isFinite(Number(value)) ? null : Math.max(0, Number(value));
-const statusLabel = (c, now) => {
-  if (c?.type !== "percentage") return "Legacy";
-  if (!c?.isActive) return "Inactive";
-  if (c?.endDate && new Date(c.endDate).getTime() < now) return "Expired";
-  if (c?.startDate && new Date(c.startDate).getTime() > now) return "Scheduled";
-  return "Active";
-};
 const remaining = (c, now) => {
   if (c?.endDate) {
     const diff = new Date(c.endDate).getTime() - now;
@@ -60,7 +53,7 @@ export default function CouponDetailsPage() {
   if (isLoading) return <div className="p-6 text-sm" style={{ color: "var(--text-muted)" }}>Loading coupon details…</div>;
   if (isError || !coupon) return <main className="mx-auto max-w-3xl p-6"><button onClick={() => router.push("/admin/coupons")} className="mb-5 flex items-center gap-2 text-sm" style={{ color: "var(--accent)" }}><ArrowLeft size={16} /> Coupons</button><div className="rounded-xl border p-8 text-center" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}><h1 className="font-semibold">Coupon not found</h1><p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>It may have been archived or you may not have access.</p></div></main>;
 
-  const status = statusLabel(coupon, now);
+  const status = getCouponStatus(coupon, now);
   const statusStyle = status === "Active" ? { color: "var(--success-text)", backgroundColor: "var(--success-soft)" } : { color: "var(--text-secondary)", backgroundColor: "var(--bg-tertiary)" };
   const targetGroups = [
     { title: "Products", rows: coupon.productIds, icon: Package },
@@ -72,13 +65,7 @@ export default function CouponDetailsPage() {
     { title: "Applies to", value: targetLabel(coupon), icon: Package },
     { title: "Visibility", value: coupon.visibility === "public" ? "Public" : "Private · code required", icon: Globe },
     { title: "Minimum order", value: Number(coupon.minOrderAmount) > 0 ? money(coupon.minOrderAmount) : "No minimum", icon: Tag },
-    { title: "Usage limit", value: optionalCount(coupon.usageLimit) == null ? "Not configured" : optionalCount(coupon.usageLimit).toLocaleString(), icon: Users },
-    { title: "Total usage", value: optionalCount(coupon.usageCount) == null ? "Not available" : optionalCount(coupon.usageCount).toLocaleString(), icon: Activity },
   ];
-  const usageCount = optionalCount(coupon.usageCount);
-  const usageLimit = optionalCount(coupon.usageLimit);
-  const remainingUses = usageCount == null || usageLimit == null ? null : Math.max(0, usageLimit - usageCount);
-  const usagePercent = usageCount == null || usageLimit == null || usageLimit === 0 ? null : Math.min(100, (usageCount / usageLimit) * 100);
   const restrictionDetails = [
     Number(coupon.minOrderAmount) > 0 && { label: "Minimum purchase", value: money(coupon.minOrderAmount) },
     coupon.maxDiscountAmount != null && { label: "Maximum discount", value: money(coupon.maxDiscountAmount) },
@@ -138,7 +125,7 @@ export default function CouponDetailsPage() {
         </div>
       </section>
 
-      <section className="min-w-0 overflow-hidden rounded-xl border lg:col-span-5" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
+      <section className="min-w-0 overflow-hidden rounded-xl border lg:col-span-12" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
         <header className="flex items-center gap-2 border-b px-3.5 py-2.5 sm:px-4" style={{ borderColor: "var(--border-color)" }}><span style={{ color: "var(--accent)" }}><Percent size={15} /></span><h2 className="text-sm font-semibold">Discount configuration</h2></header>
         <dl className="grid gap-x-4 gap-y-2 p-3.5 text-[11px] sm:grid-cols-2 sm:p-4">
           <div><dt style={{ color: "var(--text-secondary)" }}>Discount type</dt><dd className="mt-0.5 font-semibold">{couponTypeLabel(coupon.type)}</dd></div>
@@ -151,17 +138,6 @@ export default function CouponDetailsPage() {
     </div>
 
     <div className="grid items-start gap-4 lg:grid-cols-12">
-      <section className="min-w-0 overflow-hidden rounded-xl border lg:col-span-7" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
-        <header className="flex items-center gap-2 border-b px-3.5 py-2.5 sm:px-4" style={{ borderColor: "var(--border-color)" }}><span style={{ color: "var(--accent)" }}><Activity size={15} /></span><h2 className="text-sm font-semibold">Coupon usage & performance</h2></header>
-        <div className="space-y-3 p-3.5 sm:p-4">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {[{ label: "Successful redemptions", value: usageCount == null ? "Not available" : usageCount.toLocaleString() }, { label: "Usage limit", value: usageLimit == null ? "Not configured" : usageLimit.toLocaleString() }, { label: "Remaining", value: remainingUses == null ? "Not available" : remainingUses.toLocaleString() }, { label: "Unique customers", value: "Not available" }].map((item) => <div key={item.label} className="rounded-lg border px-2.5 py-2" style={{ borderColor: "var(--border-color)" }}><p className="text-[10px]" style={{ color: "var(--text-muted)" }}>{item.label}</p><p className="mt-0.5 text-[12px] font-semibold">{item.value}</p></div>)}
-          </div>
-          {usagePercent != null && <div><div className="mb-1.5 flex items-center justify-between text-[11px]"><span style={{ color: "var(--text-secondary)" }}>Usage capacity</span><span className="font-semibold">{Math.round(usagePercent)}%</span></div><div className="h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-tertiary)" }}><div className="h-full rounded-full" style={{ width: `${usagePercent}%`, backgroundColor: "var(--accent)" }} /></div></div>}
-          <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Redemption history isn’t included in the available coupon details data.</p>
-        </div>
-      </section>
-
       <section className="min-w-0 overflow-hidden rounded-xl border lg:col-span-5" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}>
         <header className="flex items-center gap-2 border-b px-3.5 py-2.5 sm:px-4" style={{ borderColor: "var(--border-color)" }}><span style={{ color: "var(--accent)" }}><CalendarDays size={15} /></span><h2 className="text-sm font-semibold">Validity & schedule</h2></header>
         <div className="grid gap-2 p-3.5 sm:grid-cols-2 sm:p-4">

@@ -38,7 +38,7 @@ test.before(async () => {
   const brandId = new mongoose.Types.ObjectId();
   await Category.collection.insertOne({ _id: categoryId, storeId, category_code: `CC${Date.now()}`, name: "Coupon Category", is_deleted: false });
   await Brand.collection.insertOne({ _id: brandId, storeId, brand_code: `CB${Date.now()}`, name: "Coupon Brand", is_deleted: false });
-  await Product.collection.insertOne({ _id: productId, storeId, name: "Coupon Product", category_id: categoryId, brand_id: brandId, status: "active", is_deleted: false, tax: 0 });
+  await Product.collection.insertOne({ _id: productId, storeId, name: "Coupon Product", category_id: categoryId, brand_id: brandId, status: "active", is_deleted: false, tax: 10 });
   const variantId = new mongoose.Types.ObjectId();
   await Variant.collection.insertOne({ _id: variantId, storeId, product_id: productId, sku: "COUPON-1", title: "Default", cost_price: 100, selling_price: 1000, quantity: 50 });
   const secondProductId = new mongoose.Types.ObjectId();
@@ -90,6 +90,8 @@ test("coupon is store-scoped, priced server-side, and snapshotted on the order",
   const preview = await validate("save10");
   assert.equal(preview.status, 200, JSON.stringify(preview.body));
   assert.equal(preview.body.data.discount, 80, "maximum discount cap is applied");
+  assert.equal(preview.body.data.taxDiscount, 8, "coupon discount reduces tax on eligible products");
+  assert.equal(preview.body.data.tax, 92);
   const crossStore = await validate("SAVE10", cart(ctx.productBId, ctx.variantBId), ctx.hostB, ctx.userBToken);
   assert.equal(crossStore.status, 400);
   assert.equal(crossStore.body.code, "COUPON_INVALID");
@@ -99,6 +101,7 @@ test("coupon is store-scoped, priced server-side, and snapshotted on the order",
   const order = await Order.collection.findOne({ _id: new mongoose.Types.ObjectId(placed.body.data._id) });
   assert.equal(order.coupon.code, "SAVE10");
   assert.equal(order.coupon.discount, 80);
+  assert.equal(order.tax, 92, "the placed order uses the coupon-adjusted tax");
   assert.equal(order.total, order.subtotal + order.shipping + order.tax - order.coupon.discount);
   await Coupon.collection.updateOne({ _id: ctx.couponId }, { $set: { name: "Edited later" } });
   assert.equal((await Order.collection.findOne({ _id: order._id })).coupon.name, "Ten percent", "order snapshot remains unchanged");
@@ -118,14 +121,22 @@ test("inactive, expired, minimum-order, and targeted coupons are rejected when i
   await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "ONLYCATEGORY", applyTo: "categories", categoryIds: [ctx.categoryId] });
   await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "ONLYBRAND", applyTo: "brands", brandIds: [ctx.brandId] });
   await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "ELIGIBLEMIN", minOrderAmount: 1200, applyTo: "products", productIds: [ctx.productId] });
-  for (const [code, expected] of [["OFFLINE", "COUPON_INACTIVE"], ["EXPIRED", "COUPON_INACTIVE"], ["MINIMUM", "COUPON_MIN_ORDER"]]) {
+  await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "EXACTMIN", minOrderAmount: 1000 });
+  await Coupon.collection.insertOne({ ...base, _id: new mongoose.Types.ObjectId(), code: "ABOVEMIN", minOrderAmount: 999 });
+  for (const [code, expected] of [["OFFLINE", "COUPON_INACTIVE"], ["EXPIRED", "COUPON_EXPIRED"], ["MINIMUM", "COUPON_MIN_ORDER"]]) {
     const res = await validate(code); assert.equal(res.status, 400); assert.equal(res.body.code, expected);
   }
+  assert.equal((await validate("DOESNOTEXIST")).body.code, "COUPON_INVALID");
+  const expired = await validate("EXPIRED");
+  assert.equal(expired.body.message, "This coupon has expired.");
+  assert.equal((await validate("EXACTMIN")).status, 200, "an eligible subtotal exactly at the minimum qualifies");
+  assert.equal((await validate("ABOVEMIN")).status, 200, "an eligible subtotal above the minimum qualifies");
   const restricted = await validate("ONLYONE", cart(ctx.secondProductId, ctx.secondVariantId, 500));
   assert.equal(restricted.status, 400); assert.equal(restricted.body.code, "COUPON_NOT_APPLICABLE");
-  assert.equal(restricted.body.message, "This voucher cannot be applied because your cart does not contain any eligible products.");
+  assert.equal(restricted.body.message, "No products in your cart are eligible for this coupon.");
   assert.equal(restricted.body.details.eligibleProducts.length, 0);
   assert.equal(restricted.body.details.excludedProducts[0].name, "Other Product");
+  assert.equal(restricted.body.details.excludedProducts[0].reason, "This product is not selected for this coupon.");
   const categoryQualified = await validate("ONLYCATEGORY");
   assert.equal(categoryQualified.status, 200);
   assert.equal(categoryQualified.body.data.eligibleProducts[0].category, "Coupon Category");
@@ -152,17 +163,26 @@ test("inactive, expired, minimum-order, and targeted coupons are rejected when i
   assert.equal(belowEligibleMinimum.body.code, "COUPON_MIN_ORDER");
   assert.equal(belowEligibleMinimum.body.details.currentAmount, 1000);
   assert.equal(belowEligibleMinimum.body.details.remainingAmount, 200);
+  assert.equal(belowEligibleMinimum.body.message, "Add Rs. 200 more in eligible products to use this coupon.");
+  const increasedQuantity = await validate("ELIGIBLEMIN", cart(ctx.productId, ctx.variantId, 1000, 2));
+  assert.equal(increasedQuantity.status, 200, JSON.stringify(increasedQuantity.body));
+  assert.equal(increasedQuantity.body.data.eligibleSubtotal, 2000, "eligible quantity is included in the minimum");
+  const removedEligibleProduct = await validate("ONLYONE", cart(ctx.secondProductId, ctx.secondVariantId, 500));
+  assert.equal(removedEligibleProduct.body.code, "COUPON_NOT_APPLICABLE", "removing the only eligible product invalidates the coupon");
 });
 
 test("public storefront list includes only public active in-date coupons", async (t) => {
   if (!ctx) return t.skip("MongoDB unavailable");
   await Coupon.collection.insertOne({ _id: new mongoose.Types.ObjectId(), storeId: ctx.storeId, code: "PUBLIC1", name: "Public", type: "percentage", value: 10, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "public", isActive: true, isArchived: false, createdBy: new mongoose.Types.ObjectId() });
   await Coupon.collection.insertOne({ _id: new mongoose.Types.ObjectId(), storeId: ctx.storeId, code: "LEGACY1", name: "Legacy", type: "fixed", value: 10, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "public", isActive: true, isArchived: false, createdBy: new mongoose.Types.ObjectId() });
+  await Coupon.collection.insertOne({ _id: new mongoose.Types.ObjectId(), storeId: ctx.storeId, code: "INVALID1", name: "Invalid", type: "percentage", value: 150, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "public", isActive: true, isArchived: false, createdBy: new mongoose.Types.ObjectId() });
   const res = await request(app).get(`${API}/coupons/storefront/available`).set("Host", ctx.host);
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.ok(res.body.data.some((coupon) => coupon.code === "PUBLIC1"));
   assert.ok(!res.body.data.some((coupon) => coupon.code === "LEGACY1"));
+  assert.ok(!res.body.data.some((coupon) => coupon.code === "INVALID1"));
   assert.equal((await validate("LEGACY1")).body.code, "COUPON_INVALID");
+  assert.equal((await validate("INVALID1")).body.code, "COUPON_INVALID");
   assert.ok(!res.body.data.some((coupon) => coupon.code === "SAVE10"));
   const products = await request(app).get(`${API}/products/tiles?page=1&limit=10&category_ids=${ctx.categoryId}`).set("Host", ctx.host);
   assert.equal(products.status, 200, JSON.stringify(products.body));

@@ -293,7 +293,7 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
         success: false,
         code: "PRICE_CHANGED",
         message: "Prices in your cart have changed. Please review your cart and try again.",
-        items: mismatches.map((m) => ({ index: m.index, name: orderItems[m.index]?.name, price: m.serverUnit, freeItems: m.serverFree })),
+        items: mismatches.map((m) => ({ index: m.index, name: orderItems[m.index]?.name, price: m.serverUnit, regularPrice: m.serverRegularPrice, freeItems: m.serverFree })),
       });
     }
   }
@@ -390,13 +390,14 @@ async function placeOrderCore({ body, user, store, idempotencyHeader }) {
     shipping = quote.fee;
   }
 
-  const tax = Math.round(taxTotal);
+  let tax = Math.round(taxTotal);
 
   let couponApplication = null;
   if (String(coupon_code || "").trim()) {
     try {
       const couponLines = pricingLines.map((line, index) => ({ product: line.product, price: priced.get(index)?.unit || 0, qty: line.qty }));
       couponApplication = await validateCoupon({ code: coupon_code, lines: couponLines, subtotal, shipping });
+      tax = Math.max(0, Math.round(taxTotal - couponApplication.taxDiscount));
     } catch (error) {
       return reply(error.status || 400, { success: false, code: error.code || "COUPON_INVALID", message: error.message, ...(error.details ? { details: error.details } : {}) });
     }

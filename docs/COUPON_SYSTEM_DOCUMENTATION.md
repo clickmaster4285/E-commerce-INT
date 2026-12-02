@@ -7,7 +7,7 @@ Coupons are store-scoped codes that can be applied during checkout. They remain 
 `backend/models/Coupon.js` defines coupon configuration and store-local code indexes. Coupons support:
 
 - Code, name, and optional description.
-- Percentage, fixed amount, free shipping, or Buy X Get Y discounts.
+- Percentage discounts only. The percentage is required and must be greater than 0 and no more than 100.
 - Minimum order amount and optional maximum discount.
 - Product, category, or brand restrictions.
 - Start and end dates, public/private visibility, and active/archived status.
@@ -34,17 +34,17 @@ The checkout validation request sends a coupon code, cart identifiers/quantities
 
 ## Discount rules
 
-- **Percentage:** applies to the eligible, server-priced subtotal and may be capped by the maximum discount.
-- **Fixed:** subtracts no more than the eligible subtotal.
-- **Free shipping:** discounts the selected shipping quote, subject to the maximum discount if configured.
-- **Buy X Get Y:** discounts the cheapest eligible units for each complete quantity group.
+- **Percentage:** applies only to the eligible, server-priced merchandise subtotal, includes quantities, and may be capped by the maximum discount.
 - **Targeting:** only selected products, categories, or brands are eligible.
-- **Minimum order:** compares against the eligible merchandise subtotal.
+- **Minimum order:** compares against the eligible merchandise subtotal only; shipping and tax are excluded.
+- **Tax:** final tax is recalculated after the coupon discount, only for eligible discounted products.
 - **One code:** coupons do not stack with other coupons. Automatic discounts/deals and loyalty rules remain separate.
 
 ## Admin and storefront
 
-The admin page at `/admin/coupons` supports coupon creation, editing, search, status filtering, target selection, activation, details, and soft archiving. Checkout offers Apply and Remove controls, and the voucher storefront lists public coupons. Existing order details display the saved coupon code and discount.
+The admin page at `/admin/coupons` supports percentage-only coupon creation and editing, search, status filtering, target selection, activation, details, and soft archiving. Checkout revalidates the code when cart contents or quantities change, shows eligible subtotal and minimum-order progress, and lets customers inspect eligible and excluded products. Final order placement validates the coupon and pricing again. Existing order details display the saved coupon code and discount.
+
+Existing coupons with a non-percentage discount type are retained as legacy records and are not available at checkout. They are not automatically converted because a fixed amount or Buy X Get Y offer has no unambiguous percentage equivalent. Historical coupons and order snapshots are preserved; change a legacy coupon only when an administrator can supply the intended percentage.
 
 ## Tenant isolation
 

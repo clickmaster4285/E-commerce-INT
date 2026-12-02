@@ -1,7 +1,7 @@
 "use client";
 
 import FallbackImage from "@/components/common/FallbackImage";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -88,6 +88,7 @@ export default function CartPage() {
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponApplying, setCouponApplying] = useState(false);
   const [couponMessage, setCouponMessage] = useState(null);
+  const couponRequestId = useRef(0);
   // ✅ Deal picker — kaunsa card ka popup khula hai (sirf ek waqt pe ek)
   const [openDealCardKey, setOpenDealCardKey] = useState(null);
 
@@ -300,9 +301,24 @@ export default function CartPage() {
     ? `Free shipping (${matchedRule.rule_type} rule)`
     : (shipQuote?.reason || "");
 
-  const cartCouponKey = selectedItems.map((item) => `${item.productId || item.product_id || item.id}:${item.variant_id || item.variantId || ""}:${item.qty || 1}`).sort().join("|") + `:${shippingMethod}`;
+  const cartCouponKey = totals.allItems
+    .map((item) => `${item.raw.productId || item.raw.product_id || item.raw.id}:${item.raw.variant_id || item.raw.variantId || item.raw.variant?._id || ""}:${item.qty || 1}:${item.displayPrice}:${item.payableItems}`)
+    .sort()
+    .join("|") + `:${shippingMethod}`;
+  const cartCouponKeyRef = useRef(cartCouponKey);
+  useEffect(() => {
+    cartCouponKeyRef.current = cartCouponKey;
+  }, [cartCouponKey]);
+  const couponValidationItems = useMemo(() => selectedItems.map((item) => ({
+    productId: item.productId || item.product_id || item.id,
+    variant_id: item.variant_id || item.variantId || item.variant?._id,
+    qty: item.qty,
+  })), [selectedItems]);
   const couponDiscount = appliedCoupon?.cartKey === cartCouponKey ? Number(appliedCoupon.discount) || 0 : 0;
-  const grandTotal = Math.max(0, Math.round(totals.subtotal + shipping + totals.tax - couponDiscount));
+  const couponTaxDiscount = appliedCoupon?.cartKey === cartCouponKey ? Number(appliedCoupon.taxDiscount) || 0 : 0;
+  const taxBeforeCoupon = totals.allItems.reduce((sum, item) => sum + item.displayPrice * item.payableItems * (Number(item.raw.tax || 0) / 100), 0);
+  const tax = Math.max(0, Math.round(taxBeforeCoupon - couponTaxDiscount));
+  const grandTotal = Math.max(0, Math.round(totals.subtotal + shipping + tax - couponDiscount));
   const freeOver = Number(cfg.free_shipping_over || 0);
   const freeProgress = freeOver > 0 ? Math.min((totals.subtotal / freeOver) * 100, 100) : 100;
   const freeRemaining = freeOver > 0 ? Math.max(freeOver - totals.subtotal, 0) : 0;
@@ -314,43 +330,68 @@ export default function CartPage() {
   const allSelected = hasItems && selectedLineCount === cart.length;
   const dealRequirementIssues = getDealRequirementIssues(selectedItems);
   const canCheckout = selectedLineCount > 0 && dealRequirementIssues.length === 0;
-  const applyCoupon = async () => {
-    if (!couponCode.trim()) {
-      setCouponMessage({ type: "error", text: "Enter a coupon code." });
+  const applyCoupon = useCallback(async (requestedCode, options = {}) => {
+    const code = typeof requestedCode === "string" ? requestedCode.trim() : couponCode.trim();
+    if (!code) {
+      if (!options.silent) setCouponMessage({ type: "error", text: "Enter a coupon code.", cartKey: cartCouponKey });
       return;
     }
-    if (!selectedItems.length) {
-      setCouponMessage({ type: "error", text: "Select at least one cart item before applying a coupon." });
+    if (!couponValidationItems.length) {
+      if (!options.silent) setCouponMessage({ type: "error", text: "Select cart items before applying a coupon.", cartKey: cartCouponKey });
       return;
     }
+    const requestId = ++couponRequestId.current;
+    const requestCartKey = cartCouponKey;
     setCouponApplying(true);
     setCouponMessage(null);
     try {
       const result = await couponApi.validate({
-        code: couponCode.trim(),
+        code,
         shipping_method: shippingMethod,
-        items: selectedItems.map((item) => ({
-          productId: item.productId || item.product_id || item.id,
-          variant_id: item.variant_id || item.variantId || item.variant?._id,
-          qty: item.qty,
-        })),
+        items: couponValidationItems,
       });
-      setAppliedCoupon({ ...result, cartKey: cartCouponKey });
-      setCouponCode(result.coupon?.code || couponCode.trim().toUpperCase());
-      setCouponMessage({ type: "success", text: `${result.coupon?.name || result.coupon?.code || "Coupon"} applied. You save ${fmt(result.discount)}.` });
+      if (requestId !== couponRequestId.current || requestCartKey !== cartCouponKeyRef.current) return;
+      const appliedCode = result.coupon?.code || code.toUpperCase();
+      setAppliedCoupon({ ...result, cartKey: requestCartKey });
+      setCouponCode(appliedCode);
+      setCouponMessage({ type: "success", text: `Coupon applied successfully! You saved ${fmt(result.discount)}.`, cartKey: requestCartKey });
     } catch (error) {
+      if (requestId !== couponRequestId.current || requestCartKey !== cartCouponKeyRef.current) return;
       setAppliedCoupon(null);
-      setCouponMessage({ type: "error", text: error?.response?.data?.message || "This coupon could not be applied." });
+      setCouponMessage({ type: "error", text: error?.response?.data?.message || "This coupon could not be applied.", cartKey: requestCartKey });
     } finally {
-      setCouponApplying(false);
+      if (requestId === couponRequestId.current) setCouponApplying(false);
     }
-  };
+  }, [couponCode, cartCouponKey, couponValidationItems, shippingMethod]);
+  const applyCouponRef = useRef(applyCoupon);
+  useEffect(() => {
+    applyCouponRef.current = applyCoupon;
+  }, [applyCoupon]);
+  useEffect(() => {
+    if (!appliedCoupon?.coupon?.code || appliedCoupon.cartKey === cartCouponKey) return undefined;
+    if (!selectedItems.length) {
+      const timer = window.setTimeout(() => {
+        couponRequestId.current += 1;
+        setAppliedCoupon(null);
+        setCouponMessage(null);
+        setCouponApplying(false);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    const timer = window.setTimeout(() => {
+      applyCouponRef.current(appliedCoupon.coupon.code, { silent: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [appliedCoupon, cartCouponKey, selectedItems.length]);
   const removeCoupon = () => {
+    couponRequestId.current += 1;
     setAppliedCoupon(null);
     setCouponCode("");
-    setCouponMessage({ type: "success", text: "Coupon removed from this cart." });
+    setCouponMessage({ type: "success", text: "Coupon removed from this cart.", cartKey: cartCouponKey });
+    setCouponApplying(false);
   };
   const goToCheckout = () => {
+    if (couponApplying) return;
     // ✅ Validate deal requirements BEFORE navigation
     if (dealRequirementIssues.length) {
       const firstIssue = dealRequirementIssues[0];
@@ -769,10 +810,10 @@ export default function CartPage() {
                 {shippingReason && (
                   <p className="text-[0.625rem] text-user-success font-semibold -mt-1">{shippingReason}</p>
                 )}
-                {totals.tax > 0 && (
+                {tax > 0 && (
                   <div className="flex justify-between text-user-fg-muted">
                     <span>Tax</span>
-                    <span className="font-bold text-user-fg">{fmt(totals.tax)}</span>
+                    <span className="font-bold text-user-fg">{fmt(tax)}</span>
                   </div>
                 )}
 
@@ -783,8 +824,8 @@ export default function CartPage() {
                       <div className="min-w-0"><p className="truncate text-xs font-bold text-user-success">{appliedCoupon.coupon?.name || appliedCoupon.coupon?.code}</p><p className="mt-0.5 text-[0.6875rem] text-user-fg-muted">Code {appliedCoupon.coupon?.code}</p></div>
                       <div className="shrink-0 text-right"><p className="text-xs font-bold text-user-success">−{fmt(couponDiscount)}</p><button type="button" onClick={removeCoupon} className="mt-1 text-[0.6875rem] font-semibold text-user-fg-muted underline">Remove</button></div>
                     </div>
-                  ) : <div className="flex gap-2"><input id="cart-coupon-code" value={couponCode} onChange={(event) => { setCouponCode(event.target.value.toUpperCase()); setCouponMessage(null); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon(); } }} placeholder="Enter coupon code" autoComplete="off" className="h-9 min-w-0 flex-1 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={applyCoupon} disabled={couponApplying || !selectedItems.length} className="h-9 shrink-0 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-50">{couponApplying ? "Checking…" : "Apply"}</button></div>}
-                  {couponMessage && <p role={couponMessage.type === "error" ? "alert" : "status"} className={`mt-2 text-[0.6875rem] ${couponMessage.type === "error" ? "text-user-danger" : "text-user-success"}`}>{couponMessage.text}</p>}
+                  ) : <div className="flex gap-2"><input id="cart-coupon-code" value={couponCode} onChange={(event) => { couponRequestId.current += 1; setCouponApplying(false); setCouponCode(event.target.value.toUpperCase()); setCouponMessage(null); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon(); } }} placeholder="Enter coupon code" autoComplete="off" className="h-9 min-w-0 flex-1 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={() => applyCoupon()} disabled={couponApplying || !selectedItems.length} className="h-9 shrink-0 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-50">{couponApplying ? "Checking…" : "Apply"}</button></div>}
+                  {couponMessage?.cartKey === cartCouponKey && <p role={couponMessage.type === "error" ? "alert" : "status"} className={`mt-2 text-[0.6875rem] ${couponMessage.type === "error" ? "text-user-danger" : "text-user-success"}`}>{couponMessage.text}</p>}
                   {!selectedItems.length && <p className="mt-2 text-[0.6875rem] text-user-fg-muted">Select items in your cart before applying a coupon.</p>}
                 </div>
 
@@ -800,7 +841,7 @@ export default function CartPage() {
               <button
                 type="button"
                 onClick={goToCheckout}
-                disabled={selectedLineCount === 0}
+                disabled={selectedLineCount === 0 || couponApplying}
                 className="mt-5 w-full flex items-center justify-center gap-2 rounded-xl bg-user-accent py-4 text-sm font-black uppercase tracking-widest text-user-accent-fg hover:opacity-90 hover:shadow-xl hover:shadow-[var(--user-accent)]/20 active:scale-[0.98] transition-all disabled:pointer-events-none disabled:opacity-50"
               >
                 {canCheckout ? (<>Proceed to Checkout <ArrowRight size={16} /></>) : dealRequirementIssues.length ? "Complete deal requirements" : "Select items to checkout"}
@@ -832,7 +873,7 @@ export default function CartPage() {
             </div>
             <button
               onClick={goToCheckout}
-              disabled={selectedLineCount === 0}
+              disabled={selectedLineCount === 0 || couponApplying}
               className="h-12 px-6 rounded-xl bg-user-accent text-user-accent-fg text-xs font-black uppercase tracking-wider flex items-center gap-2 active:scale-95 transition disabled:pointer-events-none disabled:opacity-50"
             >
               {dealRequirementIssues.length ? "Meet deal quantity" : "Checkout"} <ArrowRight size={14} />
@@ -937,8 +978,8 @@ export default function CartPage() {
               )}
               {hasItems && <div className="mt-3 rounded-xl border border-user-line bg-user-card p-3">
                 <label htmlFor="cart-coupon-code-mobile" className="mb-2 block text-xs font-bold text-user-fg">Apply coupon</label>
-                {appliedCoupon?.cartKey === cartCouponKey && couponDiscount > 0 ? <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate text-xs font-bold text-user-success">{appliedCoupon.coupon?.name || appliedCoupon.coupon?.code}</p><p className="mt-0.5 text-[0.6875rem] text-user-fg-muted">Code {appliedCoupon.coupon?.code}</p></div><div className="shrink-0 text-right"><p className="text-xs font-bold text-user-success">−{fmt(couponDiscount)}</p><button type="button" onClick={removeCoupon} className="mt-1 text-[0.6875rem] font-semibold text-user-fg-muted underline">Remove</button></div></div> : <div className="flex gap-2"><input id="cart-coupon-code-mobile" value={couponCode} onChange={(event) => { setCouponCode(event.target.value.toUpperCase()); setCouponMessage(null); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon(); } }} placeholder="Enter coupon code" autoComplete="off" className="h-9 min-w-0 flex-1 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={applyCoupon} disabled={couponApplying || !selectedItems.length} className="h-9 shrink-0 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-50">{couponApplying ? "Checking…" : "Apply"}</button></div>}
-                {couponMessage && <p role={couponMessage.type === "error" ? "alert" : "status"} className={`mt-2 text-[0.6875rem] ${couponMessage.type === "error" ? "text-user-danger" : "text-user-success"}`}>{couponMessage.text}</p>}
+                {appliedCoupon?.cartKey === cartCouponKey && couponDiscount > 0 ? <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate text-xs font-bold text-user-success">{appliedCoupon.coupon?.name || appliedCoupon.coupon?.code}</p><p className="mt-0.5 text-[0.6875rem] text-user-fg-muted">Code {appliedCoupon.coupon?.code}</p></div><div className="shrink-0 text-right"><p className="text-xs font-bold text-user-success">−{fmt(couponDiscount)}</p><button type="button" onClick={removeCoupon} className="mt-1 text-[0.6875rem] font-semibold text-user-fg-muted underline">Remove</button></div></div> : <div className="flex gap-2"><input id="cart-coupon-code-mobile" value={couponCode} onChange={(event) => { couponRequestId.current += 1; setCouponApplying(false); setCouponCode(event.target.value.toUpperCase()); setCouponMessage(null); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon(); } }} placeholder="Enter coupon code" autoComplete="off" className="h-9 min-w-0 flex-1 rounded-lg border border-user-line bg-user-card px-2.5 text-xs text-user-fg outline-none focus:border-user-accent" /><button type="button" onClick={() => applyCoupon()} disabled={couponApplying || !selectedItems.length} className="h-9 shrink-0 rounded-lg bg-user-accent px-3 text-xs font-bold text-user-accent-fg disabled:opacity-50">{couponApplying ? "Checking…" : "Apply"}</button></div>}
+                {couponMessage?.cartKey === cartCouponKey && <p role={couponMessage.type === "error" ? "alert" : "status"} className={`mt-2 text-[0.6875rem] ${couponMessage.type === "error" ? "text-user-danger" : "text-user-success"}`}>{couponMessage.text}</p>}
                 {!selectedItems.length && <p className="mt-2 text-[0.6875rem] text-user-fg-muted">Select items in your cart before applying a coupon.</p>}
               </div>}
             </>
@@ -964,7 +1005,7 @@ export default function CartPage() {
             <button
               type="button"
               onClick={goToCheckout}
-              disabled={selectedLineCount === 0}
+              disabled={selectedLineCount === 0 || couponApplying}
               className="h-11 px-6 rounded-xl bg-user-accent text-user-accent-fg text-xs font-black uppercase tracking-wider flex items-center gap-2 active:scale-95 transition shadow-lg shadow-[var(--user-accent)]/20 disabled:pointer-events-none disabled:opacity-50"
             >
               {dealRequirementIssues.length ? "Meet deal quantity" : "Checkout"} <ArrowRight size={14} />

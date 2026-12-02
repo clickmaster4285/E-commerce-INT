@@ -40,6 +40,13 @@ function getEligibility(coupon, lines) {
     unitPrice: Math.max(0, Number(line.price) || 0),
     subtotal: lineSubtotal(line),
   });
+  const exclusionReason = coupon.applyTo === "products"
+    ? "This product is not selected for this coupon."
+    : coupon.applyTo === "categories"
+      ? "This product's category is not included in this coupon."
+      : coupon.applyTo === "brands"
+        ? "This product's brand is not included in this coupon."
+        : "This product is not eligible for this coupon.";
   return {
     eligibleSubtotal,
     eligibleQuantity,
@@ -50,7 +57,10 @@ function getEligibility(coupon, lines) {
     currentQuantity: eligibleQuantity,
     remainingQuantity: Math.max(0, requiredQuantity - eligibleQuantity),
     eligibleProducts: eligibleLines.map(describeLine),
-    excludedProducts: lines.filter((line) => !eligibleLineSet.has(line)).map(describeLine),
+    excludedProducts: lines.filter((line) => !eligibleLineSet.has(line)).map((line) => ({
+      ...describeLine(line),
+      reason: exclusionReason,
+    })),
   };
 }
 
@@ -65,23 +75,46 @@ function calculateCouponDiscount(coupon, lines, shipping) {
   return roundMoney(Math.min(eligibleSubtotal, Math.max(0, amount)));
 }
 
+function calculateCouponTaxDiscount(coupon, lines, discount) {
+  const eligible = getEligibleLines(coupon, lines);
+  const eligibleSubtotal = eligible.reduce((sum, line) => sum + lineSubtotal(line), 0);
+  if (!(eligibleSubtotal > 0) || !(discount > 0)) return 0;
+  const discountRate = Math.min(1, discount / eligibleSubtotal);
+  const taxDiscount = eligible.reduce((sum, line) => {
+    const taxRate = Math.max(0, Number(line.product?.tax) || 0) / 100;
+    return sum + lineSubtotal(line) * discountRate * taxRate;
+  }, 0);
+  return roundMoney(taxDiscount);
+}
+
 async function validateCoupon({ code, lines, subtotal, shipping = 0 }) {
   const normalized = String(code || "").trim().toUpperCase();
-  if (!normalized) throw Object.assign(new Error("Enter a coupon code."), { status: 400, code: "COUPON_CODE_REQUIRED" });
+  if (!normalized) throw Object.assign(new Error("Enter a coupon code to continue."), { status: 400, code: "COUPON_CODE_REQUIRED" });
   const now = new Date();
   const coupon = await Coupon.findOne({ code: normalized, type: "percentage", isArchived: false });
-  if (!coupon) throw Object.assign(new Error("This coupon is not available."), { status: 400, code: "COUPON_INVALID" });
-  if (!coupon.isActive || coupon.startDate > now || coupon.endDate < now) throw Object.assign(new Error("This coupon is inactive or expired."), { status: 400, code: "COUPON_INACTIVE" });
+  if (!coupon) throw Object.assign(new Error("That coupon code isn't valid. Check it and try again."), { status: 400, code: "COUPON_INVALID" });
+  const startTime = new Date(coupon.startDate).getTime();
+  const endTime = new Date(coupon.endDate).getTime();
+  const percentage = Number(coupon.value);
+  const minimumAmount = coupon.minOrderAmount == null ? 0 : Number(coupon.minOrderAmount);
+  const maximumDiscount = coupon.maxDiscountAmount == null ? null : Number(coupon.maxDiscountAmount);
+  if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime <= startTime || !Number.isFinite(percentage) || percentage <= 0 || percentage > 100 || !Number.isFinite(minimumAmount) || minimumAmount < 0 || (maximumDiscount !== null && (!Number.isFinite(maximumDiscount) || maximumDiscount < 0))) {
+    throw Object.assign(new Error("This coupon is invalid or unavailable."), { status: 400, code: "COUPON_INVALID" });
+  }
+  if (endTime < now.getTime()) throw Object.assign(new Error("This coupon has expired."), { status: 400, code: "COUPON_EXPIRED" });
+  if (startTime > now.getTime()) throw Object.assign(new Error("This coupon is not active yet."), { status: 400, code: "COUPON_NOT_STARTED" });
+  if (!coupon.isActive) throw Object.assign(new Error("This coupon is currently inactive."), { status: 400, code: "COUPON_INACTIVE" });
   const eligibility = getEligibility(coupon, lines);
   if (eligibility.eligibleProducts.length === 0) {
-    throw Object.assign(new Error("This voucher cannot be applied because your cart does not contain any eligible products."), {
+    throw Object.assign(new Error("No products in your cart are eligible for this coupon."), {
       status: 400,
       code: "COUPON_NOT_APPLICABLE",
       details: eligibility,
     });
   }
   if (eligibility.eligibleSubtotal < eligibility.requiredAmount) {
-    throw Object.assign(new Error("Your eligible products must total at least " + eligibility.requiredAmount.toLocaleString() + " to use this coupon."), {
+    const remaining = eligibility.remainingAmount.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    throw Object.assign(new Error("Add Rs. " + remaining + " more in eligible products to use this coupon."), {
       status: 400,
       code: "COUPON_MIN_ORDER",
       details: eligibility,
@@ -89,13 +122,14 @@ async function validateCoupon({ code, lines, subtotal, shipping = 0 }) {
   }
   const discount = roundMoney(Math.min(eligibility.eligibleSubtotal, calculateCouponDiscount(coupon, lines, shipping)));
   if (!(discount > 0)) {
-    throw Object.assign(new Error("This coupon does not discount the current order."), {
+    throw Object.assign(new Error("This coupon won't discount the current order."), {
       status: 400,
       code: "COUPON_NO_DISCOUNT",
       details: eligibility,
     });
   }
-  return { coupon, discount, code: normalized, ...eligibility };
+  const taxDiscount = calculateCouponTaxDiscount(coupon, lines, discount);
+  return { coupon, discount, taxDiscount, code: normalized, ...eligibility };
 }
 
-module.exports = { validateCoupon, calculateCouponDiscount };
+module.exports = { validateCoupon, calculateCouponDiscount, calculateCouponTaxDiscount };

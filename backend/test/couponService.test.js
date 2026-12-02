@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { calculateCouponDiscount } = require("../services/couponService");
+const { calculateCouponDiscount, calculateCouponTaxDiscount } = require("../services/couponService");
 
 const p1 = { product: { _id: "p1", category_id: "c1" }, price: 100, qty: 2 };
 const p2 = { product: { _id: "p2", category_id: "c2" }, price: 50, qty: 1 };
@@ -43,4 +43,14 @@ test("percentage discounts only apply to eligible cart lines", () => {
 test("maximum discount caps apply to percentage coupons", () => {
   const lines = [{ product: { _id: "p1" }, price: 100, qty: 3 }];
   assert.equal(calculateCouponDiscount({ type: "percentage", value: 100, maxDiscountAmount: 50, applyTo: "all" }, lines, 0), 50);
+});
+
+test("coupon tax reduction follows the discount and only eligible products", () => {
+  const lines = [
+    { product: { _id: "p1", tax: 10 }, price: 100, qty: 2 },
+    { product: { _id: "p2", tax: 20 }, price: 50, qty: 1 },
+  ];
+  assert.equal(calculateCouponTaxDiscount({ applyTo: "all" }, lines, 50), 6);
+  assert.equal(calculateCouponTaxDiscount({ applyTo: "products", productIds: ["p1"] }, lines, 40), 4);
+  assert.equal(calculateCouponTaxDiscount({ applyTo: "all" }, lines, 25), 3, "a maximum-discount cap scales down the tax reduction");
 });

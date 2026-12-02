@@ -8,12 +8,12 @@ import { toast } from "sonner";
 import FallbackImage from "@/components/common/FallbackImage";
 import { Award, CalendarDays, ChevronDown, Eye, Folder, Info, Layers, MoreVertical, Package, Plus, Search, Tag, Trash2, X } from "lucide-react";
 import { couponApi } from "@/apis/admin/couponApi";
+import { getCouponStatus } from "@/utils/couponStatus";
 import { SelectionModal } from "../discounts/_components/discountModals";
 
 const emptyForm = (applyTo = "all") => ({ code: "", name: "", description: "", type: "percentage", value: "", minOrderAmount: "", maxDiscountAmount: "", startDate: "", endDate: "", visibility: "public", applyTo, productIds: "", categoryIds: "", brandIds: "", isActive: true });
 const idsFrom = (items = []) => items.filter((item) => item != null).map((item) => String(item?._id || item?.id || item)).filter(Boolean);
 const displayType = (coupon) => coupon.type === "percentage" ? `${coupon.value}% off` : "Legacy coupon (not redeemable)";
-const getCouponStatus = (coupon) => coupon.type !== "percentage" ? "Legacy" : !coupon.isActive ? "Inactive" : new Date(coupon.startDate) > new Date() ? "Scheduled" : new Date(coupon.endDate) < new Date() ? "Expired" : "Active";
 const targetNames = (coupon) => ({ products: coupon.productIds, categories: coupon.categoryIds, brands: coupon.brandIds }[coupon.applyTo] || []).map((item) => item?.name).filter(Boolean);
 
 export default function CouponsPage() {

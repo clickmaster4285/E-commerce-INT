@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock3, Copy, Gift, ShoppingBag, Sparkles, Tag, TicketPercent } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock3, Copy, Gift, ShoppingBag, Sparkles, Tag, TicketPercent, X } from "lucide-react";
 import { toast } from "sonner";
 import { couponApi } from "@/apis/user/couponApi";
 import { useCart } from "@/components/user/CartContext";
@@ -123,13 +123,16 @@ export function useCouponForProduct(product) {
 }
 
 export function CheckoutVoucherList({ vouchers, checks, hasCart, appliedCode, onApply, loading, error, signedIn = true, accountLoading = false }) {
+  const [expanded, setExpanded] = useState(false);
   if (loading) return <p className="mt-2 text-[0.6875rem] text-user-fg-muted">Loading available vouchers…</p>;
   if (error) return <p className="mt-2 text-[0.6875rem] text-user-fg-muted">Available vouchers could not be loaded right now.</p>;
   if (!vouchers?.length) return <p className="mt-2 text-[0.6875rem] text-user-fg-muted">No public vouchers are available right now.</p>;
-  return <div className="mt-2 space-y-2 border-t border-user-line pt-2">
-    <p className="text-[0.6875rem] font-semibold text-user-fg">Vouchers for your cart</p>
-    {!hasCart && <p className="text-[0.625rem] text-user-fg-muted">Add products to your cart to check voucher eligibility.</p>}
-    <div className="max-h-56 space-y-2 overflow-y-auto pe-1">{vouchers.map((coupon, index) => {
+  return <div className="mt-2 border-t border-user-line pt-2">
+    <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="flex w-full items-center justify-between text-[0.6875rem] font-semibold text-user-fg">
+      <span>Available coupons ({vouchers.length})</span><ChevronDown size={14} className={`transition-transform ${expanded ? "rotate-180" : ""}`} />
+    </button>
+    {!hasCart && expanded && <p className="mt-2 text-[0.625rem] text-user-fg-muted">Add products to your cart to check coupon eligibility.</p>}
+    {expanded && <div className="mt-2 max-h-48 space-y-1.5 overflow-y-auto pe-1">{vouchers.map((coupon, index) => {
       const check = checks?.[index];
       const result = check?.data;
       const failure = check?.error?.response?.data;
@@ -150,17 +153,22 @@ export function CheckoutVoucherList({ vouchers, checks, hasCart, appliedCode, on
         explanation = `Add ${remaining} more eligible ${remaining === 1 ? "item" : "items"} to qualify.`;
       } else if (errorCode === "COUPON_NOT_APPLICABLE") {
         state = "Not applicable";
-        explanation = "Voucher Not Applicable — this voucher cannot be applied because your cart does not contain any eligible products.";
+        explanation = "No products in your cart are eligible for this coupon.";
+      } else if (errorCode === "COUPON_EXPIRED") {
+        state = "Expired";
+        explanation = "This coupon has expired.";
+      } else if (errorCode === "COUPON_NOT_STARTED") {
+        state = "Not active yet";
+        explanation = "This coupon is not active yet.";
       } else if (errorCode === "COUPON_INACTIVE") {
-        const expired = coupon.endDate && new Date(coupon.endDate) < new Date();
-        state = expired ? "Expired" : "Not active yet";
-        explanation = expired ? "This voucher has expired." : "This voucher is not active yet.";
+        state = "Inactive";
+        explanation = "This coupon is currently inactive.";
       } else if (failure?.code === "COUPON_ERROR" && check?.error?.response?.status === 401) {
         state = "Sign in required";
         explanation = "Sign in to check whether you can use this voucher.";
       } else if (errorCode === "COUPON_NO_DISCOUNT") {
         state = "Not applicable";
-        explanation = "This voucher does not discount the current cart.";
+        explanation = "This coupon won't discount the current order.";
       } else if (check?.isError && check.error?.response?.status === 401) {
         state = "Sign in required";
         explanation = "Sign in to check whether you can use this voucher.";
@@ -169,48 +177,83 @@ export function CheckoutVoucherList({ vouchers, checks, hasCart, appliedCode, on
         explanation = "We could not verify this voucher right now. Try again shortly.";
       }
       const available = Boolean(result);
-      return <div key={coupon._id || coupon.code} className="rounded-lg border border-user-line bg-user-card p-2.5">
-        <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-[0.6875rem] font-bold text-user-fg">{couponName(coupon)} <span className="font-mono text-user-accent">· {displayValue(coupon.code)}</span></p><p className="mt-0.5 truncate text-[0.625rem] font-semibold text-user-fg-secondary">{couponValue(coupon)}{coupon.description ? ` · ${displayValue(coupon.description)}` : ""}</p><p className="mt-0.5 text-[0.6875rem] leading-4 text-user-fg-muted">{explanation}</p></div><span className={`shrink-0 rounded-full px-2 py-0.5 text-[0.5625rem] font-semibold ${available ? "bg-user-success/10 text-user-success" : "bg-user-hover text-user-fg-muted"}`}>{applied ? "Applied" : state}</span></div>
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          {available && !applied && <button type="button" onClick={() => onApply(coupon.code)} className="h-7 rounded-md bg-user-accent px-2.5 text-[0.625rem] font-bold text-user-accent-fg">Apply voucher</button>}
+      return <div key={coupon._id || coupon.code} className="rounded-md border border-user-line bg-user-card px-2 py-1.5">
+        <div className="flex items-center justify-between gap-2"><p className="min-w-0 truncate text-[0.6875rem] font-bold text-user-fg">{displayValue(coupon.code)} <span className="font-normal text-user-fg-muted">· {couponValue(coupon)}</span></p><span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[0.5625rem] font-semibold ${available ? "bg-user-success/10 text-user-success" : "bg-user-hover text-user-fg-muted"}`}>{applied ? "Applied" : state}</span></div>
+        <p className="mt-0.5 text-[0.625rem] leading-4 text-user-fg-muted">{explanation}</p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          {available && !applied && <button type="button" onClick={() => onApply(coupon.code)} className="h-6 rounded-md bg-user-accent px-2 text-[0.625rem] font-bold text-user-accent-fg">Apply</button>}
           <Link href={`/vouchers?coupon=${encodeURIComponent(coupon.code)}#eligible-products`} className="text-[0.625rem] font-semibold text-user-accent underline underline-offset-2">View eligible products</Link>
         </div>
       </div>;
-    })}</div>
+    })}</div>}
   </div>;
 }
 
 export function CouponEligibilityDetails({ data, status, code, message, coupon }) {
-  const [expanded, setExpanded] = useState(false);
+  const [showProducts, setShowProducts] = useState(false);
+  useEffect(() => {
+    if (!showProducts) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setShowProducts(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [showProducts]);
   if (!data) {
     if (!message) return null;
-    return <p role="alert" className="mt-2 rounded-lg border border-user-danger/20 bg-user-danger/5 p-2.5 text-[0.6875rem] text-user-danger">{message}</p>;
+    return <p role={status === "error" ? "alert" : "status"} className={`mt-2 text-[0.6875rem] leading-5 ${status === "error" ? "text-user-danger" : "text-user-success"}`}>{message}</p>;
   }
   const eligible = data.eligibleProducts || [];
   const excluded = data.excludedProducts || [];
   const eligibleCount = uniqueProductCount(eligible);
-  const notApplicable = status === "error" && code === "COUPON_NOT_APPLICABLE";
+  const requiredAmount = Math.max(0, Number(data.requiredAmount ?? coupon?.minOrderAmount) || 0);
+  const eligibleSubtotal = Math.max(0, Number(data.eligibleSubtotal) || 0);
+  const remainingAmount = Math.max(0, Number(data.remainingAmount ?? requiredAmount - eligibleSubtotal) || 0);
+  const progress = requiredAmount > 0 ? Math.min(100, (eligibleSubtotal / requiredAmount) * 100) : 100;
   const partial = eligible.length > 0 && excluded.length > 0;
-  const rows = (items, label, badgeClass) => items.map((item, index) => <li key={`${item.productId || item.name}-${index}`} className="flex items-center gap-2.5 border-t border-user-line py-2 first:border-0">
-    <FallbackImage src={productImageUrl(item.image)} alt={item.name} className="h-10 w-10 shrink-0 rounded-lg border border-user-line object-cover" />
-    <div className="min-w-0 flex-1"><p className="truncate text-[0.6875rem] font-semibold text-user-fg">{item.name}</p><p className="truncate text-[0.625rem] text-user-fg-muted">{[item.brand, item.category].filter(Boolean).join(" · ") || `Quantity ${item.quantity}`}</p></div>
-    <div className="shrink-0 text-right"><span className={`rounded-full px-1.5 py-0.5 text-[0.5625rem] font-semibold ${badgeClass}`}>{label}</span><p className="mt-1 text-[0.625rem] font-semibold text-user-fg">{money(item.subtotal)}</p></div>
-  </li>);
-  return <div role={status === "error" ? "alert" : "region"} aria-label="Coupon eligibility details" className={`mt-3 rounded-xl border p-3 ${notApplicable ? "border-user-danger/20 bg-user-danger/5" : "border-user-line bg-user-page/60"}`}>
-    {notApplicable ? <><p className="text-xs font-bold text-user-danger">Voucher Not Applicable</p><p className="mt-1 text-[0.6875rem] leading-5 text-user-fg-secondary">This voucher cannot be applied because your cart does not contain any eligible products.</p></> : status === "error" ? <><p className="text-xs font-bold text-user-fg">Voucher requirements not met</p><p className="mt-1 text-[0.6875rem] leading-5 text-user-fg-secondary">{message}</p></> : <p className="text-[0.6875rem] font-semibold leading-5 text-user-success">{partial ? `Voucher applied successfully! This discount applies to ${eligibleCount} eligible products. Other products in your cart are excluded.` : "Voucher applied successfully to the eligible products in your cart."}</p>}
-    <div className="mt-2 grid grid-cols-2 gap-2 text-[0.625rem]">
-      <div className="rounded-lg bg-user-card p-2"><p className="text-user-fg-muted">Eligible subtotal</p><p className="mt-0.5 font-bold text-user-fg">{money(data.eligibleSubtotal)}</p></div>
-      {status === "success" && <div className="rounded-lg bg-user-card p-2"><p className="text-user-fg-muted">Discount</p><p className="mt-0.5 font-bold text-user-success">{money(data.discount)}</p></div>}
-      {Number(data.remainingAmount) > 0 && <div className="col-span-2 rounded-lg bg-user-card p-2"><p className="text-user-fg-muted">Remaining eligible spend required</p><p className="mt-0.5 font-bold text-user-fg">{money(data.remainingAmount)}</p></div>}
-      {Number(data.remainingQuantity) > 0 && <div className="col-span-2 rounded-lg bg-user-card p-2"><p className="text-user-fg-muted">More eligible quantity required</p><p className="mt-0.5 font-bold text-user-fg">{data.remainingQuantity}</p></div>}
+  const rows = (items, isExcluded = false) => items.map((item, index) => <li key={`${item.productId || item.name}-${index}`} className="flex items-start gap-3 border-t border-user-line py-3 first:border-0">
+    <FallbackImage src={productImageUrl(item.image)} alt={item.name} className="h-11 w-11 shrink-0 rounded-lg border border-user-line object-cover" />
+    <div className="min-w-0 flex-1">
+      <p className="truncate text-xs font-semibold text-user-fg">{item.name}</p>
+      <p className="mt-0.5 text-[0.6875rem] text-user-fg-muted">Qty {item.quantity} · {money(item.unitPrice)} each</p>
+      {isExcluded && <p className="mt-1 text-[0.6875rem] leading-4 text-user-fg-muted">{item.reason || "This product is not eligible for the coupon."}</p>}
     </div>
-    {(eligible.length > 0 || excluded.length > 0) && <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-2 text-[0.6875rem] font-semibold text-user-accent underline underline-offset-2">{expanded ? "Hide product breakdown" : "View eligible and excluded products"}</button>}
-    {expanded && <div className="mt-2 space-y-3">
-      {eligible.length > 0 && <div className="rounded-lg border border-user-line bg-user-card p-2.5"><p className="text-[0.6875rem] font-bold text-user-success">Eligible products ({eligibleCount})</p><ul className="mt-1">{rows(eligible, "Eligible", "bg-user-success/10 text-user-success")}</ul></div>}
-      {excluded.length > 0 && <div className="rounded-lg border border-user-line bg-user-card p-2.5"><p className="text-[0.6875rem] font-bold text-user-fg-secondary">Excluded products ({excluded.length})</p><ul className="mt-1">{rows(excluded, "Excluded", "bg-user-hover text-user-fg-muted")}</ul></div>}
+    <p className="shrink-0 pt-0.5 text-xs font-bold text-user-fg">{money(item.subtotal)}</p>
+  </li>);
+  const successMessage = `Coupon applied successfully! You saved ${money(data.discount)}.`;
+  const messageText = status === "success"
+    ? successMessage
+    : code === "COUPON_NOT_APPLICABLE"
+      ? "No products in your cart are eligible for this coupon."
+      : message || "This coupon could not be applied.";
+  return <>
+    <div role={status === "error" ? "alert" : "status"} aria-label="Coupon eligibility details" className={`mt-2 rounded-lg border p-2.5 ${status === "error" ? "border-user-danger/20 bg-user-danger/5" : "border-user-success/20 bg-user-success/5"}`}>
+      {status === "success" && coupon?.code && <p className="text-[0.6875rem] font-bold text-user-fg">{coupon.code}</p>}
+      <p className={`text-[0.6875rem] font-semibold leading-5 ${status === "error" ? "text-user-danger" : "text-user-success"}`}>{messageText}</p>
+      {partial && <p className="mt-0.5 text-[0.625rem] leading-4 text-user-fg-muted">Some products in your cart are not eligible for this coupon.</p>}
+      <div className="mt-2 grid grid-cols-3 gap-1.5 text-[0.5625rem] sm:text-[0.625rem]">
+        <div className="min-w-0 rounded-md bg-user-card/80 p-1.5"><p className="truncate text-user-fg-muted">Minimum order</p><p className="mt-0.5 truncate font-bold text-user-fg">{requiredAmount > 0 ? money(requiredAmount) : "No minimum"}</p></div>
+        <div className="min-w-0 rounded-md bg-user-card/80 p-1.5"><p className="truncate text-user-fg-muted">Eligible subtotal</p><p className="mt-0.5 truncate font-bold text-user-fg">{money(eligibleSubtotal)}</p></div>
+        <div className="min-w-0 rounded-md bg-user-card/80 p-1.5"><p className="truncate text-user-fg-muted">Remaining</p><p className="mt-0.5 truncate font-bold text-user-fg">{money(remainingAmount)}</p></div>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-user-hover" role="progressbar" aria-label="Minimum order progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
+        <div className="h-full rounded-full bg-user-accent transition-[width]" style={{ width: `${progress}%` }} />
+      </div>
+      {(eligible.length > 0 || excluded.length > 0) && <button type="button" onClick={() => setShowProducts(true)} className="mt-2 text-[0.6875rem] font-semibold text-user-accent underline underline-offset-2">View eligible products</button>}
+    </div>
+    {showProducts && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowProducts(false); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="coupon-products-title" className="max-h-[min(80vh,36rem)] w-full max-w-lg overflow-hidden rounded-xl border border-user-line bg-user-card shadow-xl">
+        <header className="flex items-center justify-between border-b border-user-line px-4 py-3">
+          <div className="min-w-0"><h2 id="coupon-products-title" className="truncate text-sm font-bold text-user-fg">Coupon product eligibility</h2>{coupon?.code && <p className="mt-0.5 text-[0.6875rem] text-user-fg-muted">{coupon.code}</p>}</div>
+          <button type="button" onClick={() => setShowProducts(false)} aria-label="Close eligible products" className="rounded-md p-1.5 text-user-fg-muted hover:bg-user-hover"><X size={16} /></button>
+        </header>
+        <div className="max-h-[calc(min(80vh,36rem)-4rem)] overflow-y-auto p-4">
+          {eligible.length > 0 && <section><h3 className="text-xs font-bold text-user-success">Eligible Products ({eligibleCount})</h3><ul className="mt-2">{rows(eligible)}</ul></section>}
+          {excluded.length > 0 && <section className={eligible.length > 0 ? "mt-4 border-t border-user-line pt-4" : ""}><h3 className="text-xs font-bold text-user-fg-secondary">Excluded Products ({excluded.length})</h3><ul className="mt-2">{rows(excluded, true)}</ul></section>}
+        </div>
+      </section>
     </div>}
-    {coupon?.code && <Link href={`/vouchers?coupon=${encodeURIComponent(coupon.code)}#eligible-products`} className="mt-2 inline-flex text-[0.6875rem] font-semibold text-user-accent underline underline-offset-2">Browse eligible products</Link>}
-  </div>;
+  </>;
 }
 
 /* ==========================================
