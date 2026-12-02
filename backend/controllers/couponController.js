@@ -66,6 +66,7 @@ exports.create = async (req, res) => {
     const data = pick(req.body || {}); validateInput(data); await validateTargetOwnership(data);
     if (!data.code || !data.name || !data.type || !data.startDate || !data.endDate) throw Object.assign(new Error("Code, name, type, start date, and expiry date are required."), { status: 400 });
     if (data.type === "free_shipping" || data.type === "buy_x_get_y") data.value = 0;
+    if (data.visibility === undefined) data.visibility = "public";
     data.createdBy = req.user._id;
     const coupon = await Coupon.create(data);
     res.status(201).json({ success: true, data: coupon });

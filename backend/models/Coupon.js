@@ -20,7 +20,7 @@ const couponSchema = new mongoose.Schema({
   endDate: { type: Date, required: true },
   usageLimit: { type: Number, default: null, min: 1 },
   perCustomerLimit: { type: Number, default: 1, min: 1 },
-  visibility: { type: String, enum: ["public", "private"], default: "private" },
+  visibility: { type: String, enum: ["public", "private"], default: "public" },
   isActive: { type: Boolean, default: false },
   isArchived: { type: Boolean, default: false },
   usageCount: { type: Number, default: 0, min: 0 },

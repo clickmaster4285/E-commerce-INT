@@ -181,10 +181,11 @@ test("admin coupon APIs create, inspect, update, toggle, report history, and arc
     const auth = (req) => req.set("Host", ctx.host).set("X-Auth-Aud", "admin").set("Authorization", `Bearer ${ctx.adminToken}`);
     return { get: (path) => auth(request(app).get(path)), post: (path) => auth(request(app).post(path)), patch: (path) => auth(request(app).patch(path)), delete: (path) => auth(request(app).delete(path)) };
   };
-  const create = await api().post(`${API}/coupons`).send({ code: "ADMIN10", name: "Admin test", type: "percentage", value: 10, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), visibility: "private", isActive: true });
+  const create = await api().post(`${API}/coupons`).send({ code: "ADMIN10", name: "Admin test", type: "percentage", value: 10, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000), isActive: true });
   assert.equal(create.status, 201, JSON.stringify(create.body));
   const id = create.body.data._id;
   assert.equal(String(create.body.data.storeId), String(ctx.storeId));
+  assert.equal(create.body.data.visibility, "public");
   const duplicate = await api().post(`${API}/coupons`).send({ code: "ADMIN10", name: "Duplicate", type: "fixed", value: 5, applyTo: "all", startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 86400000) });
   assert.equal(duplicate.status, 409);
   assert.equal((await api().get(`${API}/coupons/${id}`)).status, 200);
