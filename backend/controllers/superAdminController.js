@@ -696,7 +696,7 @@ const listStores = async (req, res) => {
 
     const [stores, total] = await Promise.all([
       Store.find(filter)
-        .select("store_name email phone subdomain city country address zip_code business_category business_type description logo.img_url planId store_status createdAt")
+        .select("store_name email phone subdomain city country address zip_code business_category business_type description logo.img_url planId subscription.status subscription.startDate subscription.endDate subscription.price subscription.currency subscription.billingInterval subscription.paymentStatus store_status createdAt")
         .sort({ createdAt: -1 })
         .skip((pageNum - 1) * limitNum)
         .limit(limitNum)
@@ -744,6 +744,7 @@ const listStores = async (req, res) => {
         logo_url: s.logo?.img_url || "",
         planId: s.planId || null,
         plan: plan ? { id: plan._id, name: plan.name, status: plan.status, price: plan.price, billingInterval: plan.billingInterval, currency: plan.currency } : null,
+        subscription: s.subscription || null,
         // Real storefront URL (subdomain) — same helper as request detail, emails and handoff
         url: storeAdminBaseUrl(s),
         createdAt: s.createdAt,
@@ -2253,16 +2254,24 @@ const listSubscriptions = async (req, res) => {
     const filter = { is_deleted: { $ne: true }, planId: { $ne: null } };
     const status = String(req.query.status || "");
     if (["active", "trial", "expired", "suspended", "cancelled", "pending_payment"].includes(status)) filter["subscription.status"] = status;
-    if (status === "expiring_soon") filter["subscription.endDate"] = { $gt: new Date(), $lte: new Date(Date.now() + 7 * 86400000) };
+    if (status === "expiring_soon") {
+      filter["subscription.status"] = { $in: ["active", "trial"] };
+      filter["subscription.endDate"] = { $gt: new Date(), $lte: new Date(Date.now() + 7 * 86400000) };
+    }
+    const paymentStatus = String(req.query.paymentStatus || "");
+    if (["not_required", "pending", "paid", "failed", "refunded"].includes(paymentStatus)) filter["subscription.paymentStatus"] = paymentStatus;
+    if (paymentStatus === "unverified") filter["subscription.paymentStatus"] = { $in: [null, ""] };
+    const planId = String(req.query.planId || "");
+    if (/^[a-f\d]{24}$/i.test(planId)) filter.planId = planId;
     const search = String(req.query.search || "").trim();
     if (search) filter.$or = [{ store_name: new RegExp(escapeRegex(search), "i") }, { email: new RegExp(escapeRegex(search), "i") }, { subdomain: new RegExp(escapeRegex(search), "i") }];
     const [stores, total, stateCounts, expiringSoon, recurringMrr] = await Promise.all([
-      Store.find(filter).select("store_name email subdomain logo planId subscription store_status").sort({ "subscription.endDate": 1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      Store.find(filter).select("store_name email subdomain logo planId subscription.status subscription.startDate subscription.endDate subscription.price subscription.currency subscription.billingInterval subscription.paymentStatus store_status").sort(req.query.sort === "expiry_desc" ? { "subscription.endDate": -1, createdAt: -1 } : { "subscription.endDate": 1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
       Store.countDocuments(filter),
       Store.aggregate([{ $match: { is_deleted: { $ne: true }, planId: { $ne: null } } }, { $group: { _id: "$subscription.status", count: { $sum: 1 } } }]).option({ skipTenantScope: true }),
       Store.countDocuments({ is_deleted: { $ne: true }, planId: { $ne: null }, "subscription.status": { $in: ["active", "trial"] }, "subscription.endDate": { $gt: new Date(), $lte: new Date(Date.now() + 7 * 86400000) } }),
       Store.aggregate([
-        { $match: { is_deleted: { $ne: true }, "subscription.status": "active", "subscription.paymentStatus": "paid", planId: { $ne: null }, $or: [{ "subscription.endDate": null }, { "subscription.endDate": { $gt: new Date() } }] } },
+        { $match: { is_deleted: { $ne: true }, "subscription.status": "active", "subscription.paymentStatus": "paid", "subscription.paymentVerifiedAt": { $ne: null }, planId: { $ne: null }, $or: [{ "subscription.endDate": null }, { "subscription.endDate": { $gt: new Date() } }] } },
         { $addFields: { monthlyValue: { $multiply: [{ $ifNull: ["$subscription.price", 0] }, { $switch: { branches: [ { case: { $eq: ["$subscription.billingInterval", "weekly"] }, then: 4.345 }, { case: { $eq: ["$subscription.billingInterval", "biweekly"] }, then: 2.1725 }, { case: { $eq: ["$subscription.billingInterval", "quarterly"] }, then: 1 / 3 }, { case: { $eq: ["$subscription.billingInterval", "semiannual"] }, then: 1 / 6 }, { case: { $eq: ["$subscription.billingInterval", "yearly"] }, then: 1 / 12 }, { case: { $eq: ["$subscription.billingInterval", "biennial"] }, then: 1 / 24 } ], default: { $cond: [{ $eq: ["$subscription.billingInterval", "monthly"] }, 1, 0] } } }] } } },
         { $group: { _id: { $ifNull: ["$subscription.currency", "PKR"] }, total: { $sum: "$monthlyValue" } } },
       ]).option({ skipTenantScope: true }),
@@ -2274,7 +2283,7 @@ const listSubscriptions = async (req, res) => {
     const ownerByStore = new Map(owners.map((owner) => [String(owner.storeId), owner]));
     const counts = Object.fromEntries(stateCounts.map((x) => [x._id || "legacy", x.count]));
     const now = Date.now();
-    return res.json({ success: true, data: { items: stores.map((s) => { const p = planById.get(String(s.planId)) || null; const subscription = s.subscription || {}; const owner = ownerByStore.get(String(s._id)); const end = subscription.endDate ? new Date(subscription.endDate).getTime() : 0; const displayStatus = subscription.status === "active" && end > now && end <= now + 7 * 86400000 ? "expiring_soon" : subscription.status || "pending_payment"; return { id: s._id, storeName: s.store_name, email: s.email, ownerName: owner?.name || "", ownerEmail: owner?.email || s.email, subdomain: s.subdomain, logo: s.logo?.img_url || "", storeStatus: s.store_status, status: displayStatus, subscription, plan: p ? { ...p, price: subscription.price ?? p.price, currency: subscription.currency || p.currency, billingInterval: subscription.billingInterval || p.billingInterval } : null }; }), total, page, limit, pages: Math.ceil(total / limit) || 1, summary: { total: Object.values(counts).reduce((sum, n) => sum + n, 0), active: counts.active || 0, trial: counts.trial || 0, expired: counts.expired || 0, suspended: counts.suspended || 0, cancelled: counts.cancelled || 0, pendingPayment: counts.pending_payment || 0, expiringSoon, verifiedMonthlyRecurringByCurrency: recurringMrr.map((row) => ({ currency: row._id, total: Math.round(row.total * 100) / 100 })) } } });
+    return res.json({ success: true, data: { items: stores.map((s) => { const p = planById.get(String(s.planId)) || null; const subscription = s.subscription || {}; const owner = ownerByStore.get(String(s._id)); const end = subscription.endDate ? new Date(subscription.endDate).getTime() : 0; const displayStatus = subscription.status === "active" && end > now && end <= now + 7 * 86400000 ? "expiring_soon" : subscription.status || "pending_payment"; return { id: s._id, planId: s.planId, storeName: s.store_name, email: s.email, ownerName: owner?.name || "", ownerEmail: owner?.email || s.email, subdomain: s.subdomain, logo: s.logo?.img_url || "", storeStatus: s.store_status, status: displayStatus, subscription, plan: p ? { ...p, price: subscription.price ?? p.price, currency: subscription.currency || p.currency, billingInterval: subscription.billingInterval || p.billingInterval } : null }; }), total, page, limit, pages: Math.ceil(total / limit) || 1, summary: { total: Object.values(counts).reduce((sum, n) => sum + n, 0), active: counts.active || 0, trial: counts.trial || 0, expired: counts.expired || 0, suspended: counts.suspended || 0, cancelled: counts.cancelled || 0, pendingPayment: counts.pending_payment || 0, expiringSoon, verifiedMonthlyRecurringByCurrency: recurringMrr.map((row) => ({ currency: row._id, total: Math.round(row.total * 100) / 100 })) } } });
   } catch (error) { return res.status(500).json({ success: false, message: "Failed to load subscriptions." }); }
 };
 
@@ -2336,7 +2345,7 @@ const assignStorePlan = async (req, res) => {
     store.subscription = {
       status: nextStatus,
       startDate: starts,
-      endDate: nextStatus === "trial" ? new Date(starts.getTime() + plan.trialDays * 86400000) : ends,
+      endDate: nextStatus === "trial" && !endDate ? new Date(starts.getTime() + plan.trialDays * 86400000) : ends,
       price: plan.price,
       currency: plan.currency,
       billingInterval: plan.billingInterval,
@@ -2389,9 +2398,12 @@ const updateSubscription = async (req, res) => {
     } else if (action === "extend") {
       const days = Number(req.body.days);
       if (!Number.isInteger(days) || days < 1 || days > 3650) return res.status(400).json({ success: false, message: "Extension must be 1 to 3650 days." });
+      const plan = await Plan.findById(store.planId);
+      const trialing = store.subscription.status === "trial";
+      if (plan?.price > 0 && store.subscription.paymentStatus !== "paid" && !trialing) return res.status(400).json({ success: false, message: "Verify payment before extending a paid subscription." });
       const start = store.subscription.endDate && store.subscription.endDate > new Date() ? store.subscription.endDate : new Date();
       store.subscription.endDate = new Date(start.getTime() + days * 86400000);
-      store.subscription.status = "active";
+      if (store.subscription.status === "expired") store.subscription.status = "active";
     } else return res.status(400).json({ success: false, message: "Unsupported subscription action." });
     await store.save();
     await logActivity({ action: `Subscription ${action}: ${store.store_name}`, actor: req.superAdmin, entityType: "store", entityId: String(store._id), details: { storeName: store.store_name, previous: before, next: store.subscription.status, action } });

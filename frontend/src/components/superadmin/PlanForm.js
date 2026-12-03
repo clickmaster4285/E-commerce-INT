@@ -7,10 +7,17 @@ import cc from "currency-codes";
 import {
   BadgeDollarSign,
   ClipboardList,
+  ContactRound,
+  FileText,
   Globe,
   Infinity as InfinityIcon,
   LayoutDashboard,
   ChevronDown,
+  MessageCircle,
+  Package,
+  Receipt,
+  ShoppingCart,
+  Users,
 } from "lucide-react";
 import { PLAN_MODULES, modulesFromPlan, modulesToPayload } from "@/lib/planModules";
 import {
@@ -18,11 +25,9 @@ import {
   Card,
   CardHeader,
   CardBody,
-  CardFooter,
   Button,
   Alert,
   TextInput,
-  TextArea,
   SelectInput,
   Badge,
   StatusBadge,
@@ -39,12 +44,25 @@ export const BILLING_INTERVALS = [
   { value: "lifetime", label: "Lifetime" },
 ];
 
+const LEGACY_BILLING_INTERVALS = [
+  { value: "weekly", label: "Weekly" },
+  { value: "biweekly", label: "Every 2 weeks" },
+  { value: "biennial", label: "Every 2 years" },
+  { value: "one_time", label: "One-time" },
+  { value: "custom", label: "Custom schedule" },
+];
+
 const BILLING_PHRASE = {
   monthly: "every month",
   quarterly: "every quarter",
   semiannual: "every 6 months",
   yearly: "every year",
+  weekly: "every week",
+  biweekly: "every 2 weeks",
+  biennial: "every 2 years",
   lifetime: "once, for the life of the store",
+  one_time: "once",
+  custom: "on a custom schedule",
 };
 
 const MODULE_GROUPS = [
@@ -78,19 +96,21 @@ const groupModules = (group) => PLAN_MODULES.filter((module) =>
 
 /** Limit rows — key matches backend Plan.limits. null on save means unlimited. */
 export const LIMIT_FIELDS = [
-  { key: "maxProducts", label: "Products", placeholder: "500" },
-  { key: "maxStaffAccounts", label: "Staff accounts", placeholder: "5" },
-  { key: "maxOrders", label: "Orders", placeholder: "500" },
-  { key: "maxChats", label: "Chats", placeholder: "100" },
-  { key: "maxLeads", label: "Leads", placeholder: "200" },
-  { key: "maxQuotes", label: "Quotes", placeholder: "100" },
-  { key: "maxInvoices", label: "Invoices", placeholder: "100" },
+  { key: "maxProducts", label: "Products", placeholder: "500", icon: Package },
+  { key: "maxStaffAccounts", label: "Staff accounts", placeholder: "5", icon: Users },
+  { key: "maxOrders", label: "Orders", placeholder: "500", icon: ShoppingCart },
+  { key: "maxChats", label: "Chats", placeholder: "100", icon: MessageCircle },
+  { key: "maxLeads", label: "Leads", placeholder: "200", icon: ContactRound },
+  { key: "maxQuotes", label: "Quotes", placeholder: "100", icon: FileText },
+  { key: "maxInvoices", label: "Invoices", placeholder: "100", icon: Receipt },
 ];
 
-const MODULE_DEPENDENTS = PLAN_MODULES.reduce((out, module) => {
-  if (module.fallbackKey) (out[module.fallbackKey] ||= []).push(module.key);
-  return out;
-}, {});
+const MODULE_DEPENDENTS = {
+  products: ["featuredProducts", "reviews"],
+  quotes: ["invoices"],
+  storeInfo: ["storeEditor", "pages"],
+};
+const MODULE_PARENTS = Object.fromEntries(Object.entries(MODULE_DEPENDENTS).flatMap(([parent, children]) => children.map((child) => [child, parent])));
 
 const emptyLimits = () => {
   const out = {};
@@ -111,13 +131,10 @@ const EMPTY = {
   billingInterval: "monthly",
   currency: "PKR",
   ...emptyLimits(),
-  pos: false,
-  storeEditor: true,
   customDomain: false,
   trialDays: "0",
   setupFee: "0",
   modules: Object.fromEntries(PLAN_MODULES.map((m) => [m.key, { enabled: m.key === "dashboard" || m.key === "storeEditor", unlimited: true, limit: "" }])),
-  analytics: "none",
 };
 
 const fromPlan = (plan) => {
@@ -128,6 +145,9 @@ const fromPlan = (plan) => {
     limits[`${key}Unlimited`] = v == null;
     limits[key] = v == null ? "" : String(v);
   }
+  const modules = modulesFromPlan(plan);
+  if (plan.features?.pos === false) modules.pos.enabled = false;
+  if (plan.features?.storeEditor === false) modules.storeEditor.enabled = false;
   return {
     name: plan.name || "",
     description: plan.description || "",
@@ -138,14 +158,10 @@ const fromPlan = (plan) => {
     billingInterval: plan.billingInterval || "monthly",
     currency: plan.currency || "PKR",
     ...limits,
-    pos: Boolean(plan.features?.pos),
-    // Missing (purane plans) = ON
-    storeEditor: plan.features?.storeEditor !== false,
     customDomain: Boolean(plan.features?.customDomain),
-    analytics: plan.features?.analytics || "basic",
     trialDays: String(plan.trialDays ?? 0),
     setupFee: String(plan.setupFee ?? 0),
-    modules: modulesFromPlan(plan),
+    modules,
   };
 };
 
@@ -223,6 +239,23 @@ export default function PlanForm({ plan = null }) {
     setErrors((p) => ({ ...p, [key]: "" }));
   };
 
+  const applyModuleSelection = (keys, enabled) => {
+    const selected = new Set(keys);
+    const dependents = [...selected].flatMap((key) => MODULE_DEPENDENTS[key] || []).filter((key) => !selected.has(key) && form.modules[key]?.enabled);
+    if (!enabled && dependents.length && typeof window !== "undefined") {
+      const names = dependents.map((key) => PLAN_MODULES.find((module) => module.key === key)?.name || key).join(", ");
+      if (!window.confirm(`Disabling this module will also disable ${names}. Continue?`)) return;
+    }
+    const next = { ...form.modules };
+    for (const key of keys) {
+      next[key] = { ...(next[key] || {}), enabled };
+      const parentKey = MODULE_PARENTS[key];
+      if (enabled && parentKey) next[parentKey] = { ...(next[parentKey] || {}), enabled: true };
+      if (!enabled) for (const child of MODULE_DEPENDENTS[key] || []) next[child] = { ...(next[child] || {}), enabled: false };
+    }
+    setForm((current) => ({ ...current, modules: next }));
+  };
+
   const setAllUnlimited = () => {
     setForm((p) => {
       const next = { ...p };
@@ -266,7 +299,7 @@ export default function PlanForm({ plan = null }) {
     for (const { key, label } of LIMIT_FIELDS) {
       if (form[`${key}Unlimited`]) continue;
       const n = Number(form[key]);
-      if (!Number.isInteger(n) || n < 0) next[key] = `Enter a whole number for ${label.toLowerCase()}, or leave it unlimited.`;
+      if (String(form[key]).trim() === "" || !Number.isInteger(n) || n < 0) next[key] = `Enter a whole number for ${label.toLowerCase()}, or choose unlimited.`;
     }
 
     const price = Number(form.price);
@@ -274,6 +307,10 @@ export default function PlanForm({ plan = null }) {
     const sortOrder = Number(form.sortOrder);
     if (!Number.isInteger(sortOrder)) next.sortOrder = "Sort order must be a whole number.";
     if (!/^[A-Z]{3}$/.test(String(form.currency || "").trim().toUpperCase())) next.currency = "Pick a valid currency.";
+    const trialDays = Number(form.trialDays);
+    if (!lifetime && price > 0 && (!Number.isInteger(trialDays) || trialDays < 0 || trialDays > 365)) next.trialDays = "Enter a whole number from 0 to 365.";
+    const setupFee = Number(form.setupFee);
+    if (!lifetime && price > 0 && (!Number.isFinite(setupFee) || setupFee < 0)) next.setupFee = "Setup fee must be zero or greater.";
 
     setErrors(next);
     if (Object.keys(next).length) {
@@ -296,32 +333,33 @@ export default function PlanForm({ plan = null }) {
       billingInterval: form.billingInterval,
       currency: form.currency.trim().toUpperCase(),
       limits,
-      features: { pos: form.pos, storeEditor: form.storeEditor, customDomain: form.customDomain },
+      features: {
+        pos: form.modules.pos?.enabled !== false,
+        storeEditor: form.modules.storeEditor?.enabled !== false,
+        customDomain: form.customDomain,
+      },
       modules: modulesToPayload(form.modules),
-      trialDays: Number(form.trialDays) || 0,
-      setupFee: Number(form.setupFee) || 0,
+      trialDays: lifetime || price === 0 ? 0 : (Number(form.trialDays) || 0),
+      setupFee: lifetime || price === 0 ? 0 : (Number(form.setupFee) || 0),
     });
   };
 
   const cappedCount = LIMIT_FIELDS.filter(({ key }) => !form[`${key}Unlimited`]).length;
   const allUnlimited = cappedCount === 0;
+  const enabledModules = PLAN_MODULES.filter((module) => form.modules[module.key]?.enabled !== false);
   const intervalLabel = BILLING_INTERVALS.find((i) => i.value === form.billingInterval)?.label || "Monthly";
+  const billingOptions = BILLING_INTERVALS.some((option) => option.value === form.billingInterval)
+    ? BILLING_INTERVALS
+    : [...BILLING_INTERVALS, ...LEGACY_BILLING_INTERVALS.filter((option) => option.value === form.billingInterval)];
+  const resolvedIntervalLabel = billingOptions.find((option) => option.value === form.billingInterval)?.label || intervalLabel;
   const cancelHref = editing ? `/super-admin/plans/${plan.id}` : LIST;
+  const lifetime = form.billingInterval === "lifetime";
 
   return (
-    <form ref={formRef} onSubmit={submit} className="mx-auto w-full max-w-6xl space-y-6">
+    <form ref={formRef} onSubmit={submit} className="mx-auto w-full max-w-[1440px] space-y-4">
       <PageHeader
         title={editing ? `Edit ${plan.name}` : "Create a plan"}
-        description={editing ? "Update the price, resource caps and point of sale for this plan." : "Set the price, resource caps and point of sale for stores on this plan."}
-        backHref={cancelHref}
-        backLabel={editing ? "Back to plan" : "Back to plans"}
-        actions={
-          <>
-            <Button type="button" variant="secondary" href={cancelHref} disabled={mutation.isPending}>Cancel</Button>
-            {!editing && <Button type="submit" name="intent" value="draft" variant="secondary" loading={mutation.isPending}>Save as draft</Button>}
-            <Button type="submit" variant="primary" loading={mutation.isPending}>{editing ? "Save changes" : "Create plan"}</Button>
-          </>
-        }
+        description="Configure pricing, store capacity, and the admin tools included in this plan."
       />
 
       {formError && (
@@ -330,170 +368,115 @@ export default function PlanForm({ plan = null }) {
         </div>
       )}
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-6">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2.25fr)_minmax(280px,1fr)]">
+        <div className="space-y-4">
           <Card>
-            <CardHeader title="Plan details" description="Name and where it sits in the catalog." icon={ClipboardList} />
-            <CardBody className="space-y-3.5">
-              <TextInput
-                label="Plan name"
-                required
-                value={form.name}
-                onChange={set("name")}
-                error={errors.name}
-                placeholder="e.g. Starter"
-                autoFocus={!editing}
-              />
-              <TextArea
-                label="Description"
-                rows={3}
-                value={form.description}
-                onChange={set("description")}
-                placeholder="Who this plan is for, in one or two lines"
-                hint="Internal only — stores do not see this text."
-              />
-              <TextArea label="Public description" rows={2} value={form.publicDescription} onChange={set("publicDescription")} placeholder="Optional plan summary shown to store owners" />
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <CardHeader title="Basic plan details" icon={ClipboardList} />
+            <CardBody className="space-y-3 p-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <TextInput label="Plan name" required value={form.name} onChange={set("name")} error={errors.name} placeholder="e.g. Starter" autoFocus={!editing} />
+                <TextInput label="Short description" value={form.publicDescription} onChange={set("publicDescription")} placeholder="Shown to store owners" />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px_140px]">
+                <TextInput label="Internal notes" value={form.description} onChange={set("description")} placeholder="Optional, visible to admins only" />
                 <SelectInput label="Status" value={form.status} onChange={set("status")}>
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
                 </SelectInput>
-                <TextInput
-                  label="Sort order"
-                  type="number"
-                  value={form.sortOrder}
-                  onChange={set("sortOrder")}
-                  error={errors.sortOrder}
-                  hint="Lower numbers appear first in the catalog"
-                />
+                <TextInput label="Display order" type="number" value={form.sortOrder} onChange={set("sortOrder")} error={errors.sortOrder} />
               </div>
             </CardBody>
           </Card>
 
           <Card>
-            <CardHeader title="Pricing" description="What a store pays to stay on this plan." icon={BadgeDollarSign} />
-            <CardBody className="space-y-3.5">
-              <TextInput label="Price" type="number" min="0" step="0.01" value={form.price} onChange={set("price")} error={errors.price} />
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <SelectInput label="Billing interval" value={form.billingInterval} onChange={set("billingInterval")} error={errors.billingInterval}>
-                  {BILLING_INTERVALS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </SelectInput>
+            <CardHeader title="Pricing & billing" icon={BadgeDollarSign} action={<Badge tone={Number(form.price) === 0 ? "neutral" : "accent"} dot={false}>{Number(form.price) === 0 ? "Free plan" : "Paid plan"}</Badge>} />
+            <CardBody className="space-y-3 p-4">
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)]">
+                <TextInput label="Price" type="number" min="0" step="0.01" value={form.price} onChange={set("price")} error={errors.price} />
                 <SelectInput label="Currency" value={form.currency} onChange={set("currency")} error={errors.currency}>
-                  {currencyOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  {currencyOptions.map((o) => <option key={o.value} value={o.value}>{o.value}</option>)}
+                </SelectInput>
+                <SelectInput label="Billing cycle" value={form.billingInterval} onChange={set("billingInterval")} error={errors.billingInterval}>
+                  {billingOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </SelectInput>
               </div>
-              <p className="rounded-lg bg-subtle px-3.5 py-2.5 text-[13px] leading-5 text-fg-secondary">
+              <p className="text-xs text-fg-muted">
                 {billingSentence(form.price, form.currency, form.billingInterval)}
               </p>
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <TextInput label="Trial days" type="number" min="0" max="365" value={form.trialDays} onChange={set("trialDays")} />
-                <TextInput label="Setup fee" type="number" min="0" step="0.01" value={form.setupFee} onChange={set("setupFee")} />
-              </div>
+              {!lifetime && Number(form.price) > 0 && <div className="grid gap-3 sm:grid-cols-2">
+                <TextInput label="Trial days" type="number" min="0" max="365" value={form.trialDays} onChange={set("trialDays")} error={errors.trialDays} />
+                <TextInput label="Setup fee" type="number" min="0" step="0.01" value={form.setupFee} onChange={set("setupFee")} error={errors.setupFee} />
+              </div>}
             </CardBody>
           </Card>
 
           <Card>
             <CardHeader
               title="Resource limits"
-              description={allUnlimited ? "Every resource is unlimited." : `${cappedCount} of ${LIMIT_FIELDS.length} resources are capped. The rest stay unlimited.`}
+              description={`${cappedCount} limited · ${LIMIT_FIELDS.length - cappedCount} unlimited`}
               icon={InfinityIcon}
               action={
-                <Button type="button" size="sm" variant="secondary" onClick={setAllUnlimited} disabled={allUnlimited || mutation.isPending}>
-                  All unlimited
-                </Button>
+                <button type="button" className="text-xs font-semibold text-accent disabled:opacity-50" onClick={setAllUnlimited} disabled={allUnlimited || mutation.isPending}>Set all unlimited</button>
               }
             />
-            <ul className="divide-y divide-line">
-              {LIMIT_FIELDS.map((field) => (
-                <LimitRow
-                  key={field.key}
-                  field={field}
-                  unlimited={form[`${field.key}Unlimited`]}
-                  onUnlimited={(unlimited) => setUnlimited(field.key, unlimited)}
-                  value={form[field.key]}
-                  onChange={set(field.key)}
-                  error={errors[field.key]}
-                  inputRef={(node) => { inputRefs.current[field.key] = node; }}
-                />
-              ))}
-            </ul>
+            <div className="overflow-x-auto"><table className="w-full min-w-[500px] text-left text-[13px]">
+              <thead className="bg-subtle text-[11px] font-semibold uppercase tracking-wide text-fg-muted"><tr><th className="px-4 py-2.5">Resource</th><th className="px-4 py-2.5">Limit type</th><th className="px-4 py-2.5">Maximum</th></tr></thead>
+              <tbody className="divide-y divide-line">{LIMIT_FIELDS.map((field) => { const unlimited = form[`${field.key}Unlimited`]; return <tr key={field.key}>
+                <th scope="row" className="px-4 py-2.5 font-medium text-fg">{field.label}</th>
+                <td className="px-4 py-2.5"><select aria-label={`${field.label} limit type`} value={unlimited ? "unlimited" : "limited"} onChange={(event) => setUnlimited(field.key, event.target.value === "unlimited")} className="sa-input h-8 w-32 py-1 text-xs"><option value="unlimited">Unlimited</option><option value="limited">Limited</option></select></td>
+                <td className="px-4 py-2.5">{unlimited ? <span className="text-fg-muted">—</span> : <div className="flex items-center gap-2"><input ref={(node) => { inputRefs.current[field.key] = node; }} aria-label={`${field.label} maximum`} aria-invalid={errors[field.key] ? "true" : undefined} type="number" min="0" step="1" inputMode="numeric" value={form[field.key]} onChange={set(field.key)} placeholder={field.placeholder} className="sa-input h-8 w-28 py-1 text-xs" />{errors[field.key] && <span className="text-xs text-danger">{errors[field.key]}</span>}</div>}</td>
+              </tr>; })}</tbody>
+            </table></div>
           </Card>
 
           <Card>
-            <CardHeader title="Point of sale" description="In-store checkout for stores on this plan." icon={ShoppingCart} />
-            <PosToggle checked={form.pos} onChange={set("pos")} />
-          </Card>
-
-          <Card>
-            <CardHeader title="Store editor" description="Theme, homepage sections, menus and custom pages." icon={Paintbrush} />
-            <FeatureToggle
-              icon={Paintbrush}
-              title="Store editor access"
-              on="Sellers on this plan can customize their storefront."
-              off="Storefront customization stays off for this plan."
-              checked={form.storeEditor}
-              onChange={set("storeEditor")}
-            />
-          </Card>
-          <Card>
-            <CardHeader title="Custom domain" description="Allow stores to connect a verified domain." icon={Globe} />
-            <FeatureToggle icon={Globe} title="Custom domain access" on="Stores can configure a custom domain." off="Stores use their assigned subdomain." checked={form.customDomain} onChange={set("customDomain")} />
-          </Card>
-
-          <Card>
-            <CardHeader title="Module access" description="Choose which existing store admin areas this plan unlocks." icon={LayoutDashboard} action={<button type="button" className="text-xs font-semibold text-accent" onClick={() => { const enable = !PLAN_MODULES.every((m) => form.modules[m.key]?.enabled); update("modules", Object.fromEntries(PLAN_MODULES.map((m) => [m.key, { ...(form.modules[m.key] || {}), enabled: enable }]))); }}>{PLAN_MODULES.every((m) => form.modules[m.key]?.enabled) ? "Disable all" : "Enable all"}</button>} />
-            <CardBody className="space-y-4">
-              {[...new Set(PLAN_MODULES.map((m) => m.section))].map((section) => {
-                const rows = PLAN_MODULES.filter((m) => m.section === section);
-                return <section key={section} className="rounded-lg border border-line p-3">
-                  <div className="mb-2 flex items-center justify-between"><h3 className="text-xs font-bold uppercase tracking-wide text-fg-muted">{section}</h3><button type="button" className="text-xs font-semibold text-accent" onClick={() => update("modules", { ...form.modules, ...Object.fromEntries(rows.map((m) => [m.key, { ...(form.modules[m.key] || {}), enabled: !rows.every((x) => form.modules[x.key]?.enabled) }])) })}>{rows.every((m) => form.modules[m.key]?.enabled) ? "Disable category" : "Enable category"}</button></div>
-                  <div className="grid gap-2 sm:grid-cols-2">{rows.map((m) => <label key={m.key} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-subtle"><input type="checkbox" checked={form.modules[m.key]?.enabled !== false} onChange={(e) => update("modules", { ...form.modules, [m.key]: { ...form.modules[m.key], enabled: e.target.checked } })} /><span>{m.label}</span></label>)}</div>
-                </section>;
+            <CardHeader title="Module access" description={`${enabledModules.length} of ${PLAN_MODULES.length} modules enabled`} icon={LayoutDashboard} action={<div className="flex gap-3"><button type="button" className="text-xs font-semibold text-accent" onClick={() => applyModuleSelection(PLAN_MODULES.map((module) => module.key), true)}>Enable all</button><button type="button" className="text-xs font-semibold text-fg-muted" onClick={() => applyModuleSelection(PLAN_MODULES.map((module) => module.key), false)}>Disable all</button></div>} />
+            <CardBody className="space-y-2 p-3">
+              {MODULE_GROUPS.map((group) => {
+                const rows = groupModules(group);
+                const selectedCount = rows.filter((module) => form.modules[module.key]?.enabled !== false).length;
+                if (!rows.length) return null;
+                return <div key={group.id} className="rounded-lg border border-line">
+                  <div className="flex items-center gap-2 px-3 py-2.5">
+                    <details open={group.id === "overview" || group.id === "catalog"} className="group min-w-0 flex-1">
+                      <summary className="flex cursor-pointer list-none items-center gap-2 hover:text-fg [&::-webkit-details-marker]:hidden">
+                        <ChevronDown size={15} className="shrink-0 text-fg-muted transition-transform group-open:rotate-180" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 text-[13px] font-semibold text-fg">{group.label}</span><span className="text-xs tabular-nums text-fg-muted">{selectedCount}/{rows.length}</span>
+                      </summary>
+                    <div className="grid gap-1 border-t border-line p-2 md:grid-cols-2">{rows.map((module) => {
+                    const parentOff = Boolean(MODULE_PARENTS[module.key] && form.modules[MODULE_PARENTS[module.key]]?.enabled === false);
+                    return <div key={module.key} className="flex min-w-0 items-center gap-3 rounded-md px-2 py-2 hover:bg-subtle">
+                      <span className="min-w-0 flex-1"><span className="block text-[12.5px] font-medium text-fg">{module.label}</span><span className="block text-[11px] leading-4 text-fg-muted">{MODULE_DESCRIPTIONS[module.key] || "Store admin workspace access."}</span></span>
+                      <Switch checked={form.modules[module.key]?.enabled !== false} disabled={parentOff} label={`${module.label} access`} onChange={(enabled) => applyModuleSelection([module.key], enabled)} />
+                    </div>;
+                    })}</div>
+                    </details>
+                    <button type="button" className="shrink-0 text-xs font-semibold text-accent" onClick={() => applyModuleSelection(rows.map((module) => module.key), selectedCount !== rows.length)}>{selectedCount === rows.length ? "Disable" : "Enable"}</button>
+                  </div>
+                </div>;
               })}
             </CardBody>
           </Card>
+
+          <Card>
+            <CardHeader title="Additional features" description="Plan capabilities that are not separate admin modules." icon={Globe} />
+            <div className="divide-y divide-line">
+              <FeatureRow title="Custom domain" description="Let stores connect and verify their own domain." checked={form.customDomain} onChange={(enabled) => update("customDomain", enabled)} />
+            </div>
+          </Card>
+          <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-card px-4 py-3">
+            <Button type="button" variant="secondary" href={cancelHref} disabled={mutation.isPending}>Cancel</Button>
+            {!editing && <Button type="submit" name="intent" value="draft" variant="secondary" loading={mutation.isPending}>Save draft</Button>}
+            <Button type="submit" variant="primary" loading={mutation.isPending}>{editing ? "Save changes" : "Create plan"}</Button>
+          </div>
         </div>
 
-        <aside className="xl:sticky xl:top-4">
-          <Card>
-            <div className="border-b border-line px-5 py-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-muted">Preview</p>
-              <h2 className="mt-1 truncate text-[18px] font-semibold tracking-tight text-fg">
-                {form.name.trim() || "Untitled plan"}
-              </h2>
-              <p className="mt-3 text-[26px] font-semibold leading-none tracking-tight tabular-nums text-fg">
-                {moneyLabel(form.price, form.currency)}
-              </p>
-              <p className="mt-1.5 text-[12.5px] text-fg-muted">{intervalLabel}</p>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                <StatusBadge value={form.status} />
-                {form.pos ? <Badge tone="accent" dot={false}>POS</Badge> : <Badge tone="neutral" dot={false}>No POS</Badge>}
-              </div>
-              <p className="mt-3 text-[12px] text-fg-muted">{PLAN_MODULES.filter((m) => form.modules[m.key]?.enabled).length} of {PLAN_MODULES.length} modules enabled</p>
-            </div>
-            <ul className="divide-y divide-line">
-              {LIMIT_FIELDS.map(({ key, label, icon: Icon }) => {
-                const unlimited = form[`${key}Unlimited`];
-                const empty = !unlimited && form[key] === "";
-                return (
-                  <li key={key} className="flex items-center justify-between gap-3 px-5 py-2.5 text-[12.5px]">
-                    <span className="inline-flex min-w-0 items-center gap-2 text-fg-muted">
-                      <Icon size={13} aria-hidden="true" />
-                      <span className="truncate">{label}</span>
-                    </span>
-                    <span className={`shrink-0 tabular-nums ${unlimited || empty ? "text-fg-muted" : errors[key] ? "font-semibold text-danger" : "font-semibold text-fg"}`}>
-                      {unlimited ? "Unlimited" : empty ? "—" : form[key]}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            <CardFooter>
-              <div className="ms-auto flex flex-wrap justify-end gap-2">
-                <Button type="button" variant="secondary" href={cancelHref} disabled={mutation.isPending}>Cancel</Button>
-                <Button type="submit" variant="primary" loading={mutation.isPending}>{editing ? "Save changes" : "Create plan"}</Button>
-              </div>
-            </CardFooter>
+        <aside className="order-first xl:order-last xl:sticky xl:top-4">
+          <Card className="overflow-hidden">
+            <div className="border-b border-line px-4 py-4"><p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-muted">Live plan summary</p><h2 className="mt-1 truncate text-[17px] font-semibold tracking-tight text-fg">{form.name.trim() || "Untitled plan"}</h2><div className="mt-3 flex items-end justify-between gap-2"><p className="text-[24px] font-semibold leading-none tracking-tight tabular-nums text-fg">{moneyLabel(form.price, form.currency)}</p><StatusBadge value={form.status} /></div><p className="mt-1.5 text-xs text-fg-muted">{resolvedIntervalLabel}{!lifetime && Number(form.trialDays) > 0 ? ` · ${form.trialDays}-day trial` : ""}</p>{Number(form.setupFee) > 0 && <p className="mt-1 text-[11px] text-fg-muted">{moneyLabel(form.setupFee, form.currency)} one-time setup fee</p>}</div>
+            <div className="border-b border-line px-4 py-3"><div className="flex items-center justify-between"><h3 className="text-xs font-semibold text-fg">Resource limits</h3><span className="text-[11px] text-fg-muted">{cappedCount} limited</span></div><ul className="mt-2 space-y-1.5">{LIMIT_FIELDS.map(({ key, label }) => <li key={key} className="flex justify-between gap-3 text-[11.5px]"><span className="truncate text-fg-muted">{label}</span><span className="shrink-0 font-medium tabular-nums text-fg">{form[`${key}Unlimited`] ? "Unlimited" : (form[key] || "—")}</span></li>)}</ul></div>
+            <div className="border-b border-line px-4 py-3"><h3 className="text-xs font-semibold text-fg">Included access</h3><p className="mt-1 text-[11.5px] text-fg-muted">{enabledModules.length} of {PLAN_MODULES.length} modules</p><div className="mt-2 flex flex-wrap gap-1">{MODULE_GROUPS.map((group) => { const count = groupModules(group).filter((module) => form.modules[module.key]?.enabled !== false).length; return count ? <Badge key={group.id} tone="neutral" dot={false} className="text-[10px]">{group.label} · {count}</Badge> : null; })}</div><details className="mt-2"><summary className="cursor-pointer text-[11px] font-semibold text-accent">View enabled modules</summary><p className="mt-1.5 text-[11px] leading-5 text-fg-muted">{enabledModules.map((module) => module.label).join(", ") || "No modules enabled"}</p></details></div>
+            <div className="px-4 py-3"><h3 className="text-xs font-semibold text-fg">Additional features</h3><p className="mt-1 text-[11.5px] text-fg-muted">{form.customDomain ? "Custom domain" : "None enabled"}</p><p className="mt-2 text-[11px] text-fg-muted">{form.publicDescription || "Stores receive the selected modules and limits when assigned this plan."}</p></div>
           </Card>
         </aside>
       </div>
@@ -501,105 +484,14 @@ export default function PlanForm({ plan = null }) {
   );
 }
 
-function segmentClass(active) {
-  return `h-8 rounded-md px-3 text-[12.5px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-    active
-      ? "bg-card text-fg shadow-[0_1px_2px_rgba(15,23,42,0.08)]"
-      : "text-fg-muted hover:text-fg"
-  }`;
+function Switch({ checked, disabled = false, label, onChange }) {
+  return <label className={`relative inline-flex shrink-0 ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}>
+    <input type="checkbox" role="switch" aria-label={label} className="peer sr-only" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+    <span className="block h-5 w-9 rounded-full bg-subtle ring-1 ring-line-strong transition-colors peer-checked:bg-accent peer-checked:ring-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card" />
+    <span className="pointer-events-none absolute start-0.5 top-0.5 size-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4 rtl:peer-checked:-translate-x-4" />
+  </label>;
 }
 
-function LimitRow({ field, unlimited, onUnlimited, value, onChange, error, inputRef }) {
-  const Icon = field.icon;
-  const inputId = `limit-${field.key}`;
-  return (
-    <li className={error ? "bg-[color-mix(in_srgb,var(--danger)_7%,transparent)]" : undefined}>
-      <div className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-subtle text-fg-muted ring-1 ring-line">
-            <Icon size={16} aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-[13.5px] font-semibold text-fg">{field.label}</p>
-            <p className="text-[12px] leading-5 text-fg-muted">{field.hint}</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-          <div role="group" aria-label={`${field.label} allowance`} className="inline-flex rounded-lg bg-subtle p-0.5 ring-1 ring-line">
-            <button type="button" aria-pressed={unlimited} onClick={() => onUnlimited(true)} className={segmentClass(unlimited)}>
-              Unlimited
-            </button>
-            <button type="button" aria-pressed={!unlimited} onClick={() => onUnlimited(false)} className={segmentClass(!unlimited)}>
-              Capped
-            </button>
-          </div>
-          {unlimited ? (
-            <span className="inline-flex h-9 w-[6.75rem] items-center justify-center rounded-lg border border-dashed border-line text-[12px] font-medium text-fg-muted">
-              No cap
-            </span>
-          ) : (
-            <input
-              ref={inputRef}
-              id={inputId}
-              type="number"
-              min="0"
-              step="1"
-              inputMode="numeric"
-              value={value}
-              onChange={onChange}
-              placeholder={field.placeholder}
-              aria-invalid={error ? "true" : undefined}
-              aria-describedby={error ? `${inputId}-error` : undefined}
-              className="sa-input h-9 w-[6.75rem]"
-            />
-          )}
-        </div>
-      </div>
-      {error ? (
-        <p id={`${inputId}-error`} className="px-5 pb-3 text-[12px] font-medium text-danger sm:ps-[4.25rem]">
-          {error}
-        </p>
-      ) : null}
-    </li>
-  );
-}
-
-function FeatureToggle({ icon: Icon, title, on, off, checked, onChange }) {
-  return (
-    <label className="flex cursor-pointer items-center gap-4 px-5 py-4">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-        <Icon size={18} aria-hidden="true" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13.5px] font-semibold text-fg">{title}</span>
-        <span className="mt-0.5 block text-[12.5px] leading-5 text-fg-muted">{checked ? on : off}</span>
-      </span>
-      <span className="relative inline-flex shrink-0">
-        <input type="checkbox" className="peer sr-only" checked={checked} onChange={onChange} />
-        <span className="block h-6 w-11 rounded-full bg-subtle ring-1 ring-line-strong transition-colors peer-checked:bg-accent peer-checked:ring-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card" />
-        <span className="pointer-events-none absolute start-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5 rtl:peer-checked:-translate-x-5" />
-      </span>
-    </label>
-  );
-}
-
-function PosToggle({ checked, onChange }) {
-  return (
-    <label className="flex cursor-pointer items-center gap-4 px-5 py-4">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-        <ShoppingCart size={18} aria-hidden="true" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13.5px] font-semibold text-fg">POS access</span>
-        <span className="mt-0.5 block text-[12.5px] leading-5 text-fg-muted">
-          {checked ? "Stores on this plan can use in-store checkout." : "In-store checkout stays off for this plan."}
-        </span>
-      </span>
-      <span className="relative inline-flex shrink-0">
-        <input type="checkbox" className="peer sr-only" checked={checked} onChange={onChange} />
-        <span className="block h-6 w-11 rounded-full bg-subtle ring-1 ring-line-strong transition-colors peer-checked:bg-accent peer-checked:ring-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card" />
-        <span className="pointer-events-none absolute start-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5 rtl:peer-checked:-translate-x-5" />
-      </span>
-    </label>
-  );
+function FeatureRow({ title, description, checked, onChange }) {
+  return <div className="flex items-center gap-3 px-4 py-3"><span className="min-w-0 flex-1"><span className="block text-[13px] font-medium text-fg">{title}</span><span className="block text-[11.5px] text-fg-muted">{description}</span></span><Switch checked={checked} label={title} onChange={onChange} /></div>;
 }
