@@ -16,6 +16,7 @@ import {
   MessageCircle,
   Package,
   Receipt,
+  Search,
   ShoppingCart,
   Users,
 } from "lucide-react";
@@ -38,18 +39,7 @@ const LIST = "/super-admin/plans";
 
 export const BILLING_INTERVALS = [
   { value: "monthly", label: "Monthly" },
-  { value: "quarterly", label: "Quarterly" },
-  { value: "semiannual", label: "Half-yearly" },
   { value: "yearly", label: "Yearly" },
-  { value: "lifetime", label: "Lifetime" },
-];
-
-const LEGACY_BILLING_INTERVALS = [
-  { value: "weekly", label: "Weekly" },
-  { value: "biweekly", label: "Every 2 weeks" },
-  { value: "biennial", label: "Every 2 years" },
-  { value: "one_time", label: "One-time" },
-  { value: "custom", label: "Custom schedule" },
 ];
 
 const BILLING_PHRASE = {
@@ -123,7 +113,6 @@ const emptyLimits = () => {
 
 const EMPTY = {
   name: "",
-  description: "",
   publicDescription: "",
   status: "active",
   sortOrder: "0",
@@ -150,12 +139,11 @@ const fromPlan = (plan) => {
   if (plan.features?.storeEditor === false) modules.storeEditor.enabled = false;
   return {
     name: plan.name || "",
-    description: plan.description || "",
     publicDescription: plan.publicDescription || "",
     status: plan.status || "active",
     sortOrder: String(plan.sortOrder ?? 0),
     price: String(plan.price ?? 0),
-    billingInterval: plan.billingInterval || "monthly",
+    billingInterval: ["monthly", "yearly"].includes(plan.billingInterval) ? plan.billingInterval : "monthly",
     currency: plan.currency || "PKR",
     ...limits,
     customDomain: Boolean(plan.features?.customDomain),
@@ -325,7 +313,6 @@ export default function PlanForm({ plan = null }) {
 
     mutation.mutate({
       name: form.name.trim(),
-      description: form.description.trim(),
       publicDescription: form.publicDescription.trim(),
       status: saveDraft ? "inactive" : form.status,
       sortOrder,
@@ -347,11 +334,8 @@ export default function PlanForm({ plan = null }) {
   const cappedCount = LIMIT_FIELDS.filter(({ key }) => !form[`${key}Unlimited`]).length;
   const allUnlimited = cappedCount === 0;
   const enabledModules = PLAN_MODULES.filter((module) => form.modules[module.key]?.enabled !== false);
-  const intervalLabel = BILLING_INTERVALS.find((i) => i.value === form.billingInterval)?.label || "Monthly";
-  const billingOptions = BILLING_INTERVALS.some((option) => option.value === form.billingInterval)
-    ? BILLING_INTERVALS
-    : [...BILLING_INTERVALS, ...LEGACY_BILLING_INTERVALS.filter((option) => option.value === form.billingInterval)];
-  const resolvedIntervalLabel = billingOptions.find((option) => option.value === form.billingInterval)?.label || intervalLabel;
+  const billingOptions = BILLING_INTERVALS;
+  const resolvedIntervalLabel = billingOptions.find((option) => option.value === form.billingInterval)?.label || "Monthly";
   const cancelHref = editing ? `/super-admin/plans/${plan.id}` : LIST;
   const lifetime = form.billingInterval === "lifetime";
 
@@ -360,6 +344,13 @@ export default function PlanForm({ plan = null }) {
       <PageHeader
         title={editing ? `Edit ${plan.name}` : "Create a plan"}
         description="Configure pricing, store capacity, and the admin tools included in this plan."
+        actions={
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+            <Button type="button" variant="secondary" href={cancelHref} disabled={mutation.isPending}>Cancel</Button>
+            {!editing && <Button type="submit" name="intent" value="draft" variant="secondary" loading={mutation.isPending}>Save draft</Button>}
+            <Button type="submit" variant="primary" loading={mutation.isPending}>{editing ? "Save changes" : "Create plan"}</Button>
+          </div>
+        }
       />
 
       {formError && (
@@ -377,8 +368,7 @@ export default function PlanForm({ plan = null }) {
                 <TextInput label="Plan name" required value={form.name} onChange={set("name")} error={errors.name} placeholder="e.g. Starter" autoFocus={!editing} />
                 <TextInput label="Short description" value={form.publicDescription} onChange={set("publicDescription")} placeholder="Shown to store owners" />
               </div>
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px_140px]">
-                <TextInput label="Internal notes" value={form.description} onChange={set("description")} placeholder="Optional, visible to admins only" />
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_140px]">
                 <SelectInput label="Status" value={form.status} onChange={set("status")}>
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
@@ -393,9 +383,7 @@ export default function PlanForm({ plan = null }) {
             <CardBody className="space-y-3 p-4">
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)]">
                 <TextInput label="Price" type="number" min="0" step="0.01" value={form.price} onChange={set("price")} error={errors.price} />
-                <SelectInput label="Currency" value={form.currency} onChange={set("currency")} error={errors.currency}>
-                  {currencyOptions.map((o) => <option key={o.value} value={o.value}>{o.value}</option>)}
-                </SelectInput>
+                <CurrencyPicker options={currencyOptions} value={form.currency} onChange={(value) => update("currency", value)} error={errors.currency} />
                 <SelectInput label="Billing cycle" value={form.billingInterval} onChange={set("billingInterval")} error={errors.billingInterval}>
                   {billingOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </SelectInput>
@@ -464,11 +452,6 @@ export default function PlanForm({ plan = null }) {
               <FeatureRow title="Custom domain" description="Let stores connect and verify their own domain." checked={form.customDomain} onChange={(enabled) => update("customDomain", enabled)} />
             </div>
           </Card>
-          <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-card px-4 py-3">
-            <Button type="button" variant="secondary" href={cancelHref} disabled={mutation.isPending}>Cancel</Button>
-            {!editing && <Button type="submit" name="intent" value="draft" variant="secondary" loading={mutation.isPending}>Save draft</Button>}
-            <Button type="submit" variant="primary" loading={mutation.isPending}>{editing ? "Save changes" : "Create plan"}</Button>
-          </div>
         </div>
 
         <aside className="order-first xl:order-last xl:sticky xl:top-4">
@@ -481,6 +464,59 @@ export default function PlanForm({ plan = null }) {
         </aside>
       </div>
     </form>
+  );
+}
+
+function CurrencyPicker({ options, value, onChange, error }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const rootRef = useRef(null);
+  const searchRef = useRef(null);
+  const selected = options.find((option) => option.value === value);
+  const filtered = options.filter((option) => `${option.value} ${option.label}`.toLowerCase().includes(query.trim().toLowerCase()));
+
+  useEffect(() => {
+    if (!open) return undefined;
+    searchRef.current?.focus();
+    const closeOnOutsideClick = (event) => {
+      if (!rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
+
+  return (
+    <div ref={rootRef} className="relative min-w-0">
+      <span className="mb-1.5 block text-xs font-medium text-fg">Currency</span>
+      <button type="button" role="combobox" aria-expanded={open} aria-haspopup="listbox" aria-invalid={error ? "true" : undefined} onClick={() => setOpen((current) => !current)} className={`sa-input flex h-10 w-full items-center justify-between gap-2 text-start ${error ? "border-danger" : ""}`}>
+        <span className="truncate">{selected?.label || value || "Select currency"}</span>
+        <ChevronDown size={15} className={`shrink-0 text-fg-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+      </button>
+      {error && <span className="mt-1 block text-xs text-danger">{error}</span>}
+      {open && <div className="absolute inset-x-0 top-full z-50 mt-1 rounded-lg border border-line bg-card p-2 shadow-xl">
+        <div className="relative">
+          <Search size={14} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
+          <input ref={searchRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search currency or code…" aria-label="Search currencies" className="sa-input h-9 ps-8 text-xs" />
+        </div>
+        <div role="listbox" aria-label="Currencies" className="mt-1.5 max-h-52 overflow-y-auto">
+          {filtered.length ? filtered.map((option) => <button key={option.value} type="button" role="option" aria-selected={option.value === value} onClick={() => { onChange(option.value); close(); }} className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-subtle ${option.value === value ? "bg-accent-soft font-semibold text-accent" : "text-fg"}`}>
+            <span className="truncate">{option.label}</span>{option.value === value && <span aria-hidden="true">✓</span>}
+          </button>) : <p className="px-2.5 py-3 text-xs text-fg-muted">No currencies match “{query}”.</p>}
+        </div>
+      </div>}
+    </div>
   );
 }
 

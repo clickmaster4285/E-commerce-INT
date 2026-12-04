@@ -1,7 +1,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-// Dev host — e.g. "192.168.88.53.nip.io" → IP "192.168.88.53"
+// Dev host — e.g. "192.168.88.61.nip.io" → IP "192.168.88.61"
 const DEV_ROOT = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || "").trim().replace(/:\d+$/, "");
 const DEV_IP = DEV_ROOT.replace(/\.nip\.io$/, "");
 

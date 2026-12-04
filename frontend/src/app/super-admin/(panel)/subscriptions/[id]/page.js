@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, CalendarDays, CreditCard, Gauge, Store, Users } from "lucide-react";
+import { toast } from "sonner";
 import { superAdminApi } from "@/apis/superadmin/superAdminApi";
+import { showSubscriptionActionToast } from "@/components/superadmin/SubscriptionActionToast";
 import { PageHeader, Card, CardBody, Button, Alert, StatusBadge, Badge } from "@/components/superadmin/ui";
 
 const money = (amount, currency) => `${currency || "PKR"} ${Number(amount || 0).toLocaleString()}`;
@@ -16,20 +18,27 @@ export default function SubscriptionDetailPage() {
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ["superadmin-subscription", id], queryFn: () => superAdminApi.getSubscriptionDetail(id), enabled: Boolean(id) });
   const detail = query.data?.data;
-  const change = useMutation({ mutationFn: (payload) => superAdminApi.updateSubscription(id, payload), onSuccess: () => { qc.invalidateQueries({ queryKey: ["superadmin-subscription", id] }); qc.invalidateQueries({ queryKey: ["superadmin-subscriptions"] }); }, onError: () => {} });
+  const change = useMutation({ mutationFn: (payload) => superAdminApi.updateSubscription(id, payload), onSuccess: (result) => { toast.success(result.message || "Subscription updated."); qc.invalidateQueries({ queryKey: ["superadmin-subscription", id] }); qc.invalidateQueries({ queryKey: ["superadmin-subscriptions"] }); }, onError: (err) => toast.error(err?.response?.data?.message || "Could not update the subscription.") });
   const perform = (action) => {
-    let paymentReference;
-    if (action === "renew" && Number(detail?.subscription?.price) > 0) {
-      paymentReference = window.prompt("Enter the received renewal payment reference:");
-      if (!paymentReference?.trim()) return;
-    }
-    if (!window.confirm(`${action[0].toUpperCase()}${action.slice(1)} ${detail?.store?.name} subscription?`)) return;
-    change.mutate({ action, paymentVerified: Boolean(paymentReference), paymentReference: paymentReference?.trim() });
+    const paidRenewal = action === "renew" && Number(detail?.subscription?.price) > 0;
+    const label = `${action[0].toUpperCase()}${action.slice(1)} subscription`;
+    showSubscriptionActionToast({
+      title: `${label} · ${detail?.store?.name}`,
+      description: paidRenewal ? "Enter the received renewal payment reference to continue." : `This will ${action} the store’s current subscription.`,
+      inputLabel: paidRenewal ? "Renewal payment reference" : undefined,
+      confirmLabel: label,
+      danger: action === "cancel" || action === "suspend",
+      onConfirm: (paymentReference) => {
+        if (paidRenewal && !paymentReference.trim()) return toast.error("Enter the received renewal payment reference.");
+        change.mutate({ action, paymentVerified: paidRenewal, paymentReference: paidRenewal ? paymentReference.trim() : undefined });
+      },
+    });
   };
   const recordPayment = () => {
-    const paymentReference = window.prompt("Enter the received payment reference:");
-    if (!paymentReference?.trim() || !window.confirm("Confirm this payment has been received and verified?")) return;
-    change.mutate({ action: "record_payment", paymentVerified: true, paymentReference: paymentReference.trim() });
+    showSubscriptionActionToast({ title: `Verify payment · ${detail?.store?.name}`, description: "Confirm the payment was received, then enter its reference.", inputLabel: "Payment reference", confirmLabel: "Verify payment", onConfirm: (paymentReference) => {
+      if (!paymentReference.trim()) return toast.error("Enter the received payment reference.");
+      change.mutate({ action: "record_payment", paymentVerified: true, paymentReference: paymentReference.trim() });
+    } });
   };
   const subscription = detail?.subscription || {};
   const plan = detail?.plan;

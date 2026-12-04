@@ -2240,11 +2240,31 @@ const deletePlan = async (req, res) => {
 
 const addBillingInterval = (date, interval) => {
   const next = new Date(date);
-  const days = { weekly: 7, biweekly: 14, monthly: 30, quarterly: 91, semiannual: 182, yearly: 365, biennial: 730 }[interval];
-  if (days) next.setDate(next.getDate() + days);
-  else if (!["lifetime", "one_time"].includes(interval)) return null;
-  else return null;
-  return next;
+  const addMonths = (count) => {
+    const day = next.getDate();
+    next.setDate(1);
+    next.setMonth(next.getMonth() + count);
+    next.setDate(Math.min(day, new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()));
+    return next;
+  };
+  const addYears = (count) => {
+    const day = next.getDate();
+    const month = next.getMonth();
+    next.setDate(1);
+    next.setFullYear(next.getFullYear() + count, month, 1);
+    next.setDate(Math.min(day, new Date(next.getFullYear(), month + 1, 0).getDate()));
+    return next;
+  };
+
+  if (interval === "weekly") return new Date(next.setDate(next.getDate() + 7));
+  if (interval === "biweekly") return new Date(next.setDate(next.getDate() + 14));
+  if (interval === "monthly") return addMonths(1);
+  if (interval === "quarterly") return addMonths(3);
+  if (interval === "semiannual") return addMonths(6);
+  if (interval === "yearly") return addYears(1);
+  if (interval === "biennial") return addYears(2);
+  if (["lifetime", "one_time"].includes(interval)) return null;
+  return null;
 };
 
 const listSubscriptions = async (req, res) => {
