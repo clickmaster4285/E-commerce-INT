@@ -105,10 +105,11 @@ export default function AssignPlanPage() {
     queryFn: () => superAdminApi.listPlans({ status: "active" }),
     staleTime: 30_000,
   });
+  const selectedStoreId = selectedStore?.id || storeIdFromUrl;
   const storeDetailsQuery = useQuery({
-    queryKey: ["superadmin-store", storeIdFromUrl],
-    queryFn: () => superAdminApi.getStore(storeIdFromUrl),
-    enabled: Boolean(storeIdFromUrl),
+    queryKey: ["superadmin-store", selectedStoreId],
+    queryFn: () => superAdminApi.getStore(selectedStoreId),
+    enabled: Boolean(selectedStoreId),
     staleTime: 30_000,
   });
 
@@ -118,6 +119,17 @@ export default function AssignPlanPage() {
   const unavailableDurationCount = activePlans.filter((plan) => plan.status === "active" && !durationFor(plan.billingInterval)).length;
   const selectedPlan = plans.find((plan) => String(plan.id) === selectedPlanId) || null;
   const expiryDate = selectedPlan ? expiryFor(assignmentDate, selectedPlan.billingInterval) : null;
+  const currentStore = storeDetailsQuery.data?.data || selectedStore;
+  const currentPlanName = currentStore?.plan?.name || (currentStore?.planId ? "Assigned plan unavailable" : "No plan assigned");
+  const currentPlanHint = currentStore?.plan?.name
+    ? `Current status: ${String(currentStore.subscription?.status || "active").replaceAll("_", " ")}`
+    : currentStore?.planId
+      ? "This store references a plan that could not be loaded."
+      : selectedPlan
+        ? `${selectedPlan.name} becomes current after assignment.`
+        : selectedStore
+          ? "Choose a plan to assign."
+          : "Select a store to view";
 
   useEffect(() => {
     if (!storeIdFromUrl || selectedStore) return;
@@ -133,7 +145,7 @@ export default function AssignPlanPage() {
   }, [storeIdFromUrl, selectedStore, stores, storeDetailsQuery.data]);
 
   const assignMutation = useMutation({
-    mutationFn: ({ storeId, planId, startDate }) => superAdminApi.assignStorePlan(storeId, { planId, startDate }),
+    mutationFn: ({ storeId, planId }) => superAdminApi.assignStorePlan(storeId, { planId }),
     onSuccess: (result) => {
       toast.success(result.message || "Plan assigned successfully.");
       queryClient.invalidateQueries({ queryKey: ["superadmin-subscriptions"] });
@@ -150,7 +162,7 @@ export default function AssignPlanPage() {
     if (!selectedPlan) return setFormError("Select an active plan with an automatic duration.");
     const startDate = dateInputValue(new Date());
     setAssignmentDate(startDate);
-    assignMutation.mutate({ storeId: selectedStore.id, planId: selectedPlan.id, startDate });
+    assignMutation.mutate({ storeId: selectedStore.id, planId: selectedPlan.id });
   };
 
   const storeOptionsSource = selectedStore && !stores.some((store) => String(store.id) === String(selectedStore.id)) ? [...stores, selectedStore] : stores;
@@ -207,8 +219,8 @@ export default function AssignPlanPage() {
           icon={CreditCard}
           label="Current plan"
           tone="neutral"
-          value={selectedStore?.plan?.name || "No current plan"}
-          hint={selectedStore ? (selectedStore.plan?.name ? "Replaced on assignment" : "No active subscription") : "Select a store to view"}
+          value={currentPlanName}
+          hint={currentPlanHint}
         />
         <SummaryTile
           icon={CalendarClock}
@@ -266,7 +278,7 @@ export default function AssignPlanPage() {
                 <Detail label="Start date" value={selectedPlan ? displayDate(assignmentDate) : "—"} />
                 <Detail label="Expiry date" value={selectedPlan ? displayDate(expiryDate) : "—"} />
               </div>
-              {selectedStore?.planId && <p className="mt-2.5 border-t border-line pt-2.5 text-xs text-fg-muted">This replaces the store’s current plan on the same subscription record.</p>}
+              {currentStore?.planId && <p className="mt-2.5 border-t border-line pt-2.5 text-xs text-fg-muted">This replaces the store’s current plan on the same subscription record.</p>}
             </section>
 
             {unavailableDurationCount > 0 && <p className="text-[11px] text-fg-muted">{unavailableDurationCount} active {unavailableDurationCount === 1 ? "plan has" : "plans have"} no configured automatic duration and can’t be assigned here.</p>}

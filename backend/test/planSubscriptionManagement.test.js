@@ -73,7 +73,7 @@ test("pending and expired subscription states block protected API access", async
   assert.equal(res.body.code, "SUBSCRIPTION_INACTIVE");
 });
 
-test("manual assignment activates free plans and leaves paid plans pending payment", async (t) => {
+test("manual assignment activates plans and calculates dates from the billing interval", async (t) => {
   const originals = { storeFind: Store.findById, planFind: Plan.findById, activityCreate: SuperAdminActivity.create };
   t.after(() => { Store.findById = originals.storeFind; Plan.findById = originals.planFind; SuperAdminActivity.create = originals.activityCreate; });
   const store = { _id: new mongoose.Types.ObjectId(), store_name: "Test Shop", planId: null, save: async () => {} };
@@ -87,13 +87,20 @@ test("manual assignment activates free plans and leaves paid plans pending payme
   assert.equal(free.statusCode, 200);
   assert.equal(store.subscription.status, "active");
   assert.equal(store.subscription.paymentStatus, "not_required");
+  assert.ok(store.subscription.startDate instanceof Date);
+  const expectedMonthlyEnd = new Date(store.subscription.startDate);
+  const day = expectedMonthlyEnd.getDate();
+  expectedMonthlyEnd.setDate(1);
+  expectedMonthlyEnd.setMonth(expectedMonthlyEnd.getMonth() + 1);
+  expectedMonthlyEnd.setDate(Math.min(day, new Date(expectedMonthlyEnd.getFullYear(), expectedMonthlyEnd.getMonth() + 1, 0).getDate()));
+  assert.equal(store.subscription.endDate.getTime(), expectedMonthlyEnd.getTime());
   plan = { ...plan, name: "Professional", price: 2999 };
   const paid = await invoke({});
   assert.equal(paid.statusCode, 200);
-  assert.equal(store.subscription.status, "pending_payment");
-  assert.equal(store.subscription.paymentStatus, "pending");
-  const unverified = await invoke({ status: "active" });
-  assert.equal(unverified.statusCode, 400);
+  assert.equal(store.subscription.status, "active");
+  assert.equal(store.subscription.paymentStatus, "paid");
+  assert.ok(store.subscription.paymentVerifiedAt instanceof Date);
+  assert.match(paid.body.message, /Subscription is active/);
 });
 
 test("subscription can be deactivated and reactivated only while paid and unexpired", async (t) => {
