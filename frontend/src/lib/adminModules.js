@@ -114,7 +114,7 @@ export const getNavModules = () =>
 export const getPlanModules = () =>
   ADMIN_MODULES.map((m) => ({
     key: m.key,
-    label: m.key === "employees" ? "Employees / Staff" : m.name,
+    label: m.name,
     name: m.name,
     section: getSection(m.section)?.title || m.section,
     sectionId: m.section,

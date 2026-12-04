@@ -96,6 +96,41 @@ test("manual assignment activates free plans and leaves paid plans pending payme
   assert.equal(unverified.statusCode, 400);
 });
 
+test("subscription can be deactivated and reactivated only while paid and unexpired", async (t) => {
+  const originals = { storeFind: Store.findById, activityCreate: SuperAdminActivity.create };
+  t.after(() => { Store.findById = originals.storeFind; SuperAdminActivity.create = originals.activityCreate; });
+  const store = {
+    _id: new mongoose.Types.ObjectId(),
+    store_name: "Toggle Shop",
+    planId: new mongoose.Types.ObjectId(),
+    subscription: { status: "active", paymentStatus: "paid", endDate: new Date(Date.now() + 86400000) },
+    save: async () => {},
+  };
+  Store.findById = async () => store;
+  SuperAdminActivity.create = async () => ({});
+  const invoke = async (action) => {
+    const res = mockRes();
+    await superAdminController.updateSubscription({ params: { id: String(store._id) }, body: { action }, superAdmin: { _id: new mongoose.Types.ObjectId() } }, res);
+    return res;
+  };
+
+  const deactivated = await invoke("deactivate");
+  assert.equal(deactivated.statusCode, 200);
+  assert.equal(store.subscription.status, "suspended");
+  assert.match(deactivated.body.message, /deactivated/);
+
+  const activated = await invoke("activate");
+  assert.equal(activated.statusCode, 200);
+  assert.equal(store.subscription.status, "active");
+  assert.match(activated.body.message, /activated/);
+
+  store.subscription.status = "suspended";
+  store.subscription.endDate = new Date(Date.now() - 86400000);
+  const expired = await invoke("activate");
+  assert.equal(expired.statusCode, 400);
+  assert.equal(store.subscription.status, "suspended");
+});
+
 test("resource limits reject creation at the cap and allow usage below it", async (t) => {
   const originals = { storeFind: Store.findById, planFind: Plan.findById, productCount: Product.countDocuments };
   t.after(() => { Store.findById = originals.storeFind; Plan.findById = originals.planFind; Product.countDocuments = originals.productCount; });

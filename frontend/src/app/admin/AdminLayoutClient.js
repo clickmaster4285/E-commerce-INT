@@ -69,6 +69,7 @@ const PLAN_ROUTE_MODULES = {
   '/admin/messages': 'messages',
   '/admin/subscribers': 'subscribers',
   '/admin/pages': 'pages',
+  '/admin/terms-conditions': 'terms',
 };
 
 const KNOWN_ADMIN_ROUTE_PREFIXES = [

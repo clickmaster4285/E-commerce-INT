@@ -9,7 +9,6 @@ import {
   ClipboardList,
   ContactRound,
   FileText,
-  Globe,
   Infinity as InfinityIcon,
   LayoutDashboard,
   ChevronDown,
@@ -21,6 +20,8 @@ import {
   Users,
 } from "lucide-react";
 import { PLAN_MODULES, modulesFromPlan, modulesToPayload } from "@/lib/planModules";
+import { ADMIN_SECTIONS } from "@/lib/adminModules";
+import { PLAN_MODULE_PARENTS, normalizeModuleDependencies, updateModuleDependencies } from "@/lib/planModuleDependencies";
 import {
   PageHeader,
   Card,
@@ -55,34 +56,16 @@ const BILLING_PHRASE = {
   custom: "on a custom schedule",
 };
 
-const MODULE_GROUPS = [
-  { id: "overview", label: "Overview" },
-  { id: "catalog", label: "Catalog" },
-  { id: "inventory", label: "Inventory", sections: ["operations"], keys: ["manageStock"] },
-  { id: "sales", label: "Sales & Marketing", keys: ["discounts", "coupons", "deals", "banners", "loyalty", "referrals"] },
-  { id: "operations", label: "Operations", sections: ["operations"], keys: ["orders", "chats", "shipping", "pos"] },
-  { id: "purchasing", label: "Purchasing" },
-  { id: "customers", label: "Customers", sections: ["pos"], keys: ["customers", "messages", "subscribers", "leads", "quotes", "invoices"] },
-  { id: "store", label: "Store Management" },
-  { id: "team", label: "Team Management" },
-  { id: "reports", label: "Reports & Analytics", sections: ["finance"], keys: ["finance"] },
-];
+// Render the same sections and module order as the Store Admin sidebar.
+const MODULE_GROUPS = ADMIN_SECTIONS
+  .map((section) => ({
+    id: section.id,
+    label: section.title,
+    modules: PLAN_MODULES.filter((module) => module.sectionId === section.id && module.nav),
+  }))
+  .filter((group) => group.modules.length > 0);
 
-const MODULE_DESCRIPTIONS = {
-  dashboard: "Store activity and key metrics.", brands: "Organize products by brand.", categories: "Manage the product catalog structure.",
-  attributes: "Maintain product options and specifications.", products: "Create and manage store products.", featuredProducts: "Choose products highlighted in the store.",
-  reviews: "Moderate customer product reviews.", discounts: "Create and manage promotions.", coupons: "Issue discount codes to shoppers.", deals: "Schedule special offers.",
-  banners: "Manage storefront promotional banners.", loyalty: "Configure customer rewards.", referrals: "Manage customer referral rewards.", manageStock: "Track stock levels and adjustments.",
-  orders: "Process and manage customer orders.", chats: "Reply to customer conversations.", shipping: "Configure shipping methods and rates.", pos: "Take in-person sales at checkout.",
-  vendors: "Manage product suppliers.", purchaseOrders: "Create supplier purchase orders.", customers: "View and manage customer accounts.", messages: "Read contact form messages.",
-  subscribers: "Manage newsletter subscribers.", leads: "Track sales enquiries.", quotes: "Prepare customer quotations.", invoices: "Issue and manage invoices.",
-  finance: "Review store financial activity.", storeInfo: "Manage store profile and contact details.", terms: "Manage store terms and conditions.",
-  storeEditor: "Customize theme and storefront sections.", pages: "Create custom storefront pages.", employees: "Manage staff accounts and access.", profile: "Update the administrator profile.",
-};
-
-const groupModules = (group) => PLAN_MODULES.filter((module) =>
-  group.keys ? group.keys.includes(module.key) : (group.sections || [group.id]).includes(module.sectionId),
-);
+const groupModules = (group) => group.modules;
 
 /** Limit rows — key matches backend Plan.limits. null on save means unlimited. */
 export const LIMIT_FIELDS = [
@@ -94,13 +77,6 @@ export const LIMIT_FIELDS = [
   { key: "maxQuotes", label: "Quotes", placeholder: "100", icon: FileText },
   { key: "maxInvoices", label: "Invoices", placeholder: "100", icon: Receipt },
 ];
-
-const MODULE_DEPENDENTS = {
-  products: ["featuredProducts", "reviews"],
-  quotes: ["invoices"],
-  storeInfo: ["storeEditor", "pages"],
-};
-const MODULE_PARENTS = Object.fromEntries(Object.entries(MODULE_DEPENDENTS).flatMap(([parent, children]) => children.map((child) => [child, parent])));
 
 const emptyLimits = () => {
   const out = {};
@@ -120,10 +96,9 @@ const EMPTY = {
   billingInterval: "monthly",
   currency: "PKR",
   ...emptyLimits(),
-  customDomain: false,
   trialDays: "0",
   setupFee: "0",
-  modules: Object.fromEntries(PLAN_MODULES.map((m) => [m.key, { enabled: m.key === "dashboard" || m.key === "storeEditor", unlimited: true, limit: "" }])),
+  modules: normalizeModuleDependencies(Object.fromEntries(PLAN_MODULES.map((m) => [m.key, { enabled: m.key === "dashboard" || m.key === "storeEditor", unlimited: true, limit: "" }]))),
 };
 
 const fromPlan = (plan) => {
@@ -146,7 +121,6 @@ const fromPlan = (plan) => {
     billingInterval: ["monthly", "yearly"].includes(plan.billingInterval) ? plan.billingInterval : "monthly",
     currency: plan.currency || "PKR",
     ...limits,
-    customDomain: Boolean(plan.features?.customDomain),
     trialDays: String(plan.trialDays ?? 0),
     setupFee: String(plan.setupFee ?? 0),
     modules,
@@ -228,19 +202,7 @@ export default function PlanForm({ plan = null }) {
   };
 
   const applyModuleSelection = (keys, enabled) => {
-    const selected = new Set(keys);
-    const dependents = [...selected].flatMap((key) => MODULE_DEPENDENTS[key] || []).filter((key) => !selected.has(key) && form.modules[key]?.enabled);
-    if (!enabled && dependents.length && typeof window !== "undefined") {
-      const names = dependents.map((key) => PLAN_MODULES.find((module) => module.key === key)?.name || key).join(", ");
-      if (!window.confirm(`Disabling this module will also disable ${names}. Continue?`)) return;
-    }
-    const next = { ...form.modules };
-    for (const key of keys) {
-      next[key] = { ...(next[key] || {}), enabled };
-      const parentKey = MODULE_PARENTS[key];
-      if (enabled && parentKey) next[parentKey] = { ...(next[parentKey] || {}), enabled: true };
-      if (!enabled) for (const child of MODULE_DEPENDENTS[key] || []) next[child] = { ...(next[child] || {}), enabled: false };
-    }
+    const next = updateModuleDependencies(form.modules, keys, enabled);
     setForm((current) => ({ ...current, modules: next }));
   };
 
@@ -323,7 +285,7 @@ export default function PlanForm({ plan = null }) {
       features: {
         pos: form.modules.pos?.enabled !== false,
         storeEditor: form.modules.storeEditor?.enabled !== false,
-        customDomain: form.customDomain,
+        customDomain: false,
       },
       modules: modulesToPayload(form.modules),
       trialDays: lifetime || price === 0 ? 0 : (Number(form.trialDays) || 0),
@@ -421,7 +383,10 @@ export default function PlanForm({ plan = null }) {
             <CardHeader title="Module access" description={`${enabledModules.length} of ${PLAN_MODULES.length} modules enabled`} icon={LayoutDashboard} action={<div className="flex gap-3"><button type="button" className="text-xs font-semibold text-accent" onClick={() => applyModuleSelection(PLAN_MODULES.map((module) => module.key), true)}>Enable all</button><button type="button" className="text-xs font-semibold text-fg-muted" onClick={() => applyModuleSelection(PLAN_MODULES.map((module) => module.key), false)}>Disable all</button></div>} />
             <CardBody className="space-y-2 p-3">
               {MODULE_GROUPS.map((group) => {
-                const rows = groupModules(group);
+                const rows = groupModules(group).filter((module) => {
+                  const parentKey = PLAN_MODULE_PARENTS[module.key];
+                  return !parentKey || form.modules[parentKey]?.enabled !== false;
+                });
                 const selectedCount = rows.filter((module) => form.modules[module.key]?.enabled !== false).length;
                 if (!rows.length) return null;
                 return <div key={group.id} className="rounded-lg border border-line">
@@ -432,10 +397,9 @@ export default function PlanForm({ plan = null }) {
                         <span className="min-w-0 flex-1 text-[13px] font-semibold text-fg">{group.label}</span><span className="text-xs tabular-nums text-fg-muted">{selectedCount}/{rows.length}</span>
                       </summary>
                     <div className="grid gap-1 border-t border-line p-2 md:grid-cols-2">{rows.map((module) => {
-                    const parentOff = Boolean(MODULE_PARENTS[module.key] && form.modules[MODULE_PARENTS[module.key]]?.enabled === false);
-                    return <div key={module.key} className="flex min-w-0 items-center gap-3 rounded-md px-2 py-2 hover:bg-subtle">
-                      <span className="min-w-0 flex-1"><span className="block text-[12.5px] font-medium text-fg">{module.label}</span><span className="block text-[11px] leading-4 text-fg-muted">{MODULE_DESCRIPTIONS[module.key] || "Store admin workspace access."}</span></span>
-                      <Switch checked={form.modules[module.key]?.enabled !== false} disabled={parentOff} label={`${module.label} access`} onChange={(enabled) => applyModuleSelection([module.key], enabled)} />
+                    return <div key={module.key} className="flex min-w-0 items-center gap-3 rounded-md py-2 pl-5 pr-2 hover:bg-subtle">
+                      <span className="min-w-0 flex-1"><span className="block text-[12.5px] font-medium text-fg">{module.name}</span></span>
+                      <Switch checked={form.modules[module.key]?.enabled !== false} label={`${module.label} access`} onChange={(enabled) => applyModuleSelection([module.key], enabled)} />
                     </div>;
                     })}</div>
                     </details>
@@ -446,12 +410,6 @@ export default function PlanForm({ plan = null }) {
             </CardBody>
           </Card>
 
-          <Card>
-            <CardHeader title="Additional features" description="Plan capabilities that are not separate admin modules." icon={Globe} />
-            <div className="divide-y divide-line">
-              <FeatureRow title="Custom domain" description="Let stores connect and verify their own domain." checked={form.customDomain} onChange={(enabled) => update("customDomain", enabled)} />
-            </div>
-          </Card>
         </div>
 
         <aside className="order-first xl:order-last xl:sticky xl:top-4">
@@ -459,7 +417,7 @@ export default function PlanForm({ plan = null }) {
             <div className="border-b border-line px-4 py-4"><p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-muted">Live plan summary</p><h2 className="mt-1 truncate text-[17px] font-semibold tracking-tight text-fg">{form.name.trim() || "Untitled plan"}</h2><div className="mt-3 flex items-end justify-between gap-2"><p className="text-[24px] font-semibold leading-none tracking-tight tabular-nums text-fg">{moneyLabel(form.price, form.currency)}</p><StatusBadge value={form.status} /></div><p className="mt-1.5 text-xs text-fg-muted">{resolvedIntervalLabel}{!lifetime && Number(form.trialDays) > 0 ? ` · ${form.trialDays}-day trial` : ""}</p>{Number(form.setupFee) > 0 && <p className="mt-1 text-[11px] text-fg-muted">{moneyLabel(form.setupFee, form.currency)} one-time setup fee</p>}</div>
             <div className="border-b border-line px-4 py-3"><div className="flex items-center justify-between"><h3 className="text-xs font-semibold text-fg">Resource limits</h3><span className="text-[11px] text-fg-muted">{cappedCount} limited</span></div><ul className="mt-2 space-y-1.5">{LIMIT_FIELDS.map(({ key, label }) => <li key={key} className="flex justify-between gap-3 text-[11.5px]"><span className="truncate text-fg-muted">{label}</span><span className="shrink-0 font-medium tabular-nums text-fg">{form[`${key}Unlimited`] ? "Unlimited" : (form[key] || "—")}</span></li>)}</ul></div>
             <div className="border-b border-line px-4 py-3"><h3 className="text-xs font-semibold text-fg">Included access</h3><p className="mt-1 text-[11.5px] text-fg-muted">{enabledModules.length} of {PLAN_MODULES.length} modules</p><div className="mt-2 flex flex-wrap gap-1">{MODULE_GROUPS.map((group) => { const count = groupModules(group).filter((module) => form.modules[module.key]?.enabled !== false).length; return count ? <Badge key={group.id} tone="neutral" dot={false} className="text-[10px]">{group.label} · {count}</Badge> : null; })}</div><details className="mt-2"><summary className="cursor-pointer text-[11px] font-semibold text-accent">View enabled modules</summary><p className="mt-1.5 text-[11px] leading-5 text-fg-muted">{enabledModules.map((module) => module.label).join(", ") || "No modules enabled"}</p></details></div>
-            <div className="px-4 py-3"><h3 className="text-xs font-semibold text-fg">Additional features</h3><p className="mt-1 text-[11.5px] text-fg-muted">{form.customDomain ? "Custom domain" : "None enabled"}</p><p className="mt-2 text-[11px] text-fg-muted">{form.publicDescription || "Stores receive the selected modules and limits when assigned this plan."}</p></div>
+            <div className="px-4 py-3"><p className="text-[11px] text-fg-muted">{form.publicDescription || "Stores receive the selected modules and limits when assigned this plan."}</p></div>
           </Card>
         </aside>
       </div>
@@ -526,8 +484,4 @@ function Switch({ checked, disabled = false, label, onChange }) {
     <span className="block h-5 w-9 rounded-full bg-subtle ring-1 ring-line-strong transition-colors peer-checked:bg-accent peer-checked:ring-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card" />
     <span className="pointer-events-none absolute start-0.5 top-0.5 size-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4 rtl:peer-checked:-translate-x-4" />
   </label>;
-}
-
-function FeatureRow({ title, description, checked, onChange }) {
-  return <div className="flex items-center gap-3 px-4 py-3"><span className="min-w-0 flex-1"><span className="block text-[13px] font-medium text-fg">{title}</span><span className="block text-[11.5px] text-fg-muted">{description}</span></span><Switch checked={checked} label={title} onChange={onChange} /></div>;
 }

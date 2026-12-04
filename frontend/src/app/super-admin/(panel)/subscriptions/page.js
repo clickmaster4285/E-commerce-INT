@@ -46,13 +46,6 @@ export default function SubscriptionsPage() {
       action.mutate({ storeId: row.id, action: "record_payment", paymentVerified: true, paymentReference: paymentReference.trim() });
     } });
   };
-  const renew = (row) => {
-    const paid = Number(row.subscription?.price ?? row.plan?.price) > 0;
-    showSubscriptionActionToast({ title: `Renew subscription · ${row.storeName}`, description: paid ? "Enter the received renewal payment reference to continue." : "This free subscription will be renewed.", inputLabel: paid ? "Renewal payment reference" : undefined, confirmLabel: "Renew subscription", onConfirm: (paymentReference) => {
-      if (paid && !paymentReference.trim()) return toast.error("Enter the received renewal payment reference.");
-      action.mutate({ storeId: row.id, action: "renew", paymentVerified: paid, paymentReference: paid ? paymentReference.trim() : "free-renewal" });
-    } });
-  };
   const extend = (row) => {
     showSubscriptionActionToast({ title: `Extend subscription · ${row.storeName}`, description: "Choose how many days to add to the current expiry date (1–3650).", inputLabel: "Days to extend", initialValue: "30", inputType: "number", confirmLabel: "Extend expiry", onConfirm: (value) => {
       const days = Number(value);
@@ -61,14 +54,17 @@ export default function SubscriptionsPage() {
     } });
   };
   const confirmStatusAction = (row, actionName) => {
-    const label = `${actionName[0].toUpperCase()}${actionName.slice(1)} subscription`;
-    showSubscriptionActionToast({ title: `${label} · ${row.storeName}`, description: actionName === "cancel" ? "This will cancel the store’s current subscription." : `This will ${actionName} the store’s current subscription.`, confirmLabel: label, danger: actionName === "cancel" || actionName === "suspend", onConfirm: () => action.mutate({ storeId: row.id, action: actionName }) });
+    const label = actionName === "activate" ? "Activate subscription" : "Deactivate subscription";
+    const description = actionName === "activate"
+      ? "Restore access for this paid, unexpired subscription?"
+      : "Temporarily turn off access for this subscription? You can activate it again later.";
+    showSubscriptionActionToast({ title: `${label} · ${row.storeName}`, description, confirmLabel: label, onConfirm: () => action.mutate({ storeId: row.id, action: actionName }) });
   };
 
   const filterChange = (key, value) => setFilters((current) => ({ ...current, [key]: value, page: 1 }));
 
   return <div className="space-y-4">
-    <PageHeader title="Store Subscriptions" description="Assign plans, monitor subscription status and manage renewals for all stores." actions={<><Button variant="primary" href="/super-admin/subscriptions/assign">Assign Plan</Button><Button variant="secondary" icon={RefreshCw} onClick={() => { qc.invalidateQueries({ queryKey: ["superadmin-subscriptions"] }); qc.invalidateQueries({ queryKey: ["superadmin-plans"] }); }}>Refresh</Button></>} />
+    <PageHeader title="Store Subscriptions" description="Assign plans, review payments, and manage subscription access for all stores." actions={<><Button variant="primary" href="/super-admin/subscriptions/assign">Assign Plan</Button><Button variant="secondary" icon={RefreshCw} onClick={() => { qc.invalidateQueries({ queryKey: ["superadmin-subscriptions"] }); qc.invalidateQueries({ queryKey: ["superadmin-plans"] }); }}>Refresh</Button></>} />
 
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{[["Total subscriptions", summary.total ?? "—"], ["Active subscriptions", summary.active ?? "—"], ["Expiring soon", summary.expiringSoon ?? "—"], ["Pending payments", summary.pendingPayment ?? "—"], ["Verified recurring revenue", recurringValue]].map(([label, value]) => <Card key={label} className="min-h-[88px]"><CardBody className="p-4"><p className="text-xs text-fg-muted">{label}</p><p className="mt-1 text-xl font-semibold leading-6 text-fg">{value}</p>{label === "Verified recurring revenue" && <p className="mt-0.5 text-[10px] text-fg-muted">Monthly equivalent · grouped by currency</p>}</CardBody></Card>)}</div>
 
@@ -89,12 +85,11 @@ export default function SubscriptionsPage() {
           const actionItems = [
             { label: "View details", href: `/super-admin/subscriptions/${row.id}` },
             { label: "Change plan", href: `/super-admin/subscriptions/assign?storeId=${row.id}` },
-            { label: "Renew subscription", onClick: () => renew(row), disabled: ["cancelled", "suspended"].includes(subStatus) },
             { label: "Extend expiry", onClick: () => extend(row), disabled: !row.subscription?.endDate || (Number(row.subscription?.price) > 0 && payStatus !== "paid" && subStatus !== "trial"), hint: "Verify payment before extending this paid subscription." },
             ...(payStatus === "pending" || payStatus === "failed" ? [{ label: "Record payment", onClick: () => recordPayment(row) }] : []),
             { separator: true },
-            ...(subStatus === "active" || subStatus === "expiring_soon" || subStatus === "trial" ? [{ label: "Suspend", onClick: () => confirmStatusAction(row, "suspend") }] : []),
-            ...(["suspended", "pending_payment", "expired"].includes(subStatus) && (payStatus === "paid" || payStatus === "not_required") ? [{ label: "Reactivate", onClick: () => confirmStatusAction(row, "reactivate") }] : []),
+            ...(subStatus === "active" || subStatus === "expiring_soon" || subStatus === "trial" ? [{ label: "Deactivate subscription", onClick: () => confirmStatusAction(row, "deactivate") }] : []),
+            ...(subStatus === "suspended" && (payStatus === "paid" || payStatus === "not_required") && (!row.subscription?.endDate || new Date(row.subscription.endDate) > new Date()) ? [{ label: "Activate subscription", onClick: () => confirmStatusAction(row, "activate") }] : []),
             ...(!["cancelled", "expired"].includes(subStatus) ? [{ label: "Cancel subscription", tone: "danger", onClick: () => confirmStatusAction(row, "cancel") }] : []),
           ];
           return <tr key={row.id} className="hover:bg-subtle/60"><td className="px-3 py-3"><Link href={`/super-admin/subscriptions/${row.id}`} className="font-semibold text-accent hover:underline">{row.storeName}</Link><p className="text-[11px] text-fg-muted">{row.ownerEmail || row.email}</p></td><td className="px-3 py-3"><span className="font-medium text-fg">{row.plan?.name || "—"}</span><p className="text-[11px] text-fg-muted">{row.subscription?.billingInterval || row.plan?.billingInterval || "—"}</p></td><td className="px-3 py-3 whitespace-nowrap">{money(row.subscription ? { price: row.subscription.price, currency: row.subscription.currency } : row.plan)}</td><td className="px-3 py-3">{row.subscription?.billingInterval || row.plan?.billingInterval || "—"}</td><td className="px-3 py-3 whitespace-nowrap text-xs">{dateLabel(row.subscription?.startDate)}</td><td className="px-3 py-3 whitespace-nowrap text-xs">{dateLabel(row.subscription?.endDate)}</td><td className="px-3 py-3"><Badge tone={paymentTone(payStatus)} dot={false}>{paymentLabel(payStatus)}</Badge></td><td className="px-3 py-3"><StatusBadge value={subStatus} /></td><td className="px-3 py-3"><DropdownMenu label={`Actions for ${row.storeName}`} items={actionItems} /></td></tr>;

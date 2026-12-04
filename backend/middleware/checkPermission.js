@@ -34,6 +34,8 @@ const routeModuleKey = (req, fallback) => {
     ["/newsletter", "subscribers"], ["/contact", "messages"], ["/chats", "chats"],
     ["/coupons", "coupons"], ["/deals", "deals"], ["/banners", "banners"],
     ["/pages", "pages"], ["/theme", "storeEditor"], ["/pos", "pos"],
+    ["/toggle-featured", "featuredProducts"], ["/bulk-featured", "featuredProducts"],
+    ["/terms-conditions", "terms"],
     ["/products", "products"], ["/brands", "brands"], ["/categories", "categories"],
     ["/attributes", "attributes"], ["/reviews", "reviews"], ["/stock", "manageStock"],
     ["/orders", "orders"], ["/discounts", "discounts"], ["/quotes", "quotes"],
@@ -94,7 +96,9 @@ const requirePermission = (permissionKey, { mode = "denyFalse", message } = {}) 
         const subscriptionBlocked = (state.status && ["expired", "suspended", "cancelled", "pending_payment"].includes(state.status)) || expired;
         if (subscriptionBlocked) return res.status(403).json({ success: false, code: "SUBSCRIPTION_INACTIVE", message: "This subscription is inactive. Contact the store owner or platform administrator." });
         const moduleAliases = { order: "orders", attribute: "attributes", store: "storeInfo", storeEditor: "storeEditor", featuredProducts: "featuredProducts", employees: "employees", finance: "finance", loyalty: "loyalty", customers: "customers", discounts: "discounts", leads: "leads", quotes: "quotes", invoices: "invoices", purchaseOrders: "purchaseOrders", manageStock: "manageStock", products: "products", brands: "brands", categories: "categories", banners: "banners", shipping: "shipping", vendors: "vendors", pos: "pos" };
-        const moduleKey = routeModuleKey(req, moduleAliases[permissionKey] || (permissionKey === "orders" ? "orders" : permissionKey));
+        const termsFields = ["terms_conditions", "quote_terms_conditions", "invoice_terms_conditions", "quote_terms_translations", "invoice_terms_translations"];
+        const isTermsUpdate = permissionKey === "store" && req.method !== "GET" && termsFields.some((field) => Object.prototype.hasOwnProperty.call(req.body || {}, field));
+        const moduleKey = isTermsUpdate ? "terms" : routeModuleKey(req, moduleAliases[permissionKey] || (permissionKey === "orders" ? "orders" : permissionKey));
         const module = plan.modules?.[moduleKey];
         if (module?.enabled === false || ((moduleKey === "pos" || moduleKey === "storeEditor") && plan.features?.[moduleKey] === false)) return res.status(403).json({ success: false, code: "PLAN_MODULE_DISABLED", module: moduleKey, message: `Your plan does not include ${moduleKey}.` });
       }

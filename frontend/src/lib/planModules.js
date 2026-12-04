@@ -2,6 +2,7 @@
  * Plan helpers — module catalog lives in adminModules.js (shared with sidebar).
  */
 import { getPlanModules, getPlanSections } from "@/lib/adminModules";
+import { normalizeModuleDependencies } from "@/lib/planModuleDependencies";
 
 export const PLAN_MODULES = getPlanModules();
 export const MODULE_SECTIONS = getPlanSections();
@@ -37,13 +38,14 @@ export const modulesFromPlan = (plan) => {
       limit: m.countable && entry.limit != null ? String(entry.limit) : "",
     };
   }
-  return out;
+  return normalizeModuleDependencies(out);
 };
 
 export const modulesToPayload = (state) => {
   const out = {};
+  const normalized = normalizeModuleDependencies(state);
   for (const m of PLAN_MODULES) {
-    const row = state[m.key] || { enabled: true, unlimited: true, limit: "" };
+    const row = normalized[m.key] || { enabled: true, unlimited: true, limit: "" };
     out[m.key] = {
       enabled: row.enabled !== false,
       limit: m.countable && !row.unlimited && row.limit !== "" ? Number(row.limit) : null,

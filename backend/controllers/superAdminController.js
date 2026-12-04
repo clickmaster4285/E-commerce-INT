@@ -31,6 +31,7 @@ const { pushStoreActivity, getChanges } = require("../utils/activityHelper");
 // approveRequest aur createSellerStore dono ko chahiye (pehle sirf createSellerStore ke andar tha → approve par ReferenceError)
 const { uniqueUsername } = require("../utils/username");
 const { withTx, TxAbort } = require("../utils/tx");
+const { validatePlanModuleDependencies } = require("../utils/planModuleDependencies");
 
 // Best-effort seller notification — delivery failure must never reverse a decision
 const notifySeller = async (sendFn, payload, action, entityId) => {
@@ -1957,6 +1958,8 @@ const parsePlanBody = async (body, { forUpdate = false, existing = null } = {}) 
       modules[key] = { enabled: entry.enabled, limit };
     }
   }
+  const moduleDependencyError = validatePlanModuleDependencies(modules);
+  if (moduleDependencyError) errors.modules = moduleDependencyError;
 
   const limitsIn = body?.limits || {};
   const limits = {};
@@ -2341,25 +2344,17 @@ const getSubscriptionDetail = async (req, res) => {
 
 const assignStorePlan = async (req, res) => {
   try {
-    const { planId, startDate, endDate, status: requestedStatus, paymentStatus, paymentReference = "", internalNotes = "", paymentVerified = false } = req.body || {};
+    const { planId, endDate, paymentReference = "", internalNotes = "" } = req.body || {};
     if (!/^[a-f\d]{24}$/i.test(String(planId || ""))) return res.status(400).json({ success: false, message: "Choose a valid plan." });
     const [store, plan] = await Promise.all([Store.findById(req.params.id), Plan.findById(planId)]);
     if (!store || store.is_deleted) return res.status(404).json({ success: false, message: "Store not found." });
     if (!plan || plan.status !== "active") return res.status(400).json({ success: false, message: "Choose an active plan." });
-    const starts = startDate ? new Date(startDate) : new Date();
-    if (!Number.isFinite(starts.getTime())) return res.status(400).json({ success: false, message: "Invalid start date." });
-    const ends = endDate ? new Date(endDate) : addBillingInterval(starts, plan.billingInterval);
+    const starts = new Date();
+    const ends = plan.billingInterval === "custom" && endDate ? new Date(endDate) : addBillingInterval(starts, plan.billingInterval);
     if (plan.billingInterval === "custom" && !endDate) return res.status(400).json({ success: false, message: "A custom billing interval requires an end date." });
     if (ends && (!Number.isFinite(ends.getTime()) || ends <= starts)) return res.status(400).json({ success: false, message: "End date must be after the start date." });
-    const allowed = ["active", "trial", "pending_payment"];
-    const nextStatus = allowed.includes(requestedStatus) ? requestedStatus : (plan.price > 0 ? "pending_payment" : "active");
-    let nextPayment = plan.price === 0 ? "not_required" : "pending";
-    if (paymentStatus === "paid") {
-      if (paymentVerified !== true || !String(paymentReference).trim()) return res.status(400).json({ success: false, message: "A verified payment and payment reference are required." });
-      nextPayment = "paid";
-    } else if (["pending", "failed"].includes(paymentStatus) && plan.price > 0) nextPayment = paymentStatus;
-    if (nextStatus === "active" && plan.price > 0 && nextPayment !== "paid") return res.status(400).json({ success: false, message: "Paid plans require verified payment before activation." });
-    if (nextStatus === "trial" && !(plan.trialDays > 0)) return res.status(400).json({ success: false, message: "This plan has no trial period configured." });
+    const nextStatus = "active";
+    const nextPayment = plan.price > 0 ? "paid" : "not_required";
     const priorPlanId = store.planId;
     store.planId = plan._id;
     store.subscription = {
@@ -2372,13 +2367,14 @@ const assignStorePlan = async (req, res) => {
       paymentStatus: nextPayment,
       paymentVerifiedAt: nextPayment === "paid" ? new Date() : null,
       paymentReference: String(paymentReference).trim().slice(0, 160),
+      paymentSource: "manual",
       internalNotes: String(internalNotes).slice(0, 2000),
       assignedAt: new Date(),
       assignedBy: req.superAdmin?._id || null,
     };
     await store.save();
     await logActivity({ action: priorPlanId ? `Subscription changed: ${store.store_name}` : `Plan assigned: ${store.store_name}`, actor: req.superAdmin, entityType: "store", entityId: String(store._id), details: { storeName: store.store_name, previousPlanId: priorPlanId ? String(priorPlanId) : "", planId: String(plan._id), planName: plan.name, status: nextStatus, paymentStatus: nextPayment, endDate: store.subscription.endDate?.toISOString?.() || "" } });
-    return res.json({ success: true, message: `${plan.name} assigned to ${store.store_name}.`, data: { storeId: store._id, plan: publicPlan(plan.toObject()), subscription: store.subscription } });
+    return res.json({ success: true, message: `${plan.name} assigned to ${store.store_name}. Subscription is active.`, data: { storeId: store._id, plan: publicPlan(plan.toObject()), subscription: store.subscription } });
   } catch (error) { return res.status(500).json({ success: false, message: "Failed to assign plan." }); }
 };
 
@@ -2388,10 +2384,14 @@ const updateSubscription = async (req, res) => {
     const store = await Store.findById(req.params.id);
     if (!store || !store.planId) return res.status(404).json({ success: false, message: "Subscription not found." });
     const before = store.subscription?.status || "pending_payment";
-    if (action === "suspend") store.subscription.status = "suspended";
-    else if (action === "reactivate") {
+    if (action === "deactivate" || action === "suspend") {
+      if (!["active", "trial"].includes(before)) return res.status(400).json({ success: false, message: "Only an active subscription can be deactivated." });
+      store.subscription.status = "suspended";
+    } else if (action === "activate" || action === "reactivate") {
+      if (before !== "suspended") return res.status(400).json({ success: false, message: "Only a deactivated subscription can be activated." });
       if (store.subscription?.paymentStatus !== "paid" && store.subscription?.paymentStatus !== "not_required") return res.status(400).json({ success: false, message: "Verify payment before reactivating this paid subscription." });
-      store.subscription.status = store.subscription.endDate && store.subscription.endDate < new Date() ? "expired" : "active";
+      if (store.subscription.endDate && store.subscription.endDate <= new Date()) return res.status(400).json({ success: false, message: "This subscription has expired. Extend its expiry before activating it." });
+      store.subscription.status = "active";
     } else if (action === "cancel") store.subscription.status = "cancelled";
     else if (action === "renew") {
       const plan = await Plan.findById(store.planId);
@@ -2427,7 +2427,8 @@ const updateSubscription = async (req, res) => {
     } else return res.status(400).json({ success: false, message: "Unsupported subscription action." });
     await store.save();
     await logActivity({ action: `Subscription ${action}: ${store.store_name}`, actor: req.superAdmin, entityType: "store", entityId: String(store._id), details: { storeName: store.store_name, previous: before, next: store.subscription.status, action } });
-    return res.json({ success: true, message: `Subscription ${action} completed.`, data: store.subscription });
+    const actionLabel = action === "activate" || action === "reactivate" ? "activated" : action === "deactivate" || action === "suspend" ? "deactivated" : action === "renew" ? "renewed" : action === "extend" ? "expiry extended" : action === "cancel" ? "cancelled" : "updated";
+    return res.json({ success: true, message: `Subscription ${actionLabel}.`, data: store.subscription });
   } catch (error) { return res.status(500).json({ success: false, message: "Failed to update subscription." }); }
 };
 
