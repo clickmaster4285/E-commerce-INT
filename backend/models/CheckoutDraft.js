@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+const tenantScope = require("../utils/tenantScopePlugin");
+const { cartItemSchema, maxItemsValidator } = require("./shared/cartItemSchema");
 
 const checkoutDraftSchema = new mongoose.Schema(
   {
@@ -6,7 +8,6 @@ const checkoutDraftSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      unique: true,
       index: true,
     },
     drafts: [
@@ -18,7 +19,7 @@ const checkoutDraftSchema = new mongoose.Schema(
         paymentMethod: { type: String, default: "cod" },
         saved: { type: Boolean, default: false },
         status: { type: String, enum: ["active", "completed"], default: "active", index: true },
-        items: { type: mongoose.Schema.Types.Mixed, default: [] },
+        items: { type: [cartItemSchema], default: [], validate: maxItemsValidator },
         subtotal: { type: Number },
         shipping: { type: Number },
         tax: { type: Number },
@@ -31,5 +32,10 @@ const checkoutDraftSchema = new mongoose.Schema(
   },
   { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
 );
+
+
+// ── Multi-tenant ──
+checkoutDraftSchema.plugin(tenantScope); // har store ka data alag (storeId)
+checkoutDraftSchema.index({ storeId: 1, user_id: 1 }, { unique: true }); // unique per store
 
 module.exports = mongoose.model("CheckoutDraft", checkoutDraftSchema);

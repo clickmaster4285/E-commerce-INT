@@ -1,6 +1,7 @@
 "use client";
 
 import FallbackImage from "@/components/common/FallbackImage";
+import { isAdminRole, roleLabel } from "@/lib/roles";
 import React, { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
@@ -62,6 +63,7 @@ const ALLOWED_PERMISSIONS = {
   products: { label: "Products", default: true },
   featuredProducts: { label: "Featured Products", default: true },
   reviews: { label: "Reviews", default: true },
+  loyalty: { label: "Loyalty", default: false },
   brands: { label: "Brands", default: true },
   categories: { label: "Categories", default: true },
   discounts: { label: "Discounts", default: true },
@@ -132,31 +134,23 @@ function DepartmentDropdown({ value, onChange, disabled }) {
   const [inputValue, setInputValue] = useState(value || "");
   const [isOpen, setIsOpen] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
-  const [filteredOptions, setFilteredOptions] = useState(
-    PREDEFINED_DEPARTMENTS
-  );
-
   const containerRef = useRef(null);
   const inputRef = useRef(null);
 
-  useEffect(() => {
-    if (value !== undefined) {
-      setInputValue(value || "");
-    }
-  }, [value]);
+  // External value change sync (render ke dauran adjust)
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    if (value !== undefined) setInputValue(value || "");
+  }
 
-  useEffect(() => {
-    if (!inputValue.trim()) {
-      setFilteredOptions(PREDEFINED_DEPARTMENTS);
-    } else {
-      setFilteredOptions(
-        PREDEFINED_DEPARTMENTS.filter((d) =>
-          d.toLowerCase().includes(inputValue.toLowerCase()) ||
-          employeeDepartmentLabel(d, t).toLowerCase().includes(inputValue.toLowerCase())
-        )
+  // Derive: filtered options input se nikalte hain
+  const filteredOptions = !inputValue.trim()
+    ? PREDEFINED_DEPARTMENTS
+    : PREDEFINED_DEPARTMENTS.filter((d) =>
+        d.toLowerCase().includes(inputValue.toLowerCase()) ||
+        employeeDepartmentLabel(d, t).toLowerCase().includes(inputValue.toLowerCase())
       );
-    }
-  }, [inputValue, t]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -333,22 +327,25 @@ function EmployeeOverview({
     setShowPermissionsModal(true);
   };
 
+  // Date.now() render me impure hai — mount par ek baar capture
+  const [renderedAt] = useState(() => Date.now());
   const relativeTime = (ts) => {
     if (!ts) return "";
-    const minutes = Math.floor((Date.now() - new Date(ts).getTime()) / 60000);
+    const minutes = Math.floor((renderedAt - new Date(ts).getTime()) / 60000);
     if (minutes < 1) return t("admin.employees.detail.justNow");
     if (minutes < 60) return t("admin.employees.detail.minutesAgo", { mins: minutes });
     if (minutes < 1440) return t("admin.employees.detail.hoursAgo", { hours: Math.floor(minutes / 60) });
     return t("admin.employees.detail.daysAgo", { days: Math.floor(minutes / 1440) });
   };
 
+  const isAdminEmployee = isAdminRole(role);
+
   const infoItems = [
     [t("admin.employees.form.fullName"), name, User],
     [t("admin.employees.form.username"), email.split("@")[0], IdCard],
     [t("admin.profile.email"), email, Mail],
     [t("admin.profile.phone"), phone || "—", Phone],
-    [t("admin.employees.form.departmentPlaceholder"), department, Layers],
-    [t("admin.employees.detail.employeeCode"), empId, Tag],
+    ...(isAdminEmployee ? [] : [[t("admin.employees.form.departmentPlaceholder"), department, Layers], [t("admin.employees.detail.employeeCode"), empId, Tag]]),
     [t("admin.employees.detail.joinedAt"), joinDate, Clock],
   ];
 
@@ -393,7 +390,7 @@ function EmployeeOverview({
           >
             <button
               onClick={() => router.push("/admin/employees")}
-              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 font-medium transition-colors hover:bg-[var(--bg-tertiary)]"
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 font-medium transition-colors hover:bg-subtle"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> {t("admin.employees.title")}
             </button>
@@ -471,12 +468,12 @@ function EmployeeOverview({
                   <StatusBadge status={status} />
                   {role && role !== "staff" && (
                     <span className="badge badge-neutral capitalize">
-                      {role === "admin" ? (
+                      {isAdminRole(role) ? (
                         <ShieldCheck className="h-3 w-3" />
                       ) : (
                         <Briefcase className="h-3 w-3" />
                       )}
-                      {role}
+                      {roleLabel(role)}
                     </span>
                   )}
                 </div>
@@ -503,7 +500,7 @@ function EmployeeOverview({
                     </span>
                   )}
 
-                  {department && department !== "Not assigned" && (
+                  {!isAdminEmployee && department && department !== "Not assigned" && (
                     <span
                       className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 font-medium"
                       style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
@@ -546,8 +543,7 @@ function EmployeeOverview({
               }}
             >
               {[
-                [t("admin.employees.detail.employeeCode"), empId, IdCard],
-                [t("admin.employees.form.department"), employeeDepartmentLabel(department, t), Layers],
+                ...(isAdminEmployee ? [] : [[t("admin.employees.detail.employeeCode"), empId, IdCard], [t("admin.employees.form.department"), employeeDepartmentLabel(department, t), Layers]]),
                 [t("admin.employees.detail.joinedAt"), joinDate, Calendar],
                 [t("admin.employees.detail.accessLevel"), `${enabledCount}/${totalCount}`, ShieldCheck],
               ].map(([label, value, Icon]) => (
@@ -584,6 +580,7 @@ function EmployeeOverview({
       </section>
 
       {/* ============ PERFORMANCE STATS ============ */}
+      {!isAdminEmployee && (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map(({ label, value, icon: Icon, tone, hint }) => {
           const toneStyle = STAT_TONES[tone];
@@ -626,6 +623,7 @@ function EmployeeOverview({
           );
         })}
       </div>
+      )}
 
       {/* ============ MAIN CONTENT GRID ============ */}
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
@@ -851,7 +849,7 @@ function EmployeeOverview({
                       <ActivityIcon category={activity.category} size="sm" />
                     </span>
 
-                    <div className="min-w-0 flex-1 rounded-lg py-1.5 pl-2 pr-1 transition-colors hover:bg-[var(--bg-card-alt)]">
+                    <div className="min-w-0 flex-1 rounded-lg py-1.5 pl-2 pr-1 transition-colors hover:bg-card-alt">
                       <p
                         className="text-[12px] font-semibold leading-snug"
                         style={{ color: "var(--text-primary)" }}
@@ -1079,6 +1077,7 @@ export default function EmployeeDetailPage() {
     products: true,
     featuredProducts: true,
     reviews: true,
+    loyalty: false,
     brands: true,
     categories: true,
     discounts: true,
@@ -1120,8 +1119,7 @@ export default function EmployeeDetailPage() {
 
   // ✅ Jis ko 'employees' permission hai wahi dusre employee ko edit / permission de sakta hai
   // (admin bypass). Khud ki permission change karna waise bhi blocked hai (neeche + backend).
-  const isCurrentAdmin =
-    String(currentUserProfile?.role || "").toLowerCase() === "admin";
+  const isCurrentAdmin = isAdminRole(currentUserProfile?.role);
   const canManageEmployees =
     isCurrentAdmin || currentUserProfile?.permissions?.employees !== false;
   const denyEmployeesAccess = () =>
@@ -2187,7 +2185,7 @@ export default function EmployeeDetailPage() {
                 >
                   {t("admin.employees.detail.editingPermissionsFor")} {" "}
                   for{" "}
-                  <span className="font-semibold text-[var(--text-primary)]">
+                  <span className="font-semibold text-fg">
                     {name}
                   </span>
                 </p>

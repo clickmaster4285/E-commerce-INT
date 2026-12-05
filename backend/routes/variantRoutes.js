@@ -3,16 +3,21 @@ const express = require("express");
 const {
   createVariant,
   getVariants,
+  getVariantPicker,
   getVariantById,
   updateVariant,
   deleteVariant,
   getNextSkuNumber,
+  setCreateProductId,
+  setUpdateProductId,
 } = require("../controllers/variantController");
 
-const Variant = require("../models/Variant");
 
-const authMiddleware = require("../middleware/authMiddleware");
-const { staffPermissionCheck } = require("../middleware/checkPermission");
+
+// Sirf admin/employee session (a_at) — customer token yahan 401
+const authMiddleware = require("../middleware/authMiddleware").requireAdmin;
+const { staffPermissionCheck, checkPermission } = require("../middleware/checkPermission");
+const requireProducts = checkPermission("products");
 
 const {
   productImagesUpload,
@@ -20,42 +25,13 @@ const {
 } = require("../middleware/productImageMiddleware");
 
 const saveProductImages = require("../middleware/saveProductImages");
-const { invalidate } = require("../utils/publicCache");
+const { invalidateOn } = require("../middleware/invalidateOn");
 
 const router = express.Router();
-const dropProductsCache = (req, res, next) => {
-  invalidate("products");
-  next();
-};
+const dropProductsCache = invalidateOn("products"); // 2xx ke BAAD drop
 
 
-// Product ID set for CREATE
-const setCreateProductId = (req, res, next) => {
-  req.productId = req.body.product_id;
-  next();
-};
-
-
-// Product ID find for UPDATE
-const setUpdateProductId = async (req, res, next) => {
-  try {
-    const variant = await Variant.findById(req.params.id);
-
-    if (!variant) {
-      return res.status(404).json({
-        message: "Variant not found",
-      });
-    }
-
-    req.productId = variant.product_id;
-
-    next();
-  } catch (error) {
-    res.status(500).json({
-      message: error.message,
-    });
-  }
-};
+// setCreateProductId / setUpdateProductId ab variantController me hain (§5.1)
 
 
 // CREATE
@@ -63,6 +39,7 @@ router.post(
   "/",
   authMiddleware,
   staffPermissionCheck,
+  requireProducts,
   dropProductsCache,
   productImagesUpload,
   validateProductImages,
@@ -75,7 +52,16 @@ router.get(
   "/next-sku",
   authMiddleware,
   staffPermissionCheck,
+  requireProducts,
   getNextSkuNumber
+);
+
+router.get(
+  "/picker",
+  authMiddleware,
+  staffPermissionCheck,
+  requireProducts,
+  getVariantPicker
 );
 
 // UPDATE
@@ -83,6 +69,7 @@ router.put(
   "/:id",
   authMiddleware,
   staffPermissionCheck,
+  requireProducts,
   dropProductsCache,
   setUpdateProductId,
   productImagesUpload,
@@ -97,6 +84,7 @@ router.delete(
   "/:id",
   authMiddleware,
   staffPermissionCheck,
+  requireProducts,
   dropProductsCache,
   deleteVariant
 );
@@ -107,6 +95,7 @@ router.get(
   "/",
   authMiddleware,
   staffPermissionCheck,
+  requireProducts,
   getVariants
 );
 
@@ -116,6 +105,7 @@ router.get(
   "/:id",
   authMiddleware,
   staffPermissionCheck,
+  requireProducts,
   getVariantById
 );
 

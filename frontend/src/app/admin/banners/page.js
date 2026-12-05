@@ -245,7 +245,7 @@ const FormField = ({ label, required, helpText, children }) => (
 const Input = ({ ...props }) => (
   <input
     {...props}
-    className="w-full h-10 px-3 rounded-md text-sm border outline-none transition-all duration-200 focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] placeholder:text-gray-400"
+    className="w-full h-10 px-3 rounded-md text-sm border outline-none transition-all duration-200 focus:border-accent focus:ring-2 focus:ring-accent-soft placeholder:text-gray-400"
     style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)", color: "var(--text-primary)" }}
   />
 );
@@ -253,7 +253,7 @@ const Input = ({ ...props }) => (
 const Select = ({ children, ...props }) => (
   <select
     {...props}
-    className="w-full h-10 px-3 rounded-md text-sm border outline-none transition-all duration-200 focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)]"
+    className="w-full h-10 px-3 rounded-md text-sm border outline-none transition-all duration-200 focus:border-accent focus:ring-2 focus:ring-accent-soft"
     style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)", color: "var(--text-primary)" }}
   >
     {children}
@@ -263,7 +263,7 @@ const Select = ({ children, ...props }) => (
 const Textarea = ({ ...props }) => (
   <textarea
     {...props}
-    className="w-full px-3 py-2.5 rounded-md text-sm border outline-none transition-all duration-200 focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] placeholder:text-gray-400 resize-none"
+    className="w-full px-3 py-2.5 rounded-md text-sm border outline-none transition-all duration-200 focus:border-accent focus:ring-2 focus:ring-accent-soft placeholder:text-gray-400 resize-none"
     style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)", color: "var(--text-primary)" }}
   />
 );
@@ -414,7 +414,7 @@ const ImageUploadBox = ({ label, file, setFile, preview, required, dimensions })
             <button
               type="button"
               onClick={handleRemove}
-              className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 text-white rounded-full flex items-center justify-center hover:bg-red-600 transition shadow-md border-2 border-[var(--bg-card)]"
+              className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 text-white rounded-full flex items-center justify-center hover:bg-red-600 transition shadow-md border-2 border-card"
               title={t("admin.shared.media.remove")}
             >
               <CloseIcon className="w-3 h-3" />
@@ -476,7 +476,7 @@ const MenuItem = ({ icon, label, onClick, danger, success }) => (
     role="menuitem"
     type="button"
     onClick={(e) => { e.stopPropagation(); onClick(); }}
-    className="w-full px-3 py-2.5 text-left text-[13px] flex items-center gap-2.5 transition hover:bg-[var(--bg-tertiary)]"
+    className="w-full px-3 py-2.5 text-left text-[13px] flex items-center gap-2.5 transition hover:bg-subtle"
     style={{ color: danger ? "var(--danger-text)" : success ? "var(--success-text)" : "var(--text-primary)" }}
   >
     {icon} {label}
@@ -486,6 +486,18 @@ const MenuItem = ({ icon, label, onClick, danger, success }) => (
 // ==========================================
 // MAIN COMPONENT
 // ==========================================
+const SELECT_INPUT_STYLE = { backgroundColor: "var(--bg-card)", border: "1px solid var(--border-color)", color: "var(--text-primary)" };
+const SelectFilter = ({ value, onChange, children }) => (
+  <div className="relative">
+    <select value={value} onChange={onChange} className="appearance-none h-9 w-full sm:w-[160px] pl-3 pr-8 rounded-lg text-[13px] outline-none cursor-pointer transition focus:ring-1 focus:ring-accent-soft" style={SELECT_INPUT_STYLE}>
+      {children}
+    </select>
+    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "var(--text-muted)" }}>
+      <ChevronDownIcon className="w-3.5 h-3.5" />
+    </span>
+  </div>
+);
+
 export default function BannersPage() {
   const { t, locale, dir } = useTranslation();
   const { contentOf, nameOf, productNameOf } = useLocalized();
@@ -558,10 +570,16 @@ export default function BannersPage() {
   }, [isError, error, t]);
 
   // ✅ Sirf current page ke banners aate hain backend se (server paginated)
-  const banners = Array.isArray(paginatedBannersData?.items) ? paginatedBannersData.items : [];
+  const banners = useMemo(
+    () => (Array.isArray(paginatedBannersData?.items) ? paginatedBannersData.items : []),
+    [paginatedBannersData]
+  );
   const bannerCounts = paginatedBannersData?.counts || { total: 0, active: 0, inactive: 0, scheduled: 0, expired: 0, draft: 0 };
   const bannerTypes = Array.isArray(paginatedBannersData?.bannerTypes) ? paginatedBannersData.bannerTypes : [];
-  const usedPositions = Array.isArray(paginatedBannersData?.positions) ? paginatedBannersData.positions : [];
+  const usedPositions = useMemo(
+    () => (Array.isArray(paginatedBannersData?.positions) ? paginatedBannersData.positions : []),
+    [paginatedBannersData]
+  );
   const pagination = paginatedBannersData?.pagination || { total: 0, page: currentPage, limit: itemsPerPage, pages: 1, hasNext: false, hasPrev: false };
   const bannersAlreadyTranslated = locale === "en" || (banners.length > 0 && banners.every((banner) => typeof banner.translations?.title?.[locale] === "string" && banner.translations.title[locale].trim()));
   const bannerTranslationsReady = usePageTranslations({ model: "Banner", records: banners, locale, ready: !isFetching && pagination.page === currentPage, queryKey: bannersQueryKey, queryClient, alreadyTranslated: bannersAlreadyTranslated, fallbackAfterRetries: true });
@@ -855,11 +873,11 @@ export default function BannersPage() {
   // --- End Deal Form State ---
 
   // --- Data Queries ---
-  const { data: productsResponse = [] } = useQuery({ queryKey: ["admin-products"], queryFn: productApi.getAll, staleTime: 60000 });
+  const { data: productsResponse = [] } = useQuery({ queryKey: ["admin-product-options"], queryFn: () => productApi.getOptions({ limit: 50 }), staleTime: 60000 });
   const products = useMemo(() => normalizeArrayResponse(productsResponse), [productsResponse]);
-  const { data: categoriesResponse = [] } = useQuery({ queryKey: ["admin-categories-list"], queryFn: categoryApi.getAll, staleTime: 60000 });
+  const { data: categoriesResponse = [] } = useQuery({ queryKey: ["admin-category-options"], queryFn: () => categoryApi.getOptions(), staleTime: 60000 });
   const categories = useMemo(() => normalizeArrayResponse(categoriesResponse), [categoriesResponse]);
-  const { data: brandsResponse = [] } = useQuery({ queryKey: ["admin-brands-list"], queryFn: brandApi.getAll, staleTime: 60000 });
+  const { data: brandsResponse = [] } = useQuery({ queryKey: ["admin-brands-list"], queryFn: () => brandApi.getOptions(), staleTime: 60000 });
   const brands = useMemo(() => normalizeArrayResponse(brandsResponse), [brandsResponse]);
 
   // ✅ Stats server counts se (poore filtered collection ke — sirf current page
@@ -1094,24 +1112,13 @@ export default function BannersPage() {
   const cardStyle = { backgroundColor: "var(--bg-card)", border: "1px solid var(--border-color)" };
   const inputStyle = { backgroundColor: "var(--bg-card)", border: "1px solid var(--border-color)", color: "var(--text-primary)" };
 
-  const SortHeader = ({ label, sortKey }) => (
+  const renderSortHeader = ({ label, sortKey }) => (
     <th className="px-4 py-3 text-left">
       <button type="button" onClick={() => handleSort(sortKey)} className="inline-flex items-center gap-1 text-[12px] font-semibold uppercase tracking-wider transition hover:opacity-80" style={{ color: sortConfig.key === sortKey ? "var(--text-primary)" : "var(--text-muted)" }}>
         {label}
         <SortIndicator active={sortConfig.key === sortKey} direction={sortConfig.direction} />
       </button>
     </th>
-  );
-
-  const SelectFilter = ({ value, onChange, children }) => (
-    <div className="relative">
-      <select value={value} onChange={onChange} className="appearance-none h-9 w-full sm:w-[160px] pl-3 pr-8 rounded-lg text-[13px] outline-none cursor-pointer transition focus:ring-1 focus:ring-[var(--accent-soft)]" style={inputStyle}>
-        {children}
-      </select>
-      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "var(--text-muted)" }}>
-        <ChevronDownIcon className="w-3.5 h-3.5" />
-      </span>
-    </div>
   );
 
   const ActionButtons = ({ banner }) => {
@@ -1138,7 +1145,7 @@ export default function BannersPage() {
           aria-label={`Actions for ${banner?.title || "banner"}`}
           aria-haspopup="menu"
           aria-expanded={open}
-          className="min-w-[34px] min-h-[34px] p-2 rounded-md transition hover:bg-[var(--bg-tertiary)] flex items-center justify-center"
+          className="min-w-[34px] min-h-[34px] p-2 rounded-md transition hover:bg-subtle flex items-center justify-center"
           style={{ color: "var(--text-secondary)" }}
           title={t("admin.featuredProducts.ui.actions")}
         >
@@ -1261,7 +1268,7 @@ export default function BannersPage() {
               placeholder={t("admin.banners.page.searchPlaceholder")} 
               value={search} 
               onChange={(e) => setSearch(e.target.value)} 
-              className="w-full h-9 pl-9 pr-3 rounded-lg text-[13px] outline-none transition focus:ring-1 focus:ring-[var(--accent-soft)]"
+              className="w-full h-9 pl-9 pr-3 rounded-lg text-[13px] outline-none transition focus:ring-1 focus:ring-accent-soft"
               style={inputStyle} 
             />
           </div>
@@ -1340,11 +1347,11 @@ export default function BannersPage() {
                       <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} className="w-4 h-4 rounded cursor-pointer" style={{ accentColor: "var(--accent)" }} />
                     </th>
                     <th className="px-4 py-3 text-left text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>{t("admin.banners.page.preview")}</th>
-                    <SortHeader label={t("admin.banners.detail.title")} sortKey="title" />
-                    <SortHeader label={t("admin.promotions.ui.generated.d0a3e7f81a98")} sortKey="bannerType" />
-                    <SortHeader label={t("admin.brands.detail.productTableStatus")} sortKey="status" />
+                    {renderSortHeader({ label: t("admin.banners.detail.title"), sortKey: "title" })}
+                    {renderSortHeader({ label: t("admin.promotions.ui.generated.d0a3e7f81a98"), sortKey: "bannerType" })}
+                    {renderSortHeader({ label: t("admin.brands.detail.productTableStatus"), sortKey: "status" })}
                     <th className="px-4 py-3 text-left text-[12px] font-semibold uppercase tracking-wider hidden lg:table-cell" style={{ color: "var(--text-muted)" }}>{t("admin.banners.page.schedule")}</th>
-                    <SortHeader label={t("admin.promotions.ui.generated.1478c028a167")} sortKey="position" />
+                    {renderSortHeader({ label: t("admin.promotions.ui.generated.1478c028a167"), sortKey: "position" })}
                     <th className="px-4 py-3 text-right text-[12px] font-semibold uppercase tracking-wider whitespace-nowrap" style={{ color: "var(--text-secondary)" }}>{t("admin.banners.page.actions")}</th>
                   </tr>
                 </thead>
@@ -1362,7 +1369,7 @@ export default function BannersPage() {
                         <td className="px-4 py-2.5">
                           <FallbackImage src={getImagePreview(banner.desktopImage)} alt={banner.altText} className="w-24 h-12 object-cover rounded border" style={{ borderColor: "var(--border-color)" }} />
                         </td>
-                        <td className="px-4 py-2.5 font-medium text-[13px]">{showBannerTranslationSkeletons && !banner?.translations?.title?.[locale]?.trim() ? <span className="inline-block h-3 w-28 rounded bg-[var(--bg-tertiary)] animate-pulse align-middle" aria-label={t("admin.categories.page.updating")} /> : contentOf(banner.title, banner.translations?.title)}</td>
+                        <td className="px-4 py-2.5 font-medium text-[13px]">{showBannerTranslationSkeletons && !banner?.translations?.title?.[locale]?.trim() ? <span className="inline-block h-3 w-28 rounded bg-subtle animate-pulse align-middle" aria-label={t("admin.categories.page.updating")} /> : contentOf(banner.title, banner.translations?.title)}</td>
                         <td className="px-4 py-2.5 capitalize text-[13px]" style={{ color: "var(--text-secondary)" }}>{banner.bannerType.replace("_", " ")}</td>
                         <td className="px-4 py-2.5"><StatusBadge status={banner.status} /></td>
                         <td className="px-4 py-2.5 text-[13px] hidden lg:table-cell" style={{ color: "var(--text-muted)" }}>
@@ -1386,7 +1393,7 @@ export default function BannersPage() {
                 <FallbackImage src={getImagePreview(banner.desktopImage)} alt={banner.altText} className="w-full h-32 object-cover rounded-md" style={{ border: "1px solid var(--border-color)" }} />
                 <div className="flex items-start justify-between">
                   <div className="min-w-0">
-                    <p className="font-semibold text-[13px] truncate">{showBannerTranslationSkeletons && !banner?.translations?.title?.[locale]?.trim() ? <span className="inline-block h-3 w-28 rounded bg-[var(--bg-tertiary)] animate-pulse align-middle" aria-label={t("admin.categories.page.updating")} /> : contentOf(banner.title, banner.translations?.title)}</p>
+                    <p className="font-semibold text-[13px] truncate">{showBannerTranslationSkeletons && !banner?.translations?.title?.[locale]?.trim() ? <span className="inline-block h-3 w-28 rounded bg-subtle animate-pulse align-middle" aria-label={t("admin.categories.page.updating")} /> : contentOf(banner.title, banner.translations?.title)}</p>
                     <p className="text-[11px] capitalize mt-0.5" style={{ color: "var(--text-muted)" }}>{banner.bannerType.replace("_", " ")}</p>
                   </div>
                   <StatusBadge status={banner.status} />
@@ -1651,7 +1658,7 @@ export default function BannersPage() {
                   <button
                     type="submit"
                     disabled={bannerMutation.isPending || !!positionDuplicate}
-                    className="flex-1 h-11 rounded-lg text-sm font-semibold transition disabled:opacity-50 hover:opacity-90 bg-[var(--accent)] text-[var(--accent-text)] hover:bg-[var(--accent-hover)]"
+                    className="flex-1 h-11 rounded-lg text-sm font-semibold transition disabled:opacity-50 hover:opacity-90 bg-accent text-accent-fg hover:bg-accent-hover"
                   >
                     {bannerMutation.isPending ? (
                       <span className="flex items-center justify-center gap-2">

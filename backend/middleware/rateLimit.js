@@ -1,5 +1,5 @@
 const { rateLimit, ipKeyGenerator } = require("express-rate-limit");
-const jwt = require("jsonwebtoken");
+const { isAdminRole } = require("../utils/roles");
 const log = require("../utils/logger");
 
 // ==========================================
@@ -162,23 +162,23 @@ const ipPart = (req) => {
 // Token ko sirf decode/verify karte hain — fail ho to guest, kabhi 401 nahi.
 // ==========================================
 const roleOf = (req) => {
-  try {
-    let token = null;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      token = authHeader.split(" ")[1];
-    }
-    if (!token && req.cookies?.accessToken) {
-      token = req.cookies.accessToken;
-    }
-    if (!token || !process.env.JWT_SECRET) return "guest";
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    if (String(decoded.role || "").toLowerCase() === "admin") return "admin";
-    if (decoded.userId) return "user";
-    return "guest";
-  } catch {
-    return "guest";
+  // Audience-wise access cookies (utils/tokens.js): admin (a_at) → user (u_at)
+  const { AUDIENCES } = require("../utils/tokens");
+  const { verifyAccessOnce } = require("../utils/authPayload");
+  const header = req.headers.authorization;
+  const bearer = header && header.startsWith("Bearer ") ? header.slice(7).trim() : null;
+  for (const aud of ["admin", "user"]) {
+    const token = bearer || req.cookies?.[AUDIENCES[aud].cookies.access];
+    if (!token) continue;
+    try {
+      // Verify ek baar — result req._authPayload me, authMiddleware reuse karega
+      const decoded = verifyAccessOnce(req, aud, token);
+      // Owner ("storehandler") + admin dono full-access (utils/roles.js)
+      if (isAdminRole(decoded.role)) return "admin";
+      if (decoded.userId) return "user";
+    } catch { /* next audience */ }
   }
+  return "guest";
 };
 
 const multiplierFor = (role) => {
@@ -278,6 +278,13 @@ const limiters = {
     max: num(process.env.RATE_LIMIT_REGISTER_MAX),
     keyBy: "ip",
   }),
+  // Signup ke live availability checks (email / username / phone / store address) —
+  // type karte waqt chalte hain, is liye alag aur zyada narm bucket (register limit kharch na ho)
+  registerCheck: createRateLimiter({
+    name: "register-check",
+    max: num(process.env.RATE_LIMIT_REGISTER_CHECK_MAX) || 120,
+    keyBy: "ip",
+  }),
   sendEmailOtp: createRateLimiter({
     name: "send-email-otp",
     max: num(process.env.RATE_LIMIT_SEND_EMAIL_OTP_MAX),
@@ -308,6 +315,17 @@ const limiters = {
     max: num(process.env.RATE_LIMIT_GOOGLE_LOGIN_MAX),
     keyBy: "ip",
   }),
+  sellerApply: createRateLimiter({
+    name: "seller-apply",
+    max: num(process.env.RATE_LIMIT_SELLER_APPLY_MAX) || 10,
+    keyBy: "ip",
+  }),
+  // Public email → application status lookup (enumeration / scraping)
+  sellerApplyStatus: createRateLimiter({
+    name: "seller-apply-status",
+    max: num(process.env.RATE_LIMIT_SELLER_APPLY_STATUS_MAX) || 20,
+    keyBy: "ip",
+  }),
   adminLogin: createRateLimiter({
     name: "admin-login",
     max: num(process.env.RATE_LIMIT_ADMIN_LOGIN_MAX),
@@ -328,9 +346,22 @@ const limiters = {
     max: Number(process.env.RATE_LIMIT_CHAT_MAX) || 300,
     keyBy: "ip",
   }),
+  // Newsletter signup (public) — spam / email bombing se bachao, per IP
+  newsletter: createRateLimiter({
+    name: "newsletter",
+    max: Number(process.env.RATE_LIMIT_NEWSLETTER_MAX) || 20,
+    keyBy: "ip",
+  }),
+  // Store editor autosave (~1.5s debounce) + image uploads — narm bucket, per user
+  themeWrite: createRateLimiter({
+    name: "theme-write",
+    max: Number(process.env.RATE_LIMIT_THEME_WRITE_MAX) || 600,
+    keyBy: "user",
+  }),
 };
 
 module.exports = {
+  getRedisClient, // shared client (utils/oneTimeToken.js bhi use karta hai)
   createRateLimiter,
   createChatMessageRateLimiter,
   consumeChatMessageRateLimit,

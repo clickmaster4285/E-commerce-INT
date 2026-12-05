@@ -1,17 +1,12 @@
 const Variant = require("../models/Variant");
 const Tag = require("../models/Tag");
-const { getNextSku } = require("../utils/skuHelper");
+const { getNextSku, peekNextSku } = require("../utils/skuHelper");
 const { deleteImageFile } = require("../utils/uploadHelpers");
 const { isSameValue, isSameList } = require("../utils/activityHelper");
-
-// ✅ Live stock sync — variant quantity change par manage-stock page socket se refresh ho
-//    jata hai (manual page refresh ki zaroorat nahi).
-const emitSocketEvent = (event, data) => {
-  try {
-    const io = require("../utils/socket").getIO();
-    if (io) io.emit(event, data);
-  } catch (_) {}
-};
+const { refreshAsync: refreshProductSummary } = require("../services/productSummary");
+const { adjustVariantQuantityToTarget } = require("../utils/variantQuantityAdjust");
+const { emitSocketEvent } = require("../utils/emitSocketEvent");
+const { escapeRegex } = require("../utils/escapeRegex");
 
 // ⭐ TAG RESOLVER (Find or Create): ensures each tag name has a Tag document
 // (with createdby tracked) so the Tags tab can show who created it.
@@ -48,6 +43,17 @@ const resolveTags = async (tagNames, userId) => {
   return finalTagIds;
 };
 
+/** body.tag_ids (array / JSON string) → valid ObjectId list; na aaye to null (legacy string-tags path) */
+const parseTagIds = (raw) => {
+  if (raw === undefined || raw === null || raw === "") return null;
+  let list = raw;
+  if (typeof raw === "string") {
+    try { list = JSON.parse(raw); } catch { return null; }
+  }
+  if (!Array.isArray(list)) return null;
+  return [...new Set(list.map(String).filter((id) => require("mongoose").isValidObjectId(id)))];
+};
+
 // CREATE VARIANT
 const createVariant = async (req, res) => {
   try {
@@ -64,8 +70,14 @@ const createVariant = async (req, res) => {
     if (!Array.isArray(tags)) tags = [];
 
     // Ensure Tag docs exist so Created By is tracked for variant tags too
-    if (tags.length > 0) {
-      await resolveTags(tags, req.user?._id);
+    // tag_ids (§3.7): Tag refs; body.tag_ids aaye to wahi (string tags nahi likhte), warna names se resolve
+    let tagIds = [];
+    const bodyTagIds = parseTagIds(req.body.tag_ids);
+    if (bodyTagIds) {
+      tagIds = bodyTagIds;
+      tags = [];
+    } else if (tags.length > 0) {
+      tagIds = await resolveTags(tags, req.user?._id);
     }
 
     const variant = await Variant.create({
@@ -83,7 +95,8 @@ const createVariant = async (req, res) => {
       max_qnt: Number(req.body.max_qnt || 0),
       topup: Number(req.body.topup) || 0,
       attributes,
-      tags, // ✅ Tags saved here
+      tags, // ✅ Tags saved here (legacy string tags — tag_ids aaye to khaali)
+      tag_ids: tagIds,
       images: req.savedImages || [],
       createdby: req.user?._id || null,
       // A newly-created variant has no editor yet. Set this only on a real edit.
@@ -91,6 +104,7 @@ const createVariant = async (req, res) => {
     });
 
     emitSocketEvent("productUpdated", { _id: variant.product_id, variantUpdated: true });
+    refreshProductSummary(variant.product_id);
 
     res.status(201).json({
       message: "Variant created successfully",
@@ -105,7 +119,8 @@ const createVariant = async (req, res) => {
 
 const getNextSkuNumber = async (req, res) => {
   try {
-    const sku = await getNextSku();
+    // Preview only — create paths call getNextSku() when they actually need a number.
+    const sku = await peekNextSku();
     res.status(200).json({ sku });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -115,15 +130,51 @@ const getNextSkuNumber = async (req, res) => {
 // GET ALL VARIANTS
 const getVariants = async (req, res) => {
   try {
-    const variants = await Variant.find()
-      .select("-__v")
+    const { legacyCap } = require("../utils/legacyListCap");
+    const variants = await Variant.find({ is_deleted: { $ne: true } })
+      .select("-__v -cost_price")
       .populate("product_id", "name translations.name")
-      .populate("createdby", "name email")
-      .populate("updatedby", "name email");
+      .sort({ created_at: -1 })
+      .limit(legacyCap(req.query.limit, 50))
+      .lean();
 
     res.status(200).json(variants);
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+};
+
+// GET /variants/picker — quote/invoice/PO dropdowns (§9.3)
+const getVariantPicker = async (req, res) => {
+  try {
+    const { legacyCap } = require("../utils/legacyListCap");
+    const search = String(req.query.search || "").trim();
+    const limit = legacyCap(req.query.limit, 20);
+    const filter = { is_deleted: { $ne: true }, status: { $ne: "inactive" } };
+    if (search) {
+      const rx = new RegExp(escapeRegex(search), "i");
+      filter.$or = [{ sku: rx }, { title: rx }];
+    }
+    const variants = await Variant.find(filter)
+      .select("_id sku title selling_price quantity images product_id")
+      .populate("product_id", "_id name")
+      .sort({ updated_at: -1, _id: -1 })
+      .limit(limit)
+      .lean();
+    const data = variants.map((v) => ({
+      _id: v._id,
+      sku: v.sku || "",
+      title: v.title || "",
+      selling_price: Number(v.selling_price) || 0,
+      quantity: Number(v.quantity) || 0,
+      image: v.images?.[0]?.img_url || "",
+      product: v.product_id
+        ? { _id: v.product_id._id || v.product_id, name: v.product_id.name || "" }
+        : null,
+    }));
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -163,10 +214,10 @@ const updateVariant = async (req, res) => {
     if (req.body.expiry_after_delivery_unit !== undefined) {
       variant.expiry_after_delivery_unit = req.body.expiry_after_delivery_unit;
     }
-    // ✅ Live-update ke liye quantity ka purana value pakad le rahe hain
-    const previousQuantity = variant.quantity ?? 0;
+    let stockChanged = false;
+    let productIdForSummary = variant.product_id?._id || variant.product_id || null;
     if (req.body.selling_price !== undefined) variant.selling_price = Number(req.body.selling_price);
-    // ✅ Stock poore units mein — decimal bhejne par 400 error (silent fractional stock nahi)
+    // ✅ Stock — direct overwrite nahi; $inc + StockHistory (§4.1)
     if (req.body.quantity !== undefined) {
       const rawQuantity = Number(req.body.quantity);
       if (!Number.isFinite(rawQuantity) || !Number.isInteger(rawQuantity) || rawQuantity < 0) {
@@ -174,7 +225,23 @@ const updateVariant = async (req, res) => {
           message: "Quantity must be a valid non-negative whole number",
         });
       }
-      variant.quantity = rawQuantity;
+      const performerName = req.user?.name || "Admin";
+      const performerId = req.user?._id || null;
+      const qtyResult = await adjustVariantQuantityToTarget({
+        variant,
+        newQty: rawQuantity,
+        performerId,
+        performerName,
+        reason: "variant_update",
+        explanation: `Stock set to ${rawQuantity} via variant edit`,
+      });
+      if (!qtyResult.ok) {
+        return res.status(qtyResult.status || 400).json({ message: qtyResult.message });
+      }
+      stockChanged = qtyResult.changed;
+      productIdForSummary = qtyResult.productId || productIdForSummary;
+      // quantity DB me $inc se ho chuki — save() se dobara overwrite na ho
+      variant.unmarkModified("quantity");
     }
     if (req.body.min_qnt !== undefined) variant.min_qnt = Number(req.body.min_qnt);
     if (req.body.max_qnt !== undefined) variant.max_qnt = Number(req.body.max_qnt);
@@ -196,26 +263,30 @@ const updateVariant = async (req, res) => {
     }
 
     // ✅ Update tags agar request mein aaye hain
-    if (req.body.tags !== undefined) {
+    const updateTagIds = parseTagIds(req.body.tag_ids);
+    if (updateTagIds) {
+      // tag_ids diye gaye → refs update, string tags ko haath nahi lagate
+      variant.tag_ids = updateTagIds;
+    } else if (req.body.tags !== undefined) {
       const parsedTags = typeof req.body.tags === "string"
         ? JSON.parse(req.body.tags)
         : req.body.tags;
       const variantTagList = Array.isArray(parsedTags) ? parsedTags : [];
       // Ensure Tag docs exist so Created By is tracked for variant tags too
-      if (variantTagList.length > 0) {
-        await resolveTags(variantTagList, req.user?._id);
-      }
+      const resolvedIds = variantTagList.length > 0 ? await resolveTags(variantTagList, req.user?._id) : [];
       // ✅ FIX: tags waqai badle hon to hi assign karo
       if (!isSameList(variant.tags, variantTagList)) {
         variant.tags = variantTagList;
+        variant.tag_ids = resolvedIds; // string tags ke saath refs bhi sync
       }
     }
 
     // Agar new images upload hui hain
+    // ⚠️ Purani files DB save ke BAAD delete hongi (§5.6 delete-after-write) —
+    // save fail ho to purani images disk par bachi rehti hain.
+    let oldImageUrls = [];
     if (req.savedImages?.length) {
-      for (const image of variant.images) {
-        await deleteImageFile(image.img_url);
-      }
+      oldImageUrls = variant.images.map((image) => image.img_url);
       variant.images = req.savedImages;
     }
 
@@ -226,22 +297,27 @@ const updateVariant = async (req, res) => {
       variant.updatedby = req.user?._id || null;
       await variant.save();
 
+      // ✅ Save kamyab — ab purani image files hatao (best-effort)
+      for (const url of oldImageUrls) {
+        try { await deleteImageFile(url); } catch (_) { /* orphan reh jana behtar */ }
+      }
+
       if (req.savedImages?.length) {
         emitSocketEvent("productUpdated", {
           _id: variant.product_id,
           variantUpdated: true,
         });
       }
+    }
 
-      // ✅ Stock quantity sach me badli ho to live update emit (manage-stock auto refresh)
-      if ((variant.quantity ?? 0) !== previousQuantity) {
-        emitSocketEvent("stockUpdated", {
-          variant_id: variant._id,
-          product_id: variant.product_id?._id || variant.product_id || null,
-          quantity: variant.quantity ?? 0,
-          source: "variant_update",
-        });
-      }
+    if (stockChanged) {
+      emitSocketEvent("stockUpdated", {
+        variant_id: variant._id,
+        product_id: productIdForSummary,
+        quantity: variant.quantity ?? 0,
+        source: "variant_update",
+      });
+      refreshProductSummary(productIdForSummary);
     }
 
     res.status(200).json({
@@ -264,6 +340,8 @@ const deleteVariant = async (req, res) => {
       return res.status(404).json({ message: "Variant not found" });
     }
 
+    const productId = variant.product_id;
+
     // Physical images delete
     for (const image of variant.images) {
       await deleteImageFile(image.img_url);
@@ -271,7 +349,8 @@ const deleteVariant = async (req, res) => {
 
     await Variant.findByIdAndDelete(req.params.id);
 
-    emitSocketEvent("productUpdated", { _id: variant.product_id, variantUpdated: true });
+    emitSocketEvent("productUpdated", { _id: productId, variantUpdated: true });
+    refreshProductSummary(productId);
 
     res.status(200).json({ message: "Variant deleted successfully" });
   } catch (error) {
@@ -279,9 +358,38 @@ const deleteVariant = async (req, res) => {
   }
 };
 
+// ==========================================
+// Routes se shift kiye hue middleware (§5.1) — image upload se pehle product id chahiye
+// ==========================================
+
+// CREATE: product id body se
+const setCreateProductId = (req, res, next) => {
+  req.productId = req.body.product_id;
+  next();
+};
+
+// UPDATE: product id existing variant se
+const setUpdateProductId = async (req, res, next) => {
+  try {
+    const variant = await Variant.findById(req.params.id);
+
+    if (!variant) {
+      return res.status(404).json({ message: "Variant not found" });
+    }
+
+    req.productId = variant.product_id;
+    next();
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
+  setCreateProductId,
+  setUpdateProductId,
   createVariant,
   getVariants,
+  getVariantPicker,
   getVariantById,
   updateVariant,
   deleteVariant,

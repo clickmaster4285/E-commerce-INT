@@ -1,30 +1,22 @@
 const mongoose = require("mongoose");
+const { roundMoney } = require("../utils/roundMoney");
 const Order = require("../models/Order");
-const CheckoutDraft = require("../models/CheckoutDraft");
 const Product = require("../models/Product");
 const Variant = require("../models/Variant");
 const Address = require("../models/Address");
-const Discount = require("../models/Discount");
-const Deal = require("../models/Deal");
-const Bundle = require("../models/Bundle");
-const discountController = require("./discountController");
 const log = require("../utils/logger");
-const calculateDiscountedPrice = discountController.calculateDiscountedPrice;
+const { statusCounts, sumCounts } = require("../utils/statusCounts");
+const { keysetFilter, encodeCursor } = require("../utils/keysetPaginate");
+const { withTx, TxAbort } = require("../utils/tx"); // one transaction per checkout
+const loyalty = require("../utils/loyaltyService");
+const stock = require("../services/stock");
+const payments = require("../services/payments");
+const { toMinor } = require("../utils/money");
+const { normalizeMethod } = require("../config/paymentMethods");
+const { bumpStoreDaily } = require("../services/storeStats");
 
-const emitOrderEvent = (event, data) => {
-  try {
-    const io = require("../utils/socket").getIO();
-    if (io) io.emit(event, data);
-  } catch (e) {}
-};
-
-// ✅ Live stock sync — order par stock kam/aur bar hone par manage-stock page
-//    socket se refresh ho jata hai (manual page refresh ki zaroorat nahi).
-const emitStockEvent = (data) => {
-  emitOrderEvent("stockUpdated", data);
-};
-
-const DELIVERY_FEE = 200;
+// placeOrder ka core + socket emit helpers services/orderService.js me hain (§4.2)
+const { placeOrderCore, emitOrderEvent, emitStockEvent } = require("../services/orderService");
 
 /// ==========================================
 // POST /api/orders — Place Order
@@ -32,476 +24,45 @@ const DELIVERY_FEE = 200;
 // ==========================================
 const placeOrder = async (req, res) => {
   try {
-    const {
-      items,
-      address_id,
-      payment_method,
-      notes,
-      checkout_draft_id: rawCheckoutDraftId,
-      shipping_method: reqShippingMethod,
-      bank_sender_name,
-      bank_transaction_ref,
-      card_number,
-      card_holder_name,
-      card_expiry,
-      card_cvv,
-    } = req.body;
-    const checkoutDraftId = mongoose.isValidObjectId(rawCheckoutDraftId)
-      ? rawCheckoutDraftId
-      : null;
-
-    if (!items || !items.length) {
-      return res.status(400).json({ success: false, message: "Cart is empty" });
-    }
-    if (!["cod", "bank", "card"].includes(payment_method)) {
-      return res.status(400).json({ success: false, message: "Invalid payment method" });
-    }
-
-    // ✅ Validate card fields when payment method is card
-    if (payment_method === "card") {
-      const trimmedCardNumber = (card_number || "").replace(/\s/g, "").trim();
-      const trimmedCardHolderName = (card_holder_name || "").trim();
-      const trimmedCardExpiry = (card_expiry || "").trim();
-      const trimmedCardCVV = (card_cvv || "").trim();
-
-      // 1. Card Number validation
-      if (!trimmedCardNumber) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter your card number.",
-        });
-      }
-      if (trimmedCardNumber.length < 13 || trimmedCardNumber.length > 19) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter a valid card number.",
-        });
-      }
-      // Luhn algorithm check
-      let sum = 0;
-      let isEven = false;
-      for (let i = trimmedCardNumber.length - 1; i >= 0; i--) {
-        let digit = parseInt(trimmedCardNumber[i], 10);
-        if (isEven) {
-          digit *= 2;
-          if (digit > 9) digit -= 9;
-        }
-        sum += digit;
-        isEven = !isEven;
-      }
-      if (sum % 10 !== 0) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter a valid card number.",
-        });
-      }
-
-      // 2. Card Holder Name validation
-      if (!trimmedCardHolderName) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter the card holder name.",
-        });
-      }
-      if (trimmedCardHolderName.length < 3) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter a valid card holder name.",
-        });
-      }
-      if (!/^[a-zA-Z\s.\-']+$/.test(trimmedCardHolderName)) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter a valid card holder name.",
-        });
-      }
-
-      // 3. Expiry validation
-      if (!trimmedCardExpiry) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter the card expiry date.",
-        });
-      }
-      if (!/^\d{2}\/\d{2}$/.test(trimmedCardExpiry)) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter a valid expiry date (MM/YY).",
-        });
-      }
-      const [month, year] = trimmedCardExpiry.split("/").map(Number);
-      if (month < 1 || month > 12) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter a valid expiry date (MM/YY).",
-        });
-      }
-      const now = new Date();
-      const currentYear = now.getFullYear() % 100;
-      const currentMonth = now.getMonth() + 1;
-      if (year < currentYear || (year === currentYear && month < currentMonth)) {
-        return res.status(400).json({
-          success: false,
-          message: "Your card has expired. Please use a valid card.",
-        });
-      }
-
-      // 4. CVV validation
-      if (!trimmedCardCVV) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter the CVV.",
-        });
-      }
-      const isAmex = trimmedCardNumber.startsWith("34") || trimmedCardNumber.startsWith("37");
-      const expectedCVVLength = isAmex ? 4 : 3;
-      if (trimmedCardCVV.length !== expectedCVVLength) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter a valid CVV.",
-        });
-      }
-      
-      // ✅ IMPORTANT: DO NOT store or log raw card data
-      // Card data should only be validated, never saved to database
-    }
-
-    // ✅ Validate bank transfer fields when payment method is bank
-    if (payment_method === "bank") {
-      const trimmedSenderName = (bank_sender_name || "").trim();
-      const trimmedTransactionRef = (bank_transaction_ref || "").trim();
-      
-      if (!trimmedSenderName) {
-        return res.status(400).json({
-          success: false,
-          message: "Sender name is required for bank transfer",
-        });
-      }
-      if (!trimmedTransactionRef) {
-        return res.status(400).json({
-          success: false,
-          message: "Transaction ID / Reference is required for bank transfer",
-        });
-      }
-    }
-
-    const address = await Address.findOne({ _id: address_id, user_id: req.user._id });
-    if (!address) {
-      return res.status(400).json({ success: false, message: "Address not found" });
-    }
-
-    let subtotal = 0;
-    let taxTotal = 0;
-    const orderItems = [];
-    const uniqueDealIds = new Set();
-    const uniqueBundleIds = new Set();
-
-    for (const item of items) {
-      const keyParts = String(item.key || "").split("__");
-      const rawId = item.id || item.productId || item._id || keyParts[0] || null;
-      const rawVariantId = item.variant_id || (keyParts[1] !== "default" ? keyParts[1] : null);
-
-      // ✅ Product/Variant fetch — sirf validation + snapshot ke liye
-      let product = null;
-      try { product = await Product.findById(rawId); } catch (e) { product = null; }
-      if (!product || product.is_deleted) {
-        log.error("❌ [placeOrder] Product not found | id:", rawId, "| item:", item.name);
-        return res.status(400).json({
-          success: false,
-          message: `Product not found or removed (${item.name || "unknown"})`,
-        });
-      }
-
-      let variant = null;
-      if (rawVariantId) {
-        try { variant = await Variant.findById(rawVariantId); } catch (e) { variant = null; }
-      }
-      if (!variant) {
-        variant = await Variant.findOne({ product_id: product._id });
-      }
-      if (!variant) {
-        return res.status(400).json({ success: false, message: "Variant not found" });
-      }
-
-      // =====================================================
-      // ✅ TRUST FRONTEND SNAPSHOT — no re-calculation
-      // Frontend ne already calculate kiya hai (checkout pe):
-      //   - displayPrice (final discounted price)
-      //   - originalPrice (before discount)
-      //   - savings (per item discount savings)
-      //   - dealSavings (buy X get Y savings)
-      //   - freeItems / payableItems
-      // =====================================================
-
-      // Frontend se aaye calculated values
-      const displayPrice = Number(item.displayPrice || item.price || variant.selling_price || 0);
-      const originalPrice = Number(item.originalPrice || item.dealOriginalPrice || variant.selling_price || 0);
-      const perItemSavings = Number(item.savings || 0);
-      const dealSavings = Number(item.dealSavings || 0);
-      const freeItems = Number(item.freeItems || 0);
-      const qty = Math.max(1, Number(item.qty || 1));  // paid qty
-      const payableItems = Number(item.payableItems || qty);
-      const totalItems = payableItems + freeItems;  // total ship hone wale
-
-      // Deal info (frontend se)
-      const dealId = item.dealId || null;
-      const dealType = item.dealType || "";
-      const dealName = item.dealName || "";
-      const dealBadge = item.dealBadge || "";
-      const dealBuyQuantity = Number(item.dealBuyQuantity || 0);
-      const dealGetQuantity = Number(item.dealGetQuantity || 0);
-
-      // ✅ Bundle info (frontend se) — combo deal ki lines
-      const bundleId =
-        item.bundleId && /^[a-f\d]{24}$/i.test(String(item.bundleId))
-          ? String(item.bundleId)
-          : null;
-      const bundleName = item.bundleName || "";
-      const bundlePrice = Number(item.bundlePrice || 0);
-      const bundleSavings = Number(item.bundleSavings || 0);
-
-      // ✅ MIN QUANTITY CHECK — server-side validation
-      if (dealId) {
-        if (!mongoose.isValidObjectId(dealId)) {
-          return res.status(400).json({
-            success: false,
-            message: `"${item.name}" has an invalid deal. Please remove it and try again.`,
-          });
-        }
-        const dealDoc = await Deal.findById(dealId).select("minQuantity type buyQuantity isActive").lean();
-        if (!dealDoc || !dealDoc.isActive) {
-          return res.status(400).json({
-            success: false,
-            message: `The deal for "${item.name}" is no longer available. Please update your cart.`,
-          });
-        }
-        const minQty = Number(dealDoc.minQuantity) || 1;
-        const buyQty = dealDoc.type === "buy_x_get_y" ? Number(dealDoc.buyQuantity) || 0 : 0;
-        const threshold = Math.max(minQty, buyQty);
-        if (qty < threshold) {
-          const remaining = threshold - qty;
-          return res.status(400).json({
-            success: false,
-            message: `"${item.name}" requires at least ${threshold} items for this deal. You have selected only ${qty}. Please add ${remaining} more item${remaining === 1 ? '' : 's'}.`,
-          });
-        }
-      }
-
-      // Discount name (frontend se ya product se fallback)
-      const discountName = item.discountName || "";
-
-      // ✅ Bundle validation — bundle delete ho chuka ho to order block kar do
-      //    Bundle do tarah ke ho sakte hain:
-      //      1) Legacy Bundle collection (Bundle model)
-      //      2) Deals form ka "Bundle Deal" (Deal model, type: "bundle")
-      if (bundleId) {
-        const [bundleDoc, bundleDealDoc] = await Promise.all([
-          Bundle.findById(bundleId).select("_id").lean(),
-          Deal.findById(bundleId).select("_id").lean(),
-        ]);
-
-        if (!bundleDoc && !bundleDealDoc) {
-          return res.status(400).json({
-            success: false,
-            message: `"${item.name}" was part of a bundle that is no longer available`,
-          });
-        }
-      }
-
-      // ✅ Stock check TOTAL (paid + free) par
-      if (Number(variant.quantity) < totalItems) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient stock for "${product.name}" (available: ${variant.quantity})`,
-        });
-      }
-
-      // ✅ Subtotal = PAID qty × FINAL PRICE (frontend calculated)
-      subtotal += displayPrice * payableItems;
-      taxTotal += displayPrice * payableItems * (Number(product.tax || 0) / 100);
-
-      if (dealId) uniqueDealIds.add(dealId);
-      if (bundleId) uniqueBundleIds.add(bundleId);
-
-      orderItems.push({
-        product_id: product._id,
-        variant_id: variant._id,
-        name: product.name,
-        brand: typeof product.brand_id === "object" ? product.brand_id?.name || "" : (product.brand || ""),
-        variantTitle: variant.title || "",
-        image: variant.images?.[0]?.img_url || "",
-        price: displayPrice,           // ✅ FRONTEND CALCULATED (final discounted)
-        original_price: originalPrice, // ✅ BEFORE discount
-        discount_name: discountName,
-        savings: perItemSavings,       // ✅ Per-item discount savings
-        qty: payableItems,             // ✅ PAID quantity (snapshot)
-        deal_id: dealId,
-        deal_type: dealType,
-        deal_name: dealName,
-        deal_buy_quantity: dealBuyQuantity,
-        deal_get_quantity: dealGetQuantity,
-        free_items: freeItems,         // ✅ FREE items (frontend calculated)
-        payable_items: payableItems,   // ✅ PAID qty
-        deal_savings: dealSavings,     // ✅ DEAL SAVINGS (frontend calculated)
-        bundle_id: bundleId,           // ✅ Bundle (combo) line
-        bundle_name: bundleName,
-        bundle_price: bundlePrice,
-        bundle_savings: bundleSavings,
-      });
-    }
-
-    // ✅ Stock decrement = PAID + FREE (total ship hone wale)
-    const stockTouchedOnOrder = [];
-    for (const oi of orderItems) {
-      await Variant.updateOne(
-        { _id: oi.variant_id },
-        { $inc: { quantity: -(oi.qty + (oi.free_items || 0)) } }
-      );
-      stockTouchedOnOrder.push({ variant_id: oi.variant_id, change: -(oi.qty + (oi.free_items || 0)) });
-    }
-
-    // ✅ Live update — order place hote hi manage-stock page apne aap refresh
-    if (stockTouchedOnOrder.length > 0) {
-      emitStockEvent({ variants: stockTouchedOnOrder, source: "order_placed" });
-    }
-
-    // ✅ Custom shipping method support:
-    //    'standard'/'express' as-is; koi bhi aur code sirf tab accepted
-    //    jab wo active custom ShippingMethod ho — warna standard fallback.
-    let shipping_method = "standard";
-    if (reqShippingMethod === "express" || reqShippingMethod === "standard") {
-      shipping_method = reqShippingMethod;
-    } else if (reqShippingMethod) {
-      const ShippingMethod = require("../models/ShippingMethod");
-      const customMethod = await ShippingMethod.findOne({
-        code: String(reqShippingMethod),
-        is_active: true,
-      }).lean();
-      if (customMethod) shipping_method = String(reqShippingMethod);
-    }
-
-    // ✅ Fetch the free_shipping deal docs so we can honour freeShippingMethods
-    //    (missing/empty array => BOTH methods, backward compatible).
-    const freeShipDeals = await Deal.find({
-      _id: { $in: Array.from(uniqueDealIds) },
-      type: "free_shipping",
-      isActive: true,
-    }).select("_id freeShippingMethods").lean();
-
-    const isFreeForMethod = (method) =>
-      Array.isArray(freeShipDeals) &&
-      freeShipDeals.some((d) => {
-        const arr = d.freeShippingMethods;
-        if (!Array.isArray(arr) || arr.length === 0) return true;
-        return arr.includes(method);
-      });
-
-    const hasFreeShippingDeal = isFreeForMethod(shipping_method);
-    let shipping;
-    if (hasFreeShippingDeal) {
-      shipping = 0;
-    } else {
-      const { calculateShipping } = require("./shippingController");
-      const quote = await calculateShipping({
-        items: items.map(i => ({ productId: i.productId || i.id, brandId: i.brandId, categoryId: i.categoryId })),
-        method: shipping_method,
-        subtotal,
-      });
-      shipping = quote.fee;
-    }
-
-    const tax = Math.round(taxTotal);
-    const total = subtotal + shipping + tax;
-
-    // ✅ SAFE ORDER NUMBER
-    const getNextOrderNumber = async () => {
-      const last = await Order.findOne({ order_number: /^ORD-/ })
-        .sort({ order_number: -1 })
-        .select("order_number")
-        .lean();
-      let next = 1;
-      if (last?.order_number) {
-        const m = last.order_number.match(/(\d+)$/);
-        if (m) next = parseInt(m[1], 10) + 1;
-      }
-      return `ORD-${String(next).padStart(5, "0")}`;
-    };
-
-    let order;
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const order_number = await getNextOrderNumber();
-      try {
-        order = await Order.create({
-          shipping_method,
-          order_number,
-          user_id: req.user._id,
-          checkout_draft_id: checkoutDraftId,
-          items: orderItems,
-          address_id: address._id,
-          address_snapshot: {
-            full_name: address.full_name,
-            phone: address.phone,
-            country: address.country,
-            street_address1: address.street_address1,
-            street_address2: address.street_address2,
-            city: address.city,
-            state: address.state,
-            zip_code: address.zip_code,
-          },
-          payment: { method: payment_method, status: "pending" },
-          subtotal,
-          shipping,
-          tax,
-          total,
-          status: "pending",
-          notes: notes || "",
-          deal_ids: Array.from(uniqueDealIds),
-          total_deal_savings: orderItems.reduce((sum, i) => sum + (i.deal_savings || 0), 0),
-          bundle_ids: Array.from(uniqueBundleIds),
-          total_bundle_savings: orderItems.reduce((sum, i) => sum + (i.bundle_savings || 0), 0),
-        });
-        break;
-      } catch (err) {
-        if (err.code === 11000 && attempt < 4) continue;
-        throw err;
-      }
-    }
-
-    // Order persisted successfully: complete all active drafts for this user.
-    // Completing every active entry also clears duplicate legacy drafts. When
-    // this checkout supplied an id, the order link is a fallback for the list
-    // endpoint if this status update cannot be written.
-    try {
-      await CheckoutDraft.updateOne(
-        { user_id: req.user._id },
-        {
-          $set: {
-            "drafts.$[draft].status": "completed",
-            "drafts.$[draft].order_id": order._id,
-            "drafts.$[draft].updatedAt": new Date(),
-          },
-        },
-        { arrayFilters: [{ "draft.status": { $ne: "completed" } }] },
-      );
-    } catch (draftError) {
-      log.error("[placeOrder] Draft completion failed after order creation:", draftError);
-    }
-
-    // ✅ Increment deal usage count
-    for (const dId of uniqueDealIds) {
-      await Deal.findByIdAndUpdate(dId, { $inc: { usedCount: 1 } });
-    }
-
-    emitOrderEvent("order:created", { success: true, data: order });
-    emitOrderEvent("order:updated", { success: true, data: order });
-    res.status(201).json({ success: true, data: order });
+    const out = await placeOrderCore({
+      body: req.body,
+      user: req.user,
+      store: req.store,
+      idempotencyHeader: req.get("Idempotency-Key"),
+    });
+    res.status(out.status).json(out.body);
   } catch (error) {
     log.error("❌ [placeOrder] Error:", error);
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: "Could not place your order. Please try again." });
   }
 };
 
 // ==========================================
+// GET /api/orders/my/summary — account stats (counts only, §9.2)
+const getMyOrdersSummary = async (req, res) => {
+  try {
+    const rows = await Order.aggregate([
+      { $match: { user_id: req.user._id } },
+      { $group: { _id: "$status", count: { $sum: 1 } } },
+    ]);
+    const byStatus = {};
+    let total = 0;
+    for (const row of rows) {
+      byStatus[row._id] = row.count;
+      total += row.count;
+    }
+    const active = total
+      - (byStatus.delivered || 0)
+      - (byStatus.cancelled || 0);
+    return res.status(200).json({
+      success: true,
+      data: { total, active, byStatus },
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // GET /api/orders/my — Meri orders (optional server-side pagination)
 // ✅ Non-breaking: agar ?limit= nahi bheja to purana full-array response
 // ==========================================
@@ -540,14 +101,14 @@ const getMyOrders = async (req, res) => {
       }
     }
 
-    // ---- LEGACY MODE (no limit) → exact old behavior ----
+    // ---- LEGACY MODE (no limit) → hard-capped (§4.5) ----
     if (!limit) {
-      let query = Order.find(filter);
-      // Sort
+      const { legacyCap } = require("../utils/legacyListCap");
+      let query = Order.find(filter).limit(legacyCap(0, 50));
       if (sort === "oldest") query = query.sort({ created_at: 1 });
       else if (sort === "total_high") query = query.sort({ total: -1 });
       else if (sort === "total_low") query = query.sort({ total: 1 });
-      else query = query.sort({ created_at: -1 }); // newest (default)
+      else query = query.sort({ created_at: -1 });
 
       const orders = await query.lean();
       return res.status(200).json({ success: true, data: orders });
@@ -612,7 +173,7 @@ const getOrderById = async (req, res) => {
 // ==========================================
 // ✅ FIX: Search text ko safe regex banane ke liye — warna ".", "[", "(" jaise
 //    special characters query ko bigaad dete hain (ya crash/slow kar dete hain).
-const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const { escapeRegex } = require("../utils/escapeRegex");
 
 // ==========================================
 // ✅ SHARED ADMIN ORDER FILTER
@@ -763,6 +324,11 @@ const mapFrontOrder = (order, locale) => ({
   subtotal: order.subtotal,
   shipping: order.shipping,
   tax: order.tax,
+  loyalty_points_redeemed: order.loyalty_points_redeemed || 0,
+  loyalty_discount: order.loyalty_discount || 0,
+  coupon: order.coupon || null,
+  coupon_discount_minor: order.coupon_discount_minor || 0,
+  loyalty_points_earned: order.loyalty_points_earned || 0,
   total: order.total,
   status: order.status,
   notes: order.notes ?? "",
@@ -825,26 +391,35 @@ const getAllOrders = async (req, res) => {
     //    sirf status + product filter, baaki filters counts me nahi lagte
     const countsQuery = buildAdminOrderFilter({ productId: req.query.productId });
 
-    const [orders, totalOrders, pendingOrders, shippedOrders, deliveredOrders, cancelledOrders] =
+    // ✅ Keyset pilot (§4.4): ?cursor= sirf default sort (created_at desc) par chalta hai;
+    //    page/skip wala path waise hi rahta hai. Response mein extra `nextCursor` aata hai.
+    const cursorFilter = !hasSort ? keysetFilter(req.query.cursor, "created_at") : null;
+    const findQuery = cursorFilter ? { $and: [query, cursorFilter] } : query;
+
+    // user_id se sirf email — naam/phone address_snapshot mein pehle se hai (§4.5 duplicate populate)
+    const [orders, statusMap] =
       await Promise.all([
-        Order.find(query)
-          .populate("user_id", "name email phone")
+        Order.find(findQuery)
+          .populate("user_id", "email")
           .populate("items.product_id", "name translations")
           .populate("items.variant_id", "title translations")
-          .sort({ [sortField]: sortOrder, _id: 1 })
-          .skip((safePage - 1) * limitNum)
+          .sort(cursorFilter ? { created_at: -1, _id: -1 } : { [sortField]: sortOrder, _id: 1 })
+          .skip(cursorFilter ? 0 : (safePage - 1) * limitNum)
           .limit(limitNum)
           .lean(),
-        Order.countDocuments(countsQuery),
-        Order.countDocuments({ ...countsQuery, status: "pending" }),
-        Order.countDocuments({ ...countsQuery, status: "shipped" }),
-        Order.countDocuments({ ...countsQuery, status: "delivered" }),
-        Order.countDocuments({ ...countsQuery, status: "cancelled" }),
+        // ✅ Ek hi $group — pehle 5 countDocuments (§4.3)
+        statusCounts(Order, { match: countsQuery }),
       ]);
+    const totalOrders = sumCounts(statusMap);
+    const pendingOrders = statusMap.pending || 0;
+    const shippedOrders = statusMap.shipped || 0;
+    const deliveredOrders = statusMap.delivered || 0;
+    const cancelledOrders = statusMap.cancelled || 0;
 
     res.status(200).json({
       success: true,
       data: orders.map((order) => mapFrontOrder(order, locale)),
+      ...(!hasSort && { nextCursor: orders.length === limitNum ? encodeCursor(orders[orders.length - 1], "created_at") : null }),
       counts: {
         total: totalOrders,
         pending: pendingOrders,
@@ -1028,23 +603,79 @@ const updateOrderStatus = async (req, res) => {
     if (notes) order.notes = notes;
     if (status === "cancelled" && cancel_reason) order.cancel_reason = cancel_reason;
 
+    // 🔒 Atomic claim: do concurrent "cancel" requests dono ne previousStatus
+    // "pending" padha to dono stock wapas kar dete (double restore). Ab sirf wo
+    // request restore karti hai jiska conditional update kamyab hua.
+    let restoreClaimed = false;
+    if (shouldRestoreStock) {
+      const claim = await Order.updateOne({ _id: order._id, status: { $ne: "cancelled" } }, { $set: { status: "cancelled" } });
+      restoreClaimed = claim.modifiedCount === 1;
+    }
+
     await order.save();
 
-    if (shouldRestoreStock) {
+    // ✅ Loyalty: delivered → points available, cancelled → reverse + refund
+    await loyalty.onOrderStatusChange(order, previousStatus, status);
+
+    if (restoreClaimed) {
       const restoredVariants = [];
       for (const item of order.items || []) {
         if (!item.variant_id) continue;
         const restoreQty = (Number(item.qty) || 0) + (Number(item.free_items) || 0);
-        await Variant.updateOne(
-          { _id: item.variant_id },
-          { $inc: { quantity: restoreQty } }
-        );
+        if (!restoreQty) continue;
+        await stock.adjust({
+          variant_id: item.variant_id,
+          qty_delta: restoreQty,
+          kind: "sale_cancel",
+          ref_type: "order",
+          ref_id: order._id,
+          idempotency_key: `order:${order._id}:${item.variant_id}:sale_cancel`,
+          reason: "order cancelled",
+          explanation: `Order ${order.order_number || order._id} cancelled`,
+        });
         restoredVariants.push({ variant_id: item.variant_id, change: restoreQty });
       }
       // ✅ Live update — stock restore hote hi manage-stock page khud refresh
       if (restoredVariants.length > 0) {
         emitStockEvent({ variants: restoredVariants, source: "order_cancelled" });
       }
+
+      // Paid order cancel → refund Payment (immutable; naya row)
+      const wasPaid = order.payment?.status === "paid";
+      const currency = String(order.currency || "PKR").toUpperCase();
+      const amountMinor = Number(order.total_minor) > 0
+        ? Number(order.total_minor)
+        : toMinor(order.total, currency);
+      if (wasPaid && amountMinor > 0) {
+        await payments.record({
+          direction: "out",
+          method_code: normalizeMethod(order.payment?.method || "cod"),
+          amount_minor: amountMinor,
+          currency,
+          status: "captured",
+          ref_type: "order",
+          ref_id: order._id,
+          party_type: "customer",
+          party_id: order.user_id,
+          reference: `Refund ${order.order_number || order._id}`,
+          received_by: req.user?._id || null,
+          idempotency_key: `order:${order._id}:refund`,
+        }).catch((err) => log.warn("order cancel refund payment:", err?.message || err));
+        if (order.payment) {
+          order.payment.status = "refunded";
+          await order.save().catch(() => {});
+        }
+      }
+
+      const itemQty = (order.items || []).reduce(
+        (sum, line) => sum + Math.max(0, Number(line.qty) || 0),
+        0,
+      );
+      bumpStoreDaily({
+        revenue: -(Number(order.total) || 0),
+        orders: -1,
+        items: -itemQty,
+      });
     }
 
     emitOrderEvent("order:updated", { success: true, data: order });
@@ -1060,6 +691,9 @@ const updateOrderStatus = async (req, res) => {
 // PUT /api/orders/:id/edit — Edit Pending Order (Qty + Address)
 // ✅ FIXED: Supports address_override for "order only" mode
 // ==========================================
+// Paid + free units. Stock isi farq se chalta hai (free paid qty ke UPAR hai).
+const lineUnits = (item) => (Number(item.qty) || 0) + (Number(item.free_items) || 0);
+
 const editOrder = async (req, res) => {
   try {
     const { id } = req.params;
@@ -1078,42 +712,110 @@ const editOrder = async (req, res) => {
       return res.status(400).json({ success: false, message: "Only pending orders can be edited" });
     }
 
-    // ✅ Update Quantities
-    if (Array.isArray(items) && items.length) {
-      let subtotal = 0;
-      let taxTotal = 0;
-
-      order.items = order.items.map((item) => {
-        const updated = items.find((i) => String(i._id || i.id) === String(item._id));
-        const newQty = updated ? Math.max(1, Number(updated.qty) || 1) : item.qty;
-
-        // ✅ Free items recalc (paid qty se UPAR se)
-        let freeItems = 0;
-        if (item.deal_type === "buy_x_get_y" && item.deal_buy_quantity && item.deal_get_quantity) {
-          freeItems = Math.floor(newQty / item.deal_buy_quantity) * item.deal_get_quantity;
-          item.deal_savings = freeItems * item.price;
-        }
-
-        item.qty = newQty;          // ✅ paid qty
-        item.payable_items = newQty; // ✅ poora payment
-        item.free_items = freeItems; // ✅ free UPAR se
-
-        const lineTotal = item.price * newQty;
-        subtotal += lineTotal;
-        taxTotal += lineTotal * (Number(item.tax || 0) / 100);
-
-        return item;
-      });
-
-      order.subtotal = Math.round(subtotal);
-      order.tax = Math.round(taxTotal);
-      order.total = order.subtotal + order.shipping + order.tax;
+    if (order.coupon?.coupon_id && Array.isArray(items) && items.length) {
+      return res.status(400).json({ success: false, code: "COUPON_ORDER_ITEMS_LOCKED", message: "Products on a coupon order cannot be edited. Cancel the order and place it again to change the cart." });
     }
 
-    // ✅ Update Address — FIXED: supports address_override
+    const $set = {};
+    // delta > 0 matlab shelf se aur units chahiye
+    const stockDeltas = [];
+
+    // ✅ Update Quantities. Tax product.tax se snapshot (tax_rate) par. Pehle
+    // item.tax padha jata tha jo schema me hai hi nahi, is liye tax 0 ho jata tha,
+    // aur qty badalne par stock bilkul nahi hilta tha.
+    if (Array.isArray(items) && items.length) {
+      const missingProductIds = [];
+      for (const item of order.items) {
+        if (item.tax_rate == null && item.product_id) missingProductIds.push(item.product_id);
+      }
+      const rateByProduct = new Map();
+      if (missingProductIds.length) {
+        const products = await Product.find({ _id: { $in: missingProductIds } }).select("tax").lean();
+        for (const product of products) rateByProduct.set(String(product._id), Number(product.tax) || 0);
+      }
+
+      const oldUnits = new Map();
+      for (const item of order.items) {
+        if (!item.variant_id) continue;
+        const key = String(item.variant_id);
+        oldUnits.set(key, (oldUnits.get(key) || 0) + lineUnits(item));
+      }
+
+      let subtotal = 0;
+      let knownTax = 0;
+      let unresolved = false;
+      const nextItems = order.items.map((item) => {
+        const plain = item.toObject();
+        const updated = items.find((i) => String(i._id || i.id) === String(item._id));
+        const newQty = updated ? Math.max(1, Math.floor(Number(updated.qty) || 1)) : item.qty;
+
+        let freeItems = Number(item.free_items) || 0;
+        if (item.deal_type === "buy_x_get_y" && item.deal_buy_quantity && item.deal_get_quantity) {
+          freeItems = Math.floor(newQty / item.deal_buy_quantity) * item.deal_get_quantity;
+          plain.deal_savings = freeItems * item.price;
+        }
+
+        plain.qty = newQty;
+        plain.payable_items = newQty;
+        plain.free_items = freeItems;
+
+        let rate = item.tax_rate == null ? null : Number(item.tax_rate);
+        if (rate == null && item.product_id && rateByProduct.has(String(item.product_id))) {
+          rate = rateByProduct.get(String(item.product_id));
+          plain.tax_rate = rate;
+        }
+        if (plain.tax_rate == null) delete plain.tax_rate;
+        const lineTotal = item.price * newQty;
+        subtotal += lineTotal;
+        if (rate == null) unresolved = true;
+        else knownTax += lineTotal * (rate / 100);
+        return plain;
+      });
+
+      subtotal = roundMoney(subtotal);
+      const tax = unresolved
+        ? (order.subtotal > 0 ? Math.round(order.tax * (subtotal / order.subtotal)) : order.tax)
+        : Math.round(knownTax);
+
+      const newUnits = new Map();
+      const names = new Map();
+      for (const item of nextItems) {
+        if (!item.variant_id) continue;
+        const key = String(item.variant_id);
+        newUnits.set(key, (newUnits.get(key) || 0) + lineUnits(item));
+        if (!names.has(key)) names.set(key, item.name || "item");
+      }
+      for (const key of new Set([...oldUnits.keys(), ...newUnits.keys()])) {
+        const delta = (newUnits.get(key) || 0) - (oldUnits.get(key) || 0);
+        if (delta !== 0) stockDeltas.push({ variant_id: key, delta, name: names.get(key) || "item" });
+      }
+
+      // Points discount subtotal se zyada kabhi nahi (qty kam hone par)
+      const pointsDiscount = Math.min(Number(order.loyalty_discount || 0), subtotal);
+      const couponDiscount = Math.min(Number(order.coupon?.discount) || 0, subtotal + Number(order.shipping || 0));
+      const nextTotal = Math.max(0, subtotal + order.shipping + tax - pointsDiscount - couponDiscount);
+      const currency = String(order.currency || "PKR").toUpperCase();
+      const couponSnapshot = order.coupon?.toObject ? order.coupon.toObject() : order.coupon;
+      for (const item of nextItems) {
+        item.price_minor = toMinor(item.price, currency);
+      }
+      $set.items = nextItems;
+      $set.subtotal = subtotal;
+      $set.tax = tax;
+      $set.loyalty_discount = pointsDiscount;
+      $set.coupon = order.coupon ? { ...couponSnapshot, discount: couponDiscount, discount_minor: toMinor(couponDiscount, currency) } : null;
+      $set.coupon_discount_minor = toMinor(couponDiscount, currency);
+      $set.total = nextTotal;
+      $set.subtotal_minor = toMinor(subtotal, currency);
+      $set.tax_minor = toMinor(tax, currency);
+      $set.loyalty_discount_minor = toMinor(pointsDiscount, currency);
+      $set.total_minor = toMinor(nextTotal, currency);
+      $set.total_deal_savings = nextItems.reduce((sum, item) => sum + (Number(item.deal_savings) || 0), 0);
+    }
+
+    // ✅ Update Address — address book untouched when the customer sends an override
     if (address_override && typeof address_override === "object") {
-      // 🆕 Custom snapshot — address book UNTOUCHED (order-only mode)
-      order.address_snapshot = {
+      $set.address_snapshot = {
         full_name: address_override.full_name || "",
         phone: address_override.phone || "",
         country: address_override.country || "",
@@ -1124,18 +826,14 @@ const editOrder = async (req, res) => {
         zip_code: address_override.zip_code || "",
         delivery_instructions: address_override.delivery_instructions || "",
       };
-      // Optional: link to address_id if provided (for reference)
-      if (address_id) {
-        order.address_id = address_id;
-      }
+      if (address_id) $set.address_id = address_id;
     } else if (address_id) {
-      // ✅ Existing: use saved address
       const address = await Address.findOne({ _id: address_id, user_id: req.user._id });
       if (!address) {
         return res.status(400).json({ success: false, message: "Address not found" });
       }
-      order.address_id = address._id;
-      order.address_snapshot = {
+      $set.address_id = address._id;
+      $set.address_snapshot = {
         full_name: address.full_name,
         phone: address.phone,
         country: address.country,
@@ -1148,10 +846,57 @@ const editOrder = async (req, res) => {
       };
     }
 
-    await order.save();
+    if (!Object.keys($set).length) {
+      return res.status(200).json({ success: true, message: "Order updated successfully", data: order });
+    }
 
-    emitOrderEvent("order:updated", { success: true, data: order });
-    res.status(200).json({ success: true, message: "Order updated successfully", data: order });
+    // 🔒 Stock delta + order update ek transaction. Doosri request same updated_at
+    // par fail (409) — warna dono qty barha kar stock do dafa kaat leti.
+    const seenUpdatedAt = order.updated_at;
+    const applied = [];
+    let saved;
+    try {
+      ({ result: saved } = await withTx(async () => {
+        applied.length = 0;
+        for (const change of stockDeltas) {
+          const inc = -change.delta;
+          if (!inc) continue;
+          const result = await stock.adjust({
+            variant_id: change.variant_id,
+            qty_delta: inc,
+            kind: inc < 0 ? "sale" : "sale_cancel",
+            ref_type: "order",
+            ref_id: order._id,
+            idempotency_key: `order:${order._id}:edit:${seenUpdatedAt?.getTime?.() || seenUpdatedAt}:${change.variant_id}:${inc}`,
+            reason: "order edit",
+            explanation: `Order edit ${order.order_number || order._id}`,
+          });
+          if (!result.ok) {
+            throw new TxAbort(400, { success: false, message: `Insufficient stock for "${change.name}". Please refresh and try again.` });
+          }
+          if (result.changed) applied.push({ variant_id: change.variant_id, change: inc });
+        }
+        const updated = await Order.findOneAndUpdate(
+          { _id: order._id, user_id: req.user._id, status: "pending", updated_at: seenUpdatedAt },
+          { $set },
+          { returnDocument: "after", runValidators: true },
+        );
+        if (!updated) {
+          throw new TxAbort(409, { success: false, code: "ORDER_CHANGED", message: "This order was changed at the same time. Refresh and try again." });
+        }
+        return updated;
+      }));
+    } catch (txError) {
+      if (txError instanceof TxAbort) return res.status(txError.status).json(txError.body);
+      throw txError;
+    }
+
+    if (applied.length) {
+      emitStockEvent({ variants: applied.map((row) => ({ variant_id: row.variant_id, change: row.change })), source: "order_edited" });
+    }
+    await loyalty.syncOrderEarn(saved);
+    emitOrderEvent("order:updated", { success: true, data: saved });
+    res.status(200).json({ success: true, message: "Order updated successfully", data: saved });
   } catch (error) {
     log.error("❌ [editOrder] Error:", error);
     res.status(500).json({ success: false, message: error.message });
@@ -1178,15 +923,31 @@ const deleteOrder = async (req, res) => {
       return res.status(400).json({ success: false, message: "Only pending orders can be deleted" });
     }
 
-    // ✅ Stock wapas restore = PAID + FREE (total jo ship hone wala tha)
+    // 🔒 Pehle atomic delete (owner + pending shart ke sath), PHIR stock restore.
+    // Pehle restore pehle hota tha → do concurrent delete requests dono stock
+    // wapas kar deti thi. Ab sirf jis request ne asal me delete kiya wahi restore.
+    const deletedOrder = await Order.findOneAndDelete({ _id: order._id, user_id: req.user._id, status: "pending" });
+    if (!deletedOrder) {
+      return res.status(409).json({ success: false, message: "Order was already changed or deleted" });
+    }
+
+    // ✅ Stock wapas restore = PAID + FREE via services/stock.js
     const restoredVariants = [];
-    for (const item of order.items) {
+    for (const item of deletedOrder.items) {
       if (item.variant_id) {
-        await Variant.updateOne(
-          { _id: item.variant_id },
-          { $inc: { quantity: item.qty + (item.free_items || 0) } }
-        );
-        restoredVariants.push({ variant_id: item.variant_id, change: item.qty + (item.free_items || 0) });
+        const restoreQty = (Number(item.qty) || 0) + (Number(item.free_items) || 0);
+        if (!restoreQty) continue;
+        await stock.adjust({
+          variant_id: item.variant_id,
+          qty_delta: restoreQty,
+          kind: "sale_cancel",
+          ref_type: "order",
+          ref_id: deletedOrder._id,
+          idempotency_key: `order:${deletedOrder._id}:${item.variant_id}:delete_cancel`,
+          reason: "order deleted",
+          explanation: `Pending order ${deletedOrder.order_number || deletedOrder._id} deleted`,
+        });
+        restoredVariants.push({ variant_id: item.variant_id, change: restoreQty });
       }
     }
 
@@ -1195,7 +956,19 @@ const deleteOrder = async (req, res) => {
       emitStockEvent({ variants: restoredVariants, source: "order_deleted" });
     }
 
-    await Order.findByIdAndDelete(id);
+    // Pending delete — placeOrder ne daily stats bump ki thi, wapas undo
+    const delItemQty = (deletedOrder.items || []).reduce(
+      (sum, line) => sum + Math.max(0, Number(line.qty) || 0),
+      0,
+    );
+    bumpStoreDaily({
+      revenue: -(Number(deletedOrder.total) || 0),
+      orders: -1,
+      items: -delItemQty,
+    });
+
+    // ✅ Loyalty: pending points hatao, kharch kiye points wapas
+    await loyalty.onOrderDeleted(deletedOrder);
 
     emitOrderEvent("order:deleted", { success: true, data: { id: req.params.id } });
     emitOrderEvent("order:updated", { success: true, data: { id: req.params.id, deleted: true } });
@@ -1250,15 +1023,88 @@ const updatePaymentStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: "Order not found" });
     }
 
-    order.payment.status = status;
-    await order.save();
+    const previous = order.payment?.status || "pending";
+    if (previous === status) {
+      return res.status(200).json({
+        success: true,
+        message: `Payment already ${status}`,
+        data: order,
+      });
+    }
 
-    emitOrderEvent("order:updated", { success: true, data: order });
-    emitOrderEvent("order:paymentUpdated", { success: true, data: order });
+    const currency = String(order.currency || "PKR").toUpperCase();
+    const amountMinor = Number(order.total_minor) > 0
+      ? Number(order.total_minor)
+      : toMinor(order.total, currency);
+
+    let saved;
+    try {
+      ({ result: saved } = await withTx(async () => {
+        // Conditional claim — concurrent mark-paid dono ledger na banayein
+        const filter = { _id: order._id, "payment.status": previous };
+        const updated = await Order.findOneAndUpdate(
+          filter,
+          { $set: { "payment.status": status } },
+          { returnDocument: "after" },
+        );
+        if (!updated) {
+          throw new TxAbort(409, {
+            success: false,
+            code: "ORDER_PAYMENT_CHANGED",
+            message: "Payment status changed at the same time. Refresh and try again.",
+          });
+        }
+
+        if (status === "paid" && amountMinor > 0) {
+          await payments.record({
+            direction: "in",
+            method_code: normalizeMethod(updated.payment?.method || "cod"),
+            amount_minor: amountMinor,
+            currency,
+            status: "captured",
+            ref_type: "order",
+            ref_id: updated._id,
+            party_type: "customer",
+            party_id: updated.user_id,
+            reference: updated.order_number || "",
+            received_by: req.user?._id || null,
+            idempotency_key: `order:${updated._id}:capture`,
+          });
+        }
+
+        if (status === "refunded" && previous === "paid" && amountMinor > 0) {
+          await payments.record({
+            direction: "out",
+            method_code: normalizeMethod(updated.payment?.method || "cod"),
+            amount_minor: amountMinor,
+            currency,
+            status: "captured",
+            ref_type: "order",
+            ref_id: updated._id,
+            party_type: "customer",
+            party_id: updated.user_id,
+            reference: `Refund ${updated.order_number || updated._id}`,
+            received_by: req.user?._id || null,
+            idempotency_key: `order:${updated._id}:refund`,
+          });
+        }
+
+        if (status === "failed" || status === "refunded") {
+        }
+
+        return updated;
+      }));
+    } catch (txError) {
+      if (txError instanceof TxAbort) return res.status(txError.status).json(txError.body);
+      throw txError;
+    }
+
+    emitOrderEvent("order:updated", { success: true, data: saved });
+    emitOrderEvent("order:paymentUpdated", { success: true, data: saved });
     res.status(200).json({
       success: true,
       message: status === "paid" ? "Payment marked as received" : `Payment marked as ${status}`,
-      data: order,
+      data: saved,
     });
   } catch (error) {
     log.error("❌ [updatePaymentStatus] Error:", error);
@@ -1268,6 +1114,7 @@ const updatePaymentStatus = async (req, res) => {
 
 module.exports = {
   placeOrder,
+  getMyOrdersSummary,
   getMyOrders,
   getOrderById,
   getAllOrders,

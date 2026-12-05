@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const tenantScope = require("../utils/tenantScopePlugin");
 
 const stockHistorySchema = new mongoose.Schema(
   {
@@ -89,7 +90,7 @@ const stockHistorySchema = new mongoose.Schema(
 
     performed_by: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
+      ref: "Employee",
       default: null,
     },
 
@@ -106,6 +107,12 @@ const stockHistorySchema = new mongoose.Schema(
     },
   }
 );
+
+
+// ── Multi-tenant ──
+stockHistorySchema.plugin(tenantScope); // har store ka data alag (storeId)
+stockHistorySchema.index({ storeId: 1, created_at: -1, _id: -1 });
+stockHistorySchema.index({ storeId: 1, variant_id: 1, created_at: -1 });
 
 module.exports = mongoose.model(
   "StockHistory",

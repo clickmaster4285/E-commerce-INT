@@ -1,6 +1,8 @@
 ﻿"use client";
 import { useEffect, useState, useRef } from "react";
 import { io } from "socket.io-client";
+import { attachSocketAuthSync } from "@/lib/socketAuthSync";
+import { getBackendOrigin } from "@/lib/tenantHost";
 
 /* ==========================================================
    USER SOCKET — storefront ke liye.
@@ -18,48 +20,19 @@ const num = (value, fallback) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
-/** Backend ka origin — sirf env se, koi guess/fallback host nahi. */
-const getSocketOrigin = () => {
-  const explicit = (process.env.NEXT_PUBLIC_SOCKET_URL || "").trim();
-  if (explicit) return explicit.replace(/\/+$/, "");
-
-  const serverUrl = (process.env.NEXT_PUBLIC_SERVERURL || "").trim();
-  if (serverUrl) return serverUrl.replace(/\/+$/, "").replace(/\/api\/?$/, "");
-
-  return "";
-};
-
 /**
- * Client par socket URL.
+ * Client par socket URL — backend origin, PAGE ke hostname par aligned.
  *
- * Auth cookie `httpOnly` + `sameSite=lax` hai — agar socket ka host page
- * ke host se alag ho to cookie nahi jaati, socket "guest" reh jata hai aur
- * role-gated events `Unauthorized` dete hain. Is liye env URL tabhi use
- * hoti hai jab uska hostname page ke hostname se match kare.
+ * Auth cookie `httpOnly` + `sameSite=lax` hai — socket ka host page ke host
+ * se alag ho to cookie nahi jaati aur socket "guest" reh jata hai. Isi liye
+ * alistore.192.168.88.35.nip.io:3000 → alistore.192.168.88.35.nip.io:5000.
+ * Logic: src/lib/tenantHost.js → getBackendOrigin
  */
-const getSocketUrl = () => {
-  const origin = getSocketOrigin();
-
-  // SSR — sirf env, koi hard-coded fallback nahi
-  if (typeof window === "undefined") return origin || null;
-
-  if (origin) {
-    try {
-      if (new URL(origin).hostname === window.location.hostname) return origin;
-    } catch {
-      // env URL malformed → neeche dynamic path
-    }
-  }
-
-  const port = process.env.NEXT_PUBLIC_SERVER_PORT;
-  if (!port) return null;
-
-  // Protocol page wala — hardcoded `http://` HTTPS par mixed-content block karta hai
-  return `${window.location.protocol}//${window.location.hostname}:${port}`;
-};
+const getSocketUrl = () => getBackendOrigin();
 
 const SOCKET_OPTIONS = {
   withCredentials: true,
+  auth: { aud: "user" }, // backend isi session ka cookie dekhta hai (a_at / u_at)
   transports: (process.env.NEXT_PUBLIC_SOCKET_TRANSPORTS || "websocket,polling")
     .split(",")
     .map((t) => t.trim())
@@ -123,6 +96,7 @@ export function getUserSocket() {
   userSocket.on("connect_error", () => {
     // Silent — reconnection waise hi chalegi
   });
+  attachSocketAuthSync(userSocket, "user");
 
   return userSocket;
 }
@@ -132,22 +106,42 @@ export function reconnectUserSocket() {
   return getUserSocket();
 }
 
-export function useUserSocket() {
+export function useUserSocket({ enabled = true } = {}) {
   const [connected, setConnected] = useState(false);
-  const socketRef = useRef(null);
+  const [socket, setSocket] = useState(null);
   const isMounted = useRef(true);
 
   useEffect(() => {
     isMounted.current = true;
+    if (!enabled) {
+      queueMicrotask(() => {
+        if (!isMounted.current) return;
+        setSocket(null);
+        setConnected(false);
+      });
+      return () => {
+        isMounted.current = false;
+      };
+    }
+
     const s = getUserSocket();
 
     if (!s) {
-      setConnected(false);
-      return () => {};
+      queueMicrotask(() => {
+        if (!isMounted.current) return;
+        setSocket(null);
+        setConnected(false);
+      });
+      return () => {
+        isMounted.current = false;
+      };
     }
 
-    socketRef.current = s;
-    setConnected(s.connected);
+    queueMicrotask(() => {
+      if (!isMounted.current) return;
+      setSocket(s);
+      setConnected(s.connected);
+    });
 
     const onConnect = () => {
       if (isMounted.current) setConnected(true);
@@ -159,8 +153,6 @@ export function useUserSocket() {
     s.on("connect", onConnect);
     s.on("disconnect", onDisconnect);
 
-    if (s.connected) setConnected(true);
-
     return () => {
       isMounted.current = false;
       try {
@@ -170,7 +162,7 @@ export function useUserSocket() {
         // ignore
       }
     };
-  }, []);
+  }, [enabled]);
 
-  return { socket: socketRef.current, isConnected: connected };
+  return { socket: enabled ? socket : null, isConnected: connected };
 }

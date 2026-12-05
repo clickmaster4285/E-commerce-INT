@@ -1,5 +1,5 @@
 "use client";
-import { use, useMemo, useState } from "react";
+import { use, useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,9 +80,9 @@ export default function VendorDetailPage({ params }) {
   const qc = useQueryClient();
   const { t: __t, locale } = useTranslation();
   const t = (k, p) => __t("admin.vendors." + k, p);
-  const tDetail = (k, p) => __t("admin.vendors.detail." + k, p);
+  const tDetail = useCallback((k, p) => __t("admin.vendors.detail." + k, p), [__t]);
   const tToast = (k, p) => __t("admin.vendors.toast." + k, p);
-  const tShared = (k, p) => __t("admin.shared." + k, p);
+  const tShared = useCallback((k, p) => __t("admin.shared." + k, p), [__t]);
   
   const STATUS_LABEL = getStatusLabels(tDetail);
   
@@ -105,19 +105,13 @@ export default function VendorDetailPage({ params }) {
     onSuccess: () => { toast.success(tToast("updated")); setShowModal(false); invalidate(); },
     onError: (e) => toast.error(e?.response?.data?.message || tToast("saveFailed")),
   });
-  // Payments of recent POs for the activity timeline + payments tab (existing detail endpoint).
-  const recentIds = useMemo(() => (detail?.purchaseOrders || []).slice(0, 10).map((p) => p._id), [detail]);
-  const { data: paymentsByPo, isLoading: paymentsLoading, isError: paymentsError, refetch: refetchPayments } = useQuery({
-    queryKey: ["vendor-po-payments", id],
-    queryFn: async () => {
-      const results = await Promise.all(recentIds.map(async (poId) => {
-        const res = await purchaseOrderApi.getById(poId);
-        return (res?.data?.payments || []).map((payment) => ({ ...payment, po_id: poId, po_number: res?.data?.po_number }));
-      }));
-      return results.flat().sort((a, b) => new Date(b.paid_at || b.created_at) - new Date(a.paid_at || a.created_at));
-    },
-    enabled: !!detail && recentIds.length > 0,
-  });
+  const paymentsByPo = useMemo(() => {
+    const rows = Array.isArray(detail?.payments) ? detail.payments : [];
+    return [...rows].sort((a, b) => new Date(b.paid_at || b.created_at) - new Date(a.paid_at || a.created_at));
+  }, [detail]);
+  const paymentsLoading = false;
+  const paymentsError = false;
+  const refetchPayments = () => qc.invalidateQueries({ queryKey: ["vendor", id] });
 
   const events = useMemo(() => {
     if (!detail) return [];
@@ -152,13 +146,13 @@ export default function VendorDetailPage({ params }) {
   return (
     <div className="space-y-4">
       <div className="flex min-w-0 items-start gap-3">
-        <Link href="/admin/vendors" aria-label={t("page.title")} title={t("page.title")} className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition hover:bg-[var(--bg-row-hover)]" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}><ArrowLeft size={16} /></Link>
+        <Link href="/admin/vendors" aria-label={t("page.title")} title={t("page.title")} className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition hover:bg-row-hover" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}><ArrowLeft size={16} /></Link>
         <div className="min-w-0 flex-1">
           <AdminPageHeader
             title={tDetail("pageTitle")}
             actions={<>
           <button onClick={() => router.push(`/admin/purchase-orders/new?vendor=${detail._id}`)} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-semibold transition hover:opacity-90" style={accentBtn}><ShoppingCart size={14} /> {tDetail("createPO")}</button>
-          <button onClick={() => { setForm(toVendorForm(detail)); setShowModal(true); }} className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-[13px] font-semibold transition hover:bg-[var(--bg-row-hover)]" style={{ borderColor: "var(--border-color)", color: "var(--text-primary)" }}><Pencil size={14} /> {tDetail("edit")}</button>
+          <button onClick={() => { setForm(toVendorForm(detail)); setShowModal(true); }} className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-[13px] font-semibold transition hover:bg-row-hover" style={{ borderColor: "var(--border-color)", color: "var(--text-primary)" }}><Pencil size={14} /> {tDetail("edit")}</button>
             </>}
           />
         </div>

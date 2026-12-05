@@ -2,7 +2,42 @@ const ShippingConfig = require("../models/ShippingConfig");
 const ShippingRule = require("../models/ShippingRule");
 const ShippingMethod = require("../models/ShippingMethod");
 
+const { getStoreId } = require("../utils/tenantContext");
+
+// ── Per-store memo (§4.2 / §6.1): checkout/quote har baar config + active rules DB se
+// padhta tha. Ab storeId ke hisaab se 45s TTL cache; har write par drop (emit() me).
+const SHIP_CACHE_TTL_MS = 45 * 1000;
+const SHIP_CACHE_MAX = 2000;
+const shipCache = new Map(); // storeId → { config, rules, expires }
+
+const shipKey = () => String(getStoreId() || "platform");
+
+function dropShippingCache() {
+  const id = getStoreId();
+  if (id) shipCache.delete(String(id));
+  else shipCache.clear();
+}
+
+async function getCachedShipping({ withRules = false } = {}) {
+  const key = shipKey();
+  let entry = shipCache.get(key);
+  if (!entry || entry.expires <= Date.now()) {
+    // getConfig() singleton upsert hai → pehli baar doc bana bhi deta hai
+    const config = (await ShippingConfig.getConfig()).toObject();
+    entry = { config, rules: null, expires: Date.now() + SHIP_CACHE_TTL_MS };
+    shipCache.delete(key);
+    while (shipCache.size >= SHIP_CACHE_MAX) shipCache.delete(shipCache.keys().next().value);
+    shipCache.set(key, entry);
+  }
+  if (withRules && !entry.rules) {
+    entry.rules = await ShippingRule.find({ is_active: true }).lean();
+  }
+  return entry;
+}
+
+// Har shipping write isi emit se guzarta hai → cache yahin drop (write ke BAAD, pehle nahi)
 const emit = (event, data) => {
+  dropShippingCache();
   try {
     const { getIO } = require("../utils/socket");
     getIO().emit(event, data);
@@ -11,7 +46,7 @@ const emit = (event, data) => {
 
 // ✅ Core calculator — checkout + placeOrder dono use karenge
 const calculateShipping = async ({ items = [], method = "standard", subtotal = 0 }) => {
-  const config = await ShippingConfig.getConfig();
+  const { config } = await getCachedShipping();
 
   // ✅ Custom method support: agar method standard/express nahi, to ShippingMethod
   //    collection se uski fee nikalo (inactive/missing => standard fee fallback).
@@ -37,7 +72,7 @@ const calculateShipping = async ({ items = [], method = "standard", subtotal = 0
 
   // ✅ Brand / Category / Product / All rules
   if (!free && items.length) {
-    const rules = await ShippingRule.find({ is_active: true }).lean();
+    const { rules } = await getCachedShipping({ withRules: true });
     outer: for (const item of items) {
       for (const r of rules) {
         const refId = String(r.ref_id || "");
@@ -70,7 +105,7 @@ const getShippingConfig = async (req, res) => {
     const config = await ShippingConfig.getConfig();
     res.json({ success: true, data: config });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -85,7 +120,7 @@ const getActiveShippingRules = async (req, res) => {
       .lean();
     res.json({ success: true, data: rules });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -98,7 +133,7 @@ const quoteShipping = async (req, res) => {
     const result = await calculateShipping({ items, method, subtotal });
     res.json({ success: true, data: result });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -129,7 +164,7 @@ const updateShippingConfig = async (req, res) => {
     emit("shippingConfigUpdated", config);
     res.json({ success: true, message: "Shipping settings updated", data: config });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -138,10 +173,11 @@ const updateShippingConfig = async (req, res) => {
 // ==========================================
 const getShippingRules = async (req, res) => {
   try {
-    const rules = await ShippingRule.find().sort({ createdAt: -1 }).lean();
+    const { legacyCap } = require("../utils/legacyListCap");
+    const rules = await ShippingRule.find().sort({ createdAt: -1 }).limit(legacyCap(req.query.limit, 50)).lean();
     res.json({ success: true, data: rules });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -168,7 +204,7 @@ const createShippingRule = async (req, res) => {
     emit("shippingRuleCreated", rule);
     res.status(201).json({ success: true, data: rule });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -200,7 +236,7 @@ const updateShippingRule = async (req, res) => {
     emit("shippingRuleUpdated", rule);
     res.json({ success: true, data: rule });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -211,7 +247,7 @@ const deleteShippingRule = async (req, res) => {
     emit("shippingRuleDeleted", { id: req.params.id });
     res.json({ success: true, message: "Rule deleted" });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -225,7 +261,7 @@ const toggleShippingRule = async (req, res) => {
     emit("shippingRuleToggled", rule);
     res.json({ success: true, data: rule });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -240,7 +276,7 @@ const getActiveShippingMethods = async (req, res) => {
       .lean();
     res.json({ success: true, data: methods });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -249,7 +285,7 @@ const getShippingMethods = async (req, res) => {
     const methods = await ShippingMethod.find().sort({ createdAt: 1 }).lean();
     res.json({ success: true, data: methods });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -284,7 +320,7 @@ const createShippingMethod = async (req, res) => {
     if (error.code === 11000) {
       return res.status(400).json({ success: false, message: "A method with this name already exists" });
     }
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -311,7 +347,7 @@ const updateShippingMethod = async (req, res) => {
     emit("shippingMethodUpdated", method);
     res.json({ success: true, data: method });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -322,7 +358,7 @@ const deleteShippingMethod = async (req, res) => {
     emit("shippingMethodDeleted", { id: req.params.id });
     res.json({ success: true, message: "Method deleted" });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -336,11 +372,12 @@ const toggleShippingMethod = async (req, res) => {
     emit("shippingMethodToggled", method);
     res.json({ success: true, data: method });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "shippingController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
 module.exports = {
+  dropShippingCache,
   calculateShipping,
   getShippingConfig,
   getActiveShippingRules,

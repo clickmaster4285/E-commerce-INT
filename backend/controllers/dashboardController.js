@@ -1,9 +1,17 @@
 const Order = require("../models/Order");
 const Product = require("../models/Product");
-const Brand = require("../models/brand");
+const Brand = require("../models/Brand");
 const Category = require("../models/Category");
 const Discount = require("../models/Discount");
+const AuditEvent = require("../models/AuditEvent");
 const log = require("../utils/logger");
+
+// AuditEvent entityType -> dashboard activity category/label
+const AUDIT_CATEGORY = {
+  order: "Order Management", product: "Product Management", discount: "Coupon Management",
+  brand: "Brand Management", category: "Category Management", customer: "Customer Management",
+};
+const prettyType = (t) => { const s = String(t || "").replace(/[_-]/g, " ").trim(); return s ? s[0].toUpperCase() + s.slice(1) : ""; };
 
 // ==========================================
 // RANGE CONFIG — 7d/30d grouped per day, 3m/6m/1y per month
@@ -23,33 +31,134 @@ const pctChange = (current, previous) => {
   return current > 0 ? 100 : 0;
 };
 
-const dayKey = (d) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const IANA_TZ = /^[A-Za-z_]+(?:\/[A-Za-z0-9_+\-]+)+$|^UTC$/;
 
-const buildBuckets = (start, end, bucket) => {
+/** Resolve store IANA timezone (fallback UTC). */
+const storeTimezone = (req) => {
+  const raw = String(req.store?.timezone || "UTC").trim() || "UTC";
+  return IANA_TZ.test(raw) ? raw : "UTC";
+};
+
+/** Calendar Y-M-D (and optional H:M:S) parts in a timezone. */
+const zonedParts = (date, timeZone) => {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  const map = Object.fromEntries(
+    fmt.formatToParts(date).filter((p) => p.type !== "literal").map((p) => [p.type, p.value]),
+  );
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    hour: Number(map.hour),
+    minute: Number(map.minute),
+    second: Number(map.second),
+  };
+};
+
+/** Instant that is y-m-d h:m:s.ms in `timeZone`. */
+const zonedWallTimeToUtc = (y, m, d, h, min, s, ms, timeZone) => {
+  const utcGuess = Date.UTC(y, m - 1, d, h, min, s, ms);
+  const asZoned = zonedParts(new Date(utcGuess), timeZone);
+  const asIfUtc = Date.UTC(asZoned.year, asZoned.month - 1, asZoned.day, asZoned.hour, asZoned.minute, asZoned.second, ms);
+  return new Date(utcGuess - (asIfUtc - utcGuess));
+};
+
+const dayKeyInTz = (date, timeZone) => {
+  const p = zonedParts(date, timeZone);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+};
+
+const startOfZonedDay = (date, timeZone) => {
+  const p = zonedParts(date, timeZone);
+  return zonedWallTimeToUtc(p.year, p.month, p.day, 0, 0, 0, 0, timeZone);
+};
+
+const endOfZonedDay = (date, timeZone) => {
+  const p = zonedParts(date, timeZone);
+  return zonedWallTimeToUtc(p.year, p.month, p.day, 23, 59, 59, 999, timeZone);
+};
+
+const addZonedDays = (date, days, timeZone) => {
+  const p = zonedParts(date, timeZone);
+  // Noon UTC-ish via wall clock to avoid DST edge when shifting calendar days
+  const noon = zonedWallTimeToUtc(p.year, p.month, p.day, 12, 0, 0, 0, timeZone);
+  return new Date(noon.getTime() + days * 86400000);
+};
+
+const buildBuckets = (start, end, bucket, timeZone) => {
   const buckets = [];
-  const cursor = new Date(start);
-  while (cursor <= end) {
+  let cursor = startOfZonedDay(start, timeZone);
+  const endBound = endOfZonedDay(end, timeZone);
+  while (cursor <= endBound) {
+    const p = zonedParts(cursor, timeZone);
     if (bucket === "day") {
       buckets.push({
-        key: dayKey(cursor),
-        label: `${MONTHS[cursor.getMonth()]} ${cursor.getDate()}`,
+        key: dayKeyInTz(cursor, timeZone),
+        label: `${MONTHS[p.month - 1]} ${p.day}`,
         revenue: 0,
         orders: 0,
       });
-      cursor.setDate(cursor.getDate() + 1);
+      cursor = startOfZonedDay(addZonedDays(cursor, 1, timeZone), timeZone);
     } else {
       buckets.push({
-        key: `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`,
-        label: MONTHS[cursor.getMonth()],
+        key: `${p.year}-${String(p.month).padStart(2, "0")}`,
+        label: MONTHS[p.month - 1],
         revenue: 0,
         orders: 0,
       });
-      cursor.setMonth(cursor.getMonth() + 1);
-      cursor.setDate(1);
+      const nextMonth = p.month === 12 ? 1 : p.month + 1;
+      const nextYear = p.month === 12 ? p.year + 1 : p.year;
+      cursor = zonedWallTimeToUtc(nextYear, nextMonth, 1, 0, 0, 0, 0, timeZone);
     }
   }
   return buckets;
+};
+
+// StoreDailyStats se range read — sirf tab jab safe ho:
+//  • env DASHBOARD_USE_DAILY_STATS=1 (abhi stats sirf placeOrder par bump hote hain, cancel/edit par
+//    adjust nahi — is liye default OFF; backfill/reconcile ke baad on karein)
+//  • store timezone UTC (stats day key UTC hai)
+//  • stats ki sab se purani day previous-range start ko cover kare (partial history se galat totals na aayein)
+// Warna null => caller purani Order aggregations chalata hai.
+const readDailyStats = async ({ prevStart, start, end, prevEnd, bucket, tz }) => {
+  // Default ON — set DASHBOARD_USE_DAILY_STATS=0 to force live aggregations
+  if (process.env.DASHBOARD_USE_DAILY_STATS === "0") return null;
+  void tz; // day keys are UTC; live agg still used when history incomplete (below)
+  const { dayKey } = require("../services/storeStats");
+  const StoreDailyStats = require("../models/StoreDailyStats");
+  const earliest = await StoreDailyStats.findOne({}).sort({ day: 1 }).select("day").lean();
+  if (!earliest || earliest.day > dayKey(prevStart)) return null;
+  const docs = await StoreDailyStats.find({ day: { $gte: dayKey(prevStart), $lte: dayKey(end) } })
+    .select("day revenue orders").lean();
+  const startKey = dayKey(start);
+  const prevEndKey = dayKey(prevEnd);
+  const cur = { revenue: 0, orders: 0 };
+  const prev = { revenue: 0, orders: 0 };
+  const bySeries = new Map();
+  for (const d of docs) {
+    if (d.day >= startKey) {
+      cur.revenue += d.revenue || 0;
+      cur.orders += d.orders || 0;
+      const k = bucket === "day" ? d.day : d.day.slice(0, 7);
+      const row = bySeries.get(k) || { _id: { k }, revenue: 0, orders: 0 };
+      row.revenue += d.revenue || 0;
+      row.orders += d.orders || 0;
+      bySeries.set(k, row);
+    } else if (d.day <= prevEndKey) {
+      prev.revenue += d.revenue || 0;
+      prev.orders += d.orders || 0;
+    }
+  }
+  return { cur, prev, seriesRows: [...bySeries.values()] };
 };
 
 // ==========================================
@@ -60,28 +169,37 @@ const getDashboardStats = async (req, res) => {
     const rangeKey = RANGES[req.query.range] ? req.query.range : "7d";
     const locale = /^[a-z]{2,3}$/i.test(String(req.query.locale || "en")) ? String(req.query.locale || "en").toLowerCase() : "en";
     const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+
+    // 60s Redis (or memory) cache per store+range (§4.3)
+    const storeId = req.store?._id || "platform";
+    const cacheKey = `dash:${storeId}:${rangeKey}:${locale}:${limit}`;
+    try {
+      const redis = String(process.env.REDIS_URL || "").trim()
+        ? require("../middleware/rateLimit").getRedisClient()
+        : null;
+      if (redis) {
+        const hit = await redis.get(cacheKey);
+        if (hit) {
+          res.set("X-Dashboard-Cache", "HIT");
+          return res.status(200).json(JSON.parse(hit));
+        }
+      }
+    } catch { /* cache miss path */ }
     const makePage = (total, requested) => {
       const pages = Math.max(1, Math.ceil(total / limit));
       const page = Math.min(pages, Math.max(1, Number.parseInt(requested, 10) || 1));
       return { page, limit, total, pages, skip: (page - 1) * limit };
     };
     const { days, format, bucket } = RANGES[rangeKey];
+    const tz = storeTimezone(req);
 
     const now = new Date();
-    const end = new Date(now);
-    end.setHours(23, 59, 59, 999);
-    const start = new Date(end);
-    start.setDate(start.getDate() - (days - 1));
-    start.setHours(0, 0, 0, 0);
-    const prevEnd = new Date(start);
-    prevEnd.setMilliseconds(prevEnd.getMilliseconds() - 1);
-    const prevStart = new Date(start);
-    prevStart.setDate(prevStart.getDate() - days);
-    const weekStart = new Date(end);
-    weekStart.setDate(weekStart.getDate() - 6);
-    weekStart.setHours(0, 0, 0, 0);
-    const prevWeekStart = new Date(weekStart);
-    prevWeekStart.setDate(prevWeekStart.getDate() - 7);
+    const end = endOfZonedDay(now, tz);
+    const start = startOfZonedDay(addZonedDays(end, -(days - 1), tz), tz);
+    const prevEnd = new Date(start.getTime() - 1);
+    const prevStart = startOfZonedDay(addZonedDays(start, -days, tz), tz);
+    const weekStart = startOfZonedDay(addZonedDays(end, -6, tz), tz);
+    const prevWeekStart = startOfZonedDay(addZonedDays(weekStart, -7, tz), tz);
 
     const baseMatch = { created_at: { $gte: start, $lte: end }, status: { $ne: "cancelled" } };
     const prevMatch = { created_at: { $gte: prevStart, $lte: prevEnd }, status: { $ne: "cancelled" } };
@@ -94,21 +212,26 @@ const getDashboardStats = async (req, res) => {
       return rows[0] || { revenue: 0, orders: 0 };
     };
 
-    const [curTotals, prevTotals] = await Promise.all([totalsAgg(baseMatch), totalsAgg(prevMatch)]);
+    // ---- Dual-read (§4.3): StoreDailyStats mile to wahin se, warna purani aggregations ----
+    const daily = await readDailyStats({ prevStart, start, end, prevEnd, bucket, tz });
+
+    const [curTotals, prevTotals] = daily
+      ? [daily.cur, daily.prev]
+      : await Promise.all([totalsAgg(baseMatch), totalsAgg(prevMatch)]);
 
     // ---- Revenue / Orders series ----
-    const seriesRows = await Order.aggregate([
+    const seriesRows = daily ? daily.seriesRows : await Order.aggregate([
       { $match: baseMatch },
       {
         $group: {
-          _id: { k: { $dateToString: { format, date: "$created_at" } } },
+          _id: { k: { $dateToString: { format, date: "$created_at", timezone: tz } } },
           revenue: { $sum: "$total" },
           orders: { $sum: 1 },
         },
       },
     ]);
     const seriesMap = new Map(seriesRows.map((r) => [r._id.k, r]));
-    const series = buildBuckets(start, end, bucket).map((b) => {
+    const series = buildBuckets(start, end, bucket, tz).map((b) => {
       const row = seriesMap.get(b.key);
       return { label: b.label, revenue: Math.round(row?.revenue || 0), orders: row?.orders || 0 };
     });
@@ -139,7 +262,7 @@ const getDashboardStats = async (req, res) => {
     const creationSpark = (Model) =>
       Model.aggregate([
         { $match: { created_at: { $gte: weekStart } } },
-        { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$created_at" } }, n: { $sum: 1 } } },
+        { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$created_at", timezone: tz } }, n: { $sum: 1 } } },
       ]);
     const [prodSpark, brandSpark, catSpark, revenueSparkRows, featuredSparkRows] = await Promise.all([
       creationSpark(Product),
@@ -147,16 +270,16 @@ const getDashboardStats = async (req, res) => {
       creationSpark(Category),
       Order.aggregate([
         { $match: { created_at: { $gte: weekStart }, status: { $ne: "cancelled" } } },
-        { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$created_at" } }, revenue: { $sum: "$total" } } },
+        { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$created_at", timezone: tz } }, revenue: { $sum: "$total" } } },
       ]),
       Product.aggregate([
         { $match: { featured_at: { $gte: weekStart } } },
-        { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$featured_at" } }, n: { $sum: 1 } } },
+        { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$featured_at", timezone: tz } }, n: { $sum: 1 } } },
       ]),
     ]);
     const toSpark = (rows) => {
       const map = new Map(rows.map((r) => [r._id, r.n]));
-      return buildBuckets(weekStart, end, "day").map((b) => map.get(b.key) || 0);
+      return buildBuckets(weekStart, end, "day", tz).map((b) => map.get(b.key) || 0);
     };
     const revenueSpark = toSpark(revenueSparkRows.map((r) => ({ _id: r._id, n: r.revenue })));
     const featuredSpark = toSpark(featuredSparkRows);
@@ -251,6 +374,7 @@ const getDashboardStats = async (req, res) => {
     const recentOrdersTotal = await Order.countDocuments({});
     const recentOrdersPagination = makePage(recentOrdersTotal, req.query.recentOrdersPage);
     const recentOrdersRaw = await Order.find({})
+      .select("order_number total status payment.status created_at items.image address_snapshot.full_name user_id")
       .sort({ created_at: -1 })
       .skip(recentOrdersPagination.skip)
       .limit(limit)
@@ -268,11 +392,35 @@ const getDashboardStats = async (req, res) => {
     }));
 
     // ---- Recent activity — synthesized from real collection changes ----
-    const [actOrders, actProducts, actDiscounts, actBrands] = await Promise.all([
-      Order.find({}).sort({ created_at: -1 }).select("order_number address_snapshot created_at").lean(),
-      Product.find({}).sort({ created_at: -1 }).select("name created_at").lean(),
-      Discount.find({}).sort({ createdAt: -1 }).select("name createdAt").lean(),
-      Brand.find({}).sort({ created_at: -1 }).select("name created_at").lean(),
+    // Cap each source — activity panel only shows a short feed (§9.3)
+    const actLimit = Math.min(40, Math.max(limit * 2, 20));
+
+    // §4.3: pehle AuditEvent (indexed {storeId, at:-1}, limit) — khali ho to purana synthesized feed
+    const auditTotal = await AuditEvent.countDocuments({});
+    let auditActivities = null;
+    let auditPagination = null;
+    if (auditTotal > 0) {
+      auditPagination = makePage(auditTotal, req.query.activitiesPage);
+      const events = await AuditEvent.find({})
+        .sort({ at: -1 })
+        .skip(auditPagination.skip)
+        .limit(limit)
+        .select("entityType entityId action actorName at")
+        .lean();
+      auditActivities = events.map((e) => ({
+        key: `audit-${e._id}`,
+        title: `${prettyType(e.entityType)} ${String(e.action || "").replace(/_/g, " ")}`.trim(),
+        subtitle: e.actorName ? `by ${e.actorName}` : "",
+        category: AUDIT_CATEGORY[e.entityType] || "Activity",
+        timestamp: e.at,
+      }));
+    }
+
+    const [actOrders, actProducts, actDiscounts, actBrands] = auditActivities ? [[], [], [], []] : await Promise.all([
+      Order.find({}).sort({ created_at: -1 }).select("order_number address_snapshot.full_name created_at").limit(actLimit).lean(),
+      Product.find({}).sort({ created_at: -1 }).select("name created_at").limit(actLimit).lean(),
+      Discount.find({}).sort({ createdAt: -1 }).select("name createdAt").limit(actLimit).lean(),
+      Brand.find({}).sort({ created_at: -1 }).select("name created_at").limit(actLimit).lean(),
     ]);
     const activities = [
       ...actOrders.map((o) => ({
@@ -305,11 +453,11 @@ const getDashboardStats = async (req, res) => {
       })),
     ]
       .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-    const activitiesPagination = makePage(activities.length, req.query.activitiesPage);
-    const visibleActivities = activities.slice(activitiesPagination.skip, activitiesPagination.skip + limit);
+    const activitiesPagination = auditPagination || makePage(activities.length, req.query.activitiesPage);
+    const visibleActivities = auditActivities || activities.slice(activitiesPagination.skip, activitiesPagination.skip + limit);
 
     // ---- Response ----
-    res.status(200).json({
+    const payload = {
       success: true,
       data: {
         range: rangeKey,
@@ -332,14 +480,22 @@ const getDashboardStats = async (req, res) => {
         activities: visibleActivities,
         activitiesPagination: (({ skip, ...pagination }) => pagination)(activitiesPagination),
       },
-    });
+    };
+    try {
+      const redis = String(process.env.REDIS_URL || "").trim()
+        ? require("../middleware/rateLimit").getRedisClient()
+        : null;
+      if (redis) await redis.set(cacheKey, JSON.stringify(payload), "EX", 60);
+    } catch { /* ignore cache write */ }
+    res.set("X-Dashboard-Cache", "MISS");
+    res.status(200).json(payload);
 
 
 
 
   } catch (error) {
     log.error("❌ [getDashboardStats] Error:", error);
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "dashboardController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 

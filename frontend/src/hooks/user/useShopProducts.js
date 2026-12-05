@@ -11,6 +11,10 @@ import { productApi } from "@/apis/user/productApi";
 
 export const SHOP_PAGE_SIZE = 24;
 
+// Stable empty array: har render naya [] dene se callers ka render-phase
+// "seen !== products" check kabhi barabar nahi hota → infinite re-render (React #301)
+const EMPTY_PRODUCTS = Object.freeze([]);
+
 export function useShopProducts({
   page = 1,
   limit = SHOP_PAGE_SIZE,
@@ -42,13 +46,12 @@ export function useShopProducts({
     discountBands: [...(discountBands || [])].map(Number).filter((n) => Number.isFinite(n)),
     minDiscount,
     featured,
-    // ✅ Storefront grids ko tags/createdby nahi chahiye (payload + DB kam)
-    slim: 1,
   };
 
   const query = useQuery({
     queryKey: [
       "shopProducts",
+      "tiles",
       params.page,
       params.limit,
       params.search,
@@ -64,7 +67,7 @@ export function useShopProducts({
       params.featured,
     ],
     queryFn: () =>
-      productApi.getAllPaginated({
+      productApi.getTiles({
         page: params.page,
         limit: params.limit,
         search: params.search,
@@ -78,7 +81,6 @@ export function useShopProducts({
         discount: params.discountBands,
         minDiscount: params.minDiscount,
         featured: params.featured,
-        slim: 1,
       }),
     enabled,
     retry: 1,
@@ -89,7 +91,7 @@ export function useShopProducts({
 
   return {
     ...query,
-    products: query.data?.products || [],
+    products: query.data?.products || EMPTY_PRODUCTS,
     pagination: query.data?.pagination || null,
     total: query.data?.pagination?.total ?? 0,
   };
@@ -101,3 +103,4 @@ export function scrollToListTop(ref) {
     ref?.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch {}
 }
+	

@@ -1,31 +1,13 @@
-const multer = require("multer");
-const path = require("path");
-const fs = require("fs");
+// Deal (bundle) image — ab createImageUpload factory se (middleware/imageUpload.js, §5.6):
+// memory multer → magic-bytes check → sharp WebP re-encode → uploads/stores/<storeId>/deals/
+// Pehle sharp nahi tha: client ki raw bytes (polyglot/EXIF payload) disk par jati thi.
+// Field name "image", controller req.file.path use karta hai (factory wahi set karta hai).
+const { createImageUpload } = require("./imageUpload");
 
-// server.js ke /uploads static route ke andar 'deals' folder banega
-const uploadDir = path.join(__dirname, "../uploads/deals");
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadDir),
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    cb(null, `deal-${uniqueSuffix}${path.extname(file.originalname)}`);
-  },
+module.exports = createImageUpload({
+  fields: "image",
+  kind: "deals",
+  resize: { w: 1600, h: 1600, fit: "inside" },
+  quality: 85,
+  maxBytes: 5 * 1024 * 1024, // 5MB limit
 });
-
-const fileFilter = (req, file, cb) => {
-  if (file.mimetype && file.mimetype.startsWith("image/")) cb(null, true);
-  else cb(new Error("Only image files are allowed"), false);
-};
-
-const upload = multer({
-  storage,
-  fileFilter,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
-});
-
-// Deal (bundle) image — single file, field name: "image"
-module.exports = upload.single("image");

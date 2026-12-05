@@ -1,58 +1,31 @@
-const Brand = require("../models/brand");
+const Brand = require("../models/Brand");
 const Product = require("../models/Product");
-const path = require("path");
 const fs = require("fs-extra");
 const { getIO } = require("../utils/socket");
+const { emitSocketEvent } = require("../utils/emitSocketEvent");
+const { escapeRegex } = require("../utils/escapeRegex");
 const log = require("../utils/logger");
-const { pushGlobalActivity, getChanges } = require("../utils/activityHelper");
+const { countProductsUsingBrand } = require("../services/referentialCleanup");
+const { withoutProtected } = require("../utils/sanitizeBody"); // mass assignment guard
+const { getChanges } = require("../utils/activityHelper");
 const { queueTranslationSync } = require("../utils/translationService");
+const { nextSeq, peekSeq, formatNumber, maxNumericSuffix } = require("../utils/counter");
 
 // ==========================================
-// SOCKET HELPER — same pattern as
-// categoryController / productController / dealController.
-// Pehle yahan raw `io.emit(...)` tha jo `req.io` (null ho sakta hai) par
-// unguarded tha. Ye wrapper try/catch + getIO() fallback deta hai, is liye
-// brand mutation kabhi socket failure ki wajah se crash nahi karta.
+// SOCKET — shared emitSocketEvent util (optimizeplan §8.2)
 // ==========================================
-const emitSocketEvent = (event, data) => {
-  try {
-    const io = getIO();
-    if (io) io.emit(event, data);
-  } catch (error) {
-    log.warn(`Socket emit failed for ${event}:`, error.message);
-  }
-};
 
 // ================================
 // GET NEXT BRAND CODE
 // ================================
-// ✅ Always finds the HIGHEST existing numeric Brand Code (BRD-###) in the
-// database (active + soft deleted) and adds +1. Numeric comparison is used,
-// so BRD-009 -> BRD-010, BRD-099 -> BRD-100, BRD-999 -> BRD-1000 etc.
-const generateNextBrandCode = async () => {
-  // ✅ DB-side MAX (ek hi fast query) — poori collection Node me lane ki
-  // bajaye numeric part ka max nikalte hain, is liye brands zyada hon par
-  // bhi code generate foran hota hai.
-  const [row] = await Brand.aggregate([
-    { $match: { brand_code: /^BRD-\d+$/ } },
-    {
-      $addFields: {
-        __num: {
-          $convert: {
-            input: { $arrayElemAt: [{ $split: ["$brand_code", "-"] }, 1] },
-            to: "int",
-            onError: 0,
-            onNull: 0,
-          },
-        },
-      },
-    },
-    { $group: { _id: null, maxNum: { $max: "$__num" } } },
-  ]);
+const brandSeed = () => maxNumericSuffix(Brand, "brand_code", /^BRD-\d+$/);
 
-  const maxNum = Number(row?.maxNum) || 0;
-  return `BRD-${String(maxNum + 1).padStart(3, "0")}`;
-};
+// Atomic per-store brand codes (optimizeplan §3.2) — BRD-009 → BRD-010, no race.
+const generateNextBrandCode = async () =>
+  formatNumber("BRD-", await nextSeq("brand", { seed: brandSeed }), 3);
+
+const previewNextBrandCode = async () =>
+  formatNumber("BRD-", await peekSeq("brand", { seed: brandSeed }), 3);
 
 // ✅ Ensures the stored value is always a clean "BRD-###"-style string.
 // Never allows objects / "[object Object]" / undefined / null through.
@@ -72,7 +45,7 @@ const normalizeBrandCode = (value) => {
 
 const getNextBrandCode = async (req, res) => {
   try {
-    const nextCode = await generateNextBrandCode();
+    const nextCode = await previewNextBrandCode();
     res.status(200).json({ success: true, data: { nextCode } });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -103,7 +76,7 @@ const createBrand = async (req, res) => {
     }
 
     const brandData = {
-      ...req.body,
+      ...withoutProtected(req.body),
       brand_code,
       createdby: req.user?._id || null,
       updatedby: null,
@@ -128,16 +101,7 @@ const createBrand = async (req, res) => {
     const performerId = req.user?._id || null;
     const io = req.io || getIO();
 
-    void pushGlobalActivity(io, {
-      action: `${performerName} created brand "${updatedBrand.brand_name || updatedBrand.name}"`,
-      category: "Brand Management",
-      performedBy: performerId,
-      performedByName: performerName,
-      details: {
-        brandCode: updatedBrand.brand_code,
-        brandName: updatedBrand.brand_name || updatedBrand.name,
-      },
-    }, performerId).catch(() => {});
+
 
     emitSocketEvent("brandCreated", updatedBrand.toObject());
 
@@ -158,41 +122,15 @@ const createBrand = async (req, res) => {
 };
 
 // ================================
-// GET ALL BRANDS
-// ================================
-const getBrands = async (req, res) => {
-  try {
-    const brands = await Brand.find({ is_deleted: false })
-      .sort({ created_at: -1 })
-      .populate("createdby", "name email")
-      .populate("updatedby", "name email");
-
-    const brandsWithProducts = await Promise.all(
-      brands.map(async (brand) => {
-        const products = await Product.find({ brand_id: brand._id })
-          .populate("category_id", "name translations")
-          .select("name brand_id category_id status created_at");
-        return { ...brand.toObject(), products };
-      })
-    );
-
-    res.status(200).json({ success: true, data: brandsWithProducts });
-  } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
-  }
-};
-
-// ================================
 // GET SINGLE BRAND
 // ================================
 const getBrandById = async (req, res) => {
   try {
     const requestedLocale = String(req.query.locale || "en").trim().toLowerCase();
     const locale = /^[a-z]{2}$/.test(requestedLocale) ? requestedLocale : "en";
+    // Public route — no creator/updater emails (optimizeplan.md §2.1)
     const brand = await Brand.findOne({ _id: req.params.id, is_deleted: false })
-      .select("brand_code name description translations logo country is_active created_at updated_at createdby updatedby")
-      .populate("createdby", "name email")
-      .populate("updatedby", "name email")
+      .select("brand_code name description translations logo country is_active created_at updated_at")
       .lean();
 
     if (!brand) {
@@ -216,9 +154,7 @@ const getBrandById = async (req, res) => {
       country: brand.country,
       is_active: brand.is_active,
       created_at: brand.created_at,
-      createdby: brand.createdby ? { _id: brand.createdby._id, name: brand.createdby.name, email: brand.createdby.email } : null,
       updated_at: brand.updated_at,
-      updatedby: brand.updatedby ? { _id: brand.updatedby._id, name: brand.updatedby.name, email: brand.updatedby.email } : null,
     };
 
     res.status(200).json({
@@ -237,18 +173,19 @@ const getBrandWithProducts = async (req, res) => {
   try {
     const requestedLocale = String(req.query.locale || "en").trim().toLowerCase();
     const locale = /^[a-z]{2}$/.test(requestedLocale) ? requestedLocale : "en";
+    // Public route — no creator/updater emails (optimizeplan.md §2.1)
     const brand = await Brand.findOne({ _id: req.params.id, is_deleted: false })
-      .select("brand_code name description translations logo country is_active created_at updated_at createdby updatedby")
-      .populate("createdby", "name email")
-      .populate("updatedby", "name email");
+      .select("brand_code name description translations logo country is_active created_at updated_at")
+      .lean();
 
     if (!brand) {
       return res.status(404).json({ success: false, message: "Brand not found" });
     }
 
-    const products = await Product.find({ brand_id: brand._id })
-      .select("name product_code sku description status category_id translations")
-      .populate("category_id", "name translations");
+    const products = await Product.find({ brand_id: brand._id, is_deleted: { $ne: true }, status: "active" })
+      .select("name description status category_id translations")
+      .populate("category_id", "name translations")
+      .lean();
 
     const nameTranslation = locale === "en" ? "" : brand.translations?.name?.[locale];
     const descriptionTranslation = locale === "en" ? "" : brand.translations?.description?.[locale];
@@ -267,9 +204,7 @@ const getBrandWithProducts = async (req, res) => {
       country: brand.country,
       is_active: brand.is_active,
       created_at: brand.created_at,
-      createdby: brand.createdby ? { _id: brand.createdby._id, name: brand.createdby.name, email: brand.createdby.email } : null,
       updated_at: brand.updated_at,
-      updatedby: brand.updatedby ? { _id: brand.updatedby._id, name: brand.updatedby.name, email: brand.updatedby.email } : null,
     };
 
     res.status(200).json({
@@ -293,7 +228,7 @@ const updateBrand = async (req, res) => {
     }
 
     const updateData = {
-      ...req.body,
+      ...withoutProtected(req.body),
       updatedby: req.user?._id || null,
     };
 
@@ -305,23 +240,18 @@ const updateBrand = async (req, res) => {
       updateData.brand_code = normalizedCode;
     }
 
+    let oldImgUrlToRemove = "";
     if (req.brandImage) {
       // ⚠️ Purana FOLDER delete mat karo — middleware (imageMiddleware.js:21) ne nayi
-      // image isi brand folder me hi likhi hai (brandId = req.params.id). Folder delete
-      // karne se nayi image bhi mit jati thi aur logo 404 ho jata tha.
-      // Sirf purani FILE delete karo (tabhi jab wo local upload ho).
-      const oldImgUrl = existingBrand.logo?.img_url || "";
-      if (oldImgUrl && oldImgUrl.startsWith("uploads/")) {
-        const oldFilePath = path.join(__dirname, "..", oldImgUrl);
-        if (await fs.pathExists(oldFilePath)) {
-          await fs.remove(oldFilePath);
-        }
-      }
+      // image isi brand folder me hi likhi hai. Purani FILE ab DB save ke BAAD delete hogi
+      // (§5.6 delete-after-write) — save fail ho to purani image bachi rehti hai.
+      oldImgUrlToRemove = existingBrand.logo?.img_url || "";
       updateData.logo = req.brandImage;
       if (updateData.logo.img_url) {
+        // Purana (uploads/brands/<id>/) aur naya (uploads/stores/<storeId>/brands/<id>/) dono
         updateData.logo.img_url = updateData.logo.img_url.replace(
-          /uploads\/brands\/[^/]+\//,
-          `uploads/brands/${existingBrand._id}/`
+          /(uploads\/(?:stores\/[^/]+\/)?brands\/)[^/]+\//,
+          `$1${existingBrand._id}/`
         );
       }
     }
@@ -330,9 +260,17 @@ const updateBrand = async (req, res) => {
     const trackedFields = ["brand_name", "name", "brand_code", "description", "country", "status"];
     const changes = getChanges(existingBrand.toObject(), updateData, trackedFields);
 
-    const brand = await Brand.findByIdAndUpdate(req.params.id, updateData, { new: true })
+    const brand = await Brand.findByIdAndUpdate(req.params.id, updateData, { returnDocument: "after" })
       .populate("createdby", "name email")
       .populate("updatedby", "name email");
+
+    // ✅ DB save kamyab — ab purani logo file hatao (best-effort, sirf isi store ki)
+    if (oldImgUrlToRemove && oldImgUrlToRemove.startsWith("uploads/")) {
+      try {
+        const oldFilePath = require("../utils/uploadPaths").localPathForUrl(req, oldImgUrlToRemove);
+        if (oldFilePath && (await fs.pathExists(oldFilePath))) await fs.remove(oldFilePath);
+      } catch (_) { /* orphan file reh jana delete fail se behtar */ }
+    }
 
     // 🌍 English change → hash badla → translation dobara generate hogi.
     // Translation wahi rakhi jayegi jo abhi tak valid thi, is liye user ko
@@ -353,13 +291,7 @@ const updateBrand = async (req, res) => {
       ? `${performerName} updated ${changedFields} for brand "${brand.brand_name || brand.name}"`
       : `${performerName} updated brand "${brand.brand_name || brand.name}"`;
 
-    void pushGlobalActivity(io, {
-      action: actionMsg,
-      category: "Brand Management",
-      performedBy: performerId,
-      performedByName: performerName,
-      details: { changes, brandId: brand._id },
-    }, performerId).catch(() => {});
+
 
     emitSocketEvent("brandUpdated", brand.toObject());
 
@@ -390,6 +322,14 @@ const deleteBrand = async (req, res) => {
       return res.status(404).json({ success: false, message: "Brand not found or already deleted" });
     }
 
+    // ✅ Products abhi is brand ko use kar rahe hon to delete block (§3.7)
+    const inUse = await countProductsUsingBrand(brand._id);
+    if (inUse > 0) {
+      return res.status(409).json({
+        success: false,
+        message: `Brand is used by ${inUse} product(s). Reassign them first.`,
+      });
+    }
 
     await brand.softDelete(req.user._id);
 
@@ -398,13 +338,7 @@ const deleteBrand = async (req, res) => {
     const performerId = req.user?._id || null;
     const io = req.io || getIO();
 
-    void pushGlobalActivity(io, {
-      action: `${performerName} deleted brand "${brand.brand_name || brand.name}"`,
-      category: "Brand Management",
-      performedBy: performerId,
-      performedByName: performerName,
-      details: { brandId: brand._id, brandCode: brand.brand_code },
-    }, performerId).catch(() => {});
+
 
     emitSocketEvent("brandDeleted", { _id: brand._id.toString() });
 
@@ -455,7 +389,6 @@ const BRAND_SORT_FIELDS = {
 };
 
 // ✅ Search string ko safe regex banane ke liye (special chars se crash na ho)
-const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const getBrandsAdmin = async (req, res) => {
   try {
@@ -464,20 +397,27 @@ const getBrandsAdmin = async (req, res) => {
 
     /* ---------- LEGACY: full list (with products) ---------- */
     if (!wantsPagination) {
+      // Legacy full list — hard-capped; prefer /brands/admin/options for dropdowns (§9.3)
+      const { legacyCap } = require("../utils/legacyListCap");
       const brands = await Brand.find({ is_deleted: false })
         .sort({ created_at: -1 })
-        .populate("createdby", "name email")
-        .populate("updatedby", "name email");
+        .limit(legacyCap(0, 50))
+        .lean();
 
-      const brandsWithProducts = await Promise.all(
-        brands.map(async (brand) => {
-          const products = await Product.find({ brand_id: brand._id })
-            .populate("category_id", "name translations")
-            .select("name brand_id category_id status created_at");
-          return { ...brand.toObject(), products };
-        })
-      );
-      return res.status(200).json({ success: true, data: brandsWithProducts });
+      const brandIds = brands.map((b) => b._id);
+      const countRows = brandIds.length
+        ? await Product.aggregate([
+          { $match: { brand_id: { $in: brandIds }, is_deleted: { $ne: true } } },
+          { $group: { _id: "$brand_id", productCount: { $sum: 1 } } },
+        ])
+        : [];
+      const countMap = new Map(countRows.map((r) => [String(r._id), Number(r.productCount) || 0]));
+      const brandsWithCounts = brands.map((brand) => ({
+        ...brand,
+        productCount: countMap.get(String(brand._id)) || 0,
+        products: [],
+      }));
+      return res.status(200).json({ success: true, data: brandsWithCounts });
     }
 
     /* ---------- SERVER SIDE PAGINATION ---------- */
@@ -536,6 +476,15 @@ const getBrandsAdmin = async (req, res) => {
     // Return only the currently selected translation to the paginated admin
     // screen. This keeps the page payload language-specific and avoids exposing
     // mixed locale values in its row data.
+    const pageIds = brands.map((b) => b._id);
+    const countRows = pageIds.length
+      ? await Product.aggregate([
+        { $match: { brand_id: { $in: pageIds }, is_deleted: { $ne: true } } },
+        { $group: { _id: "$brand_id", productCount: { $sum: 1 } } },
+      ])
+      : [];
+    const countMap = new Map(countRows.map((r) => [String(r._id), Number(r.productCount) || 0]));
+
     const pageBrands = brands.map((brand) => {
       const nameTranslation = locale === "en" ? "" : brand.translations?.name?.[locale];
       const descriptionTranslation = locale === "en" ? "" : brand.translations?.description?.[locale];
@@ -544,6 +493,7 @@ const getBrandsAdmin = async (req, res) => {
         brand_code: brand.brand_code,
         name: brand.name,
         description: brand.description,
+        productCount: countMap.get(String(brand._id)) || 0,
         ...(locale !== "en" && {
           translations: {
             name: nameTranslation ? { [locale]: nameTranslation } : {},
@@ -582,14 +532,49 @@ const getBrandsAdmin = async (req, res) => {
     res.status(400).json({ success: false, message: error.message });
   }
 };
+// Dropdown / picker — no N+1 product load (§9.3)
+const getBrandOptions = async (req, res) => {
+  try {
+    const requestedLocale = String(req.query.locale || "en").trim().toLowerCase();
+    const locale = /^[a-z]{2}$/.test(requestedLocale) ? requestedLocale : "en";
+    const search = String(req.query.search || "").trim();
+    const { legacyCap } = require("../utils/legacyListCap");
+    const limit = legacyCap(req.query.limit, 50);
+    const filter = { is_deleted: false, is_active: { $ne: false } };
+    if (search) {
+      const rx = new RegExp(escapeRegex(search), "i");
+      filter.$or = [{ name: rx }, { brand_code: rx }];
+    }
+    const brands = await Brand.find(filter)
+      .select("name brand_code translations.name")
+      .sort({ name: 1 })
+      .limit(limit)
+      .lean();
+    const data = brands.map((brand) => ({
+      _id: brand._id,
+      name: brand.name,
+      brand_code: brand.brand_code,
+      ...(locale !== "en" && {
+        translations: {
+          name: brand.translations?.name?.[locale] ? { [locale]: brand.translations.name[locale] } : {},
+        },
+      }),
+    }));
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message || "Failed to fetch brand options" });
+  }
+};
+
 module.exports = {
   getNextBrandCode,
   createBrand,
-  getBrands,
   getBrandsPublic,
   getBrandsAdmin,
+  getBrandOptions,
   getBrandById,
   getBrandWithProducts,
   updateBrand,
   deleteBrand,
 };
+

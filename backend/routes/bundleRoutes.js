@@ -1,5 +1,6 @@
 const express = require("express");
-const authMiddleware = require("../middleware/authMiddleware");
+// Sirf admin/employee session (a_at) — customer token yahan 401
+const authMiddleware = require("../middleware/authMiddleware").requireAdmin;
 const { checkPermission } = require("../middleware/checkPermission");
 
 const {
@@ -61,11 +62,6 @@ router.patch(
   toggleBundleStatus
 );
 
-router.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    message: `Bundle API endpoint not found: ${req.method} ${req.originalUrl}`,
-  });
-});
+// 404 global handler (app.js) sambhalta hai
 
 module.exports = router;

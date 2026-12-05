@@ -15,6 +15,8 @@ import { productApi } from "@/apis/user/productApi";
 import { useLocalized } from "@/i18n/localize";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import CategoryIcon from "./CategoryIcon";
+import { useStoreTheme } from "@/storefront/ThemeProvider";
+import { resolveThemeLink, isExternalHref } from "@/storefront/themeLinks";
 import {
   idOf,
   isTopLevelCategory,
@@ -40,15 +42,19 @@ const NAV_LINKS = [
   { labelKey: "storefront.navigation.newProducts", href: "/?tab=new", tab: "new", isActive: (_path, activeTab) => activeTab === "new" },
 ];
 
-const PARENT_LIMIT = 3;
+const PARENT_LIMIT = 3; // default (store editor Navigation → "Top categories shown")
+const MEGA_MAX_WIDTH = 1100;
+
+const API_ORIGIN = (process.env.NEXT_PUBLIC_SERVERURL || "").replace(/\/api\/?$/, "");
+const assetSrc = (url) => (!url ? "" : /^https?:/i.test(url) ? url : `${API_ORIGIN}${url}`);
 const MORE_DROPDOWN_LIMIT = 5;
 const ALL_CATEGORY_LIMIT = 24;
 
 const itemClass = (active) =>
   `shrink-0 inline-flex items-center h-10 lg:h-11 px-3 py-2 text-sm font-normal whitespace-nowrap border-b-2 transition-colors duration-200 ${
     active
-      ? "text-[var(--user-text)] border-[var(--user-accent)]"
-      : "text-[var(--user-text-muted)] border-transparent hover:text-[var(--user-text)] hover:bg-[var(--user-bg-hover)]"
+      ? "text-user-fg border-user-accent"
+      : "text-user-fg-muted border-transparent hover:text-user-fg hover:bg-user-hover"
   }`;
 
 /* ---------- Dropdown shell (fixed position = parent ke overflow me clip nahi hota) ---------- */
@@ -77,14 +83,14 @@ function DropdownPanel({ style, panelRef, title, meta, footer, children, onMouse
         if (panelRef) panelRef.current = el;
       }}
       style={style}
-      className="fixed z-[60] overflow-hidden rounded-2xl border border-[var(--user-border)] bg-[var(--user-bg-elevated)] shadow-[var(--user-shadow-lg)]"
+      className="storefront-popover fixed z-[60] overflow-hidden rounded-2xl border border-user-line bg-user-elevated shadow-[var(--user-shadow-lg)]"
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
       {title ? (
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--user-border)] bg-[var(--user-bg-card)] px-3.5 py-2.5">
-          <p className="text-[0.6875rem] font-black uppercase tracking-[0.16em] text-[var(--user-text)]">{title}</p>
-          {meta ? <span className="text-[0.625rem] font-semibold text-[var(--user-text-subtle)]">{meta}</span> : null}
+        <div className="flex items-center justify-between gap-3 border-b border-user-line bg-user-card px-3.5 py-2.5">
+          <p className="text-[0.6875rem] font-black uppercase tracking-[0.16em] text-user-fg">{title}</p>
+          {meta ? <span className="text-[0.625rem] font-semibold text-user-fg-subtle">{meta}</span> : null}
         </div>
       ) : null}
       <div className="max-h-[64vh] overflow-y-auto p-2">{children}</div>
@@ -99,20 +105,74 @@ function CategoryRow({ category, count = 0, onPick, fieldOf }) {
     <Link
       href={`/filtering-product?category=${category._id}`}
       onClick={onPick}
-      className="flex min-w-0 items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-[var(--user-bg-hover)]"
+      className="flex min-w-0 items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-user-hover"
     >
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--user-border)] bg-[var(--user-bg-hover)] text-[var(--user-accent)]">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-user-line bg-user-hover text-user-accent">
         <CategoryIcon name={categoryName} size={15} />
       </span>
-      <span className="min-w-0 flex-1 truncate text-[0.78125rem] font-medium capitalize text-[var(--user-text-secondary)]">
+      <span className="min-w-0 flex-1 truncate text-[0.78125rem] font-medium capitalize text-user-fg-secondary">
         {categoryName}
       </span>
       {count > 0 ? (
-        <span className="shrink-0 rounded-full bg-[var(--user-bg-hover)] px-1.5 py-0.5 text-[0.625rem] font-bold text-[var(--user-text-subtle)]">
+        <span className="shrink-0 rounded-full bg-user-hover px-1.5 py-0.5 text-[0.625rem] font-bold text-user-fg-subtle">
           {count}
         </span>
       ) : null}
     </Link>
+  );
+}
+
+/* Internal → next/link, external → naya tab */
+function MenuLink({ href, onClick, className, children }) {
+  return isExternalHref(href) ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick} className={className}>
+      {children}
+    </a>
+  ) : (
+    <Link href={href} onClick={onClick} className={className}>
+      {children}
+    </Link>
+  );
+}
+
+/* Mega menu: sub-links image tiles (image na ho to sirf naam) */
+function MegaMenuGrid({ links, onPick }) {
+  const withImages = links.some((l) => l.image);
+  if (!withImages) {
+    return (
+      <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-4">
+        {links.map((link) => (
+          <MenuLink
+            key={link.id}
+            href={link.href}
+            onClick={onPick}
+            className="block truncate rounded-xl px-3 py-2.5 text-[0.8125rem] font-medium text-user-fg-secondary transition-colors hover:bg-user-hover hover:text-user-fg"
+          >
+            {link.label}
+          </MenuLink>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+      {links.map((link) => (
+        <MenuLink key={link.id} href={link.href} onClick={onPick} className="group block rounded-xl p-1.5 transition-colors hover:bg-user-hover">
+          <span className="block aspect-[4/3] overflow-hidden rounded-lg border border-user-line bg-user-hover">
+            {link.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={assetSrc(link.image)}
+                alt=""
+                loading="lazy"
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+            ) : null}
+          </span>
+          <span className="mt-1.5 block truncate px-0.5 text-[0.8125rem] font-semibold text-user-fg">{link.label}</span>
+        </MenuLink>
+      ))}
+    </div>
   );
 }
 
@@ -122,6 +182,30 @@ export default function HomeNav() {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { theme } = useStoreTheme();
+  // Store editor Theme → Navigation (default = purana nav)
+  const navCfg = theme?.settings?.navigation || {};
+  const showNav = navCfg.show !== false;
+  const parentLimit = Number.isInteger(navCfg.categoryCount) ? Math.min(6, Math.max(0, navCfg.categoryCount)) : PARENT_LIMIT;
+  const showMoreCategories = navCfg.showMoreCategories !== false;
+  const isMega = navCfg.dropdownStyle === "mega";
+  const alignStart = navCfg.align === "start";
+  // Store editor main menu (top level) — invalid / deleted target wale links skip
+  const themeMenu = useMemo(
+    () =>
+      (theme?.menus?.main || [])
+        .map((item) => ({
+          id: item.id,
+          label: item.label,
+          href: resolveThemeLink(item.link),
+          children: (item.children || [])
+            .map((c) => ({ id: c.id, label: c.label, href: resolveThemeLink(c.link), image: c.image || "" }))
+            .filter((c) => c.label && c.href),
+        }))
+        // Parent ka link na ho tab bhi sub-links ho to dropdown dikhao
+        .filter((item) => item.label && (item.href || item.children.length)),
+    [theme],
+  );
   const activeTab = searchParams?.get("tab");
   const [panel, setPanel] = useState(null);
   const [panelStyle, setPanelStyle] = useState(null);
@@ -168,17 +252,24 @@ export default function HomeNav() {
     return parents.length ? parents : sortedCategories;
   }, [sortedCategories]);
 
-  const visibleParents = parentCategories.slice(0, PARENT_LIMIT);
-  const hiddenParents = parentCategories.slice(PARENT_LIMIT);
+  const visibleParents = parentCategories.slice(0, parentLimit);
+  const hiddenParents = parentCategories.slice(parentLimit);
+  const hasMoreCategories = showMoreCategories && hiddenParents.length > 0;
 
   const positionPanel = useCallback((key) => {
     const anchor = key === "more" ? moreRef.current : document.querySelector(`[data-panel-id="${key}"]`);
     if (!anchor || typeof window === "undefined") return;
     const rect = anchor.getBoundingClientRect();
+    // Mega menu: nav ke neeche beech me chauda panel
+    if (isMega && key.startsWith("menu-")) {
+      const width = Math.min(MEGA_MAX_WIDTH, window.innerWidth - 24);
+      setPanelStyle({ left: Math.max(12, (window.innerWidth - width) / 2), top: rect.bottom, width });
+      return;
+    }
     const width = Math.min(key === "more" ? 288 : 220, window.innerWidth - 24);
     const left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - width - 12));
     setPanelStyle({ left, top: rect.bottom, width });
-  }, []);
+  }, [isMega]);
 
   const closePanel = useCallback(() => {
     if (moreCloseTimerRef.current) clearTimeout(moreCloseTimerRef.current);
@@ -187,6 +278,7 @@ export default function HomeNav() {
   }, []);
 
   const openMorePanel = () => {
+    if (!hasMoreCategories) return;
     if (moreCloseTimerRef.current) clearTimeout(moreCloseTimerRef.current);
     positionPanel("more");
     setPanel("more");
@@ -212,6 +304,30 @@ export default function HomeNav() {
     }
     morePinnedRef.current = true;
     openMorePanel();
+  };
+
+  /* Store editor menu dropdowns — key "menu-<id>" (positionPanel data-panel-id se anchor dhoondta hai) */
+  const openMenuPanel = (key) => {
+    if (moreCloseTimerRef.current) clearTimeout(moreCloseTimerRef.current);
+    morePinnedRef.current = false;
+    positionPanel(key);
+    setPanel(key);
+  };
+  const scheduleMenuClose = (key) => {
+    if (morePinnedRef.current) return;
+    if (moreCloseTimerRef.current) clearTimeout(moreCloseTimerRef.current);
+    moreCloseTimerRef.current = setTimeout(() => {
+      const anchor = document.querySelector(`[data-panel-id="${key}"]`);
+      if (!anchor?.matches(":hover") && !panelRef.current?.matches(":hover")) closePanel();
+    }, 150);
+  };
+  const toggleMenuPanel = (key) => {
+    if (panel === key && morePinnedRef.current) {
+      closePanel();
+      return;
+    }
+    openMenuPanel(key);
+    morePinnedRef.current = true; // touch / click → hover band hone par bhi khula rahe
   };
 
   /* Best Offers / New Arrivals: ?tab= URL me set + Featured section tak
@@ -281,18 +397,50 @@ export default function HomeNav() {
     };
   }, [panel, positionPanel, closePanel]);
 
+  if (!showNav) return null;
+
   return (
     <nav
       aria-label={t("admin.sidebar.navigation")}
-      className="user-home-nav sticky top-14 z-40 border-b border-[var(--user-border)] bg-[var(--user-bg-elevated)] lg:top-16"
+      className="user-home-nav sticky top-14 z-40 border-b border-user-line bg-user-elevated lg:top-16"
     >
       <div className="w-full min-w-0 max-w-full px-3 sm:px-4 lg:px-8 xl:px-10 2xl:px-12">
         <div
           ref={navScrollRef}
-          className="flex h-10 w-full min-w-0 items-center justify-start gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap scroll-smooth px-4 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:justify-center md:gap-0.5 lg:h-11 lg:gap-1"
+          className={`flex h-10 w-full min-w-0 items-center justify-start gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap scroll-smooth px-4 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${alignStart ? "md:justify-start" : "md:justify-center"} md:gap-0.5 lg:h-11 lg:gap-1`}
         >
-          {/* PLAIN LINKS — Home | Best Offers | New Arrivals */}
-          {NAV_LINKS.map((link) => (
+          {/* STORE EDITOR MAIN MENU — seller ne banaya ho to purane plain links ki jagah */}
+          {themeMenu.map((item) =>
+            item.children.length ? (
+              <button
+                key={item.id}
+                type="button"
+                data-panel-id={`menu-${item.id}`}
+                aria-haspopup="menu"
+                aria-expanded={panel === `menu-${item.id}`}
+                onClick={() => toggleMenuPanel(`menu-${item.id}`)}
+                onMouseEnter={() => {
+                  if (!morePinnedRef.current) openMenuPanel(`menu-${item.id}`);
+                }}
+                onMouseLeave={() => scheduleMenuClose(`menu-${item.id}`)}
+                className={`${itemClass(panel === `menu-${item.id}`)} gap-1.5`}
+              >
+                {item.label}
+                <ChevronDown size={14} className={`transition-transform duration-200 ${panel === `menu-${item.id}` ? "rotate-180" : ""}`} />
+              </button>
+            ) : isExternalHref(item.href) ? (
+              <a key={item.id} href={item.href} target="_blank" rel="noopener noreferrer" className={itemClass(false)}>
+                {item.label}
+              </a>
+            ) : (
+              <Link key={item.id} href={item.href} className={itemClass(pathname === item.href)}>
+                {item.label}
+              </Link>
+            ),
+          )}
+
+          {/* PLAIN LINKS — Home | Best Offers | New Arrivals (default, menu khali ho to) */}
+          {!themeMenu.length && NAV_LINKS.map((link) => (
             <Link
               key={link.labelKey}
               href={link.href}
@@ -302,6 +450,8 @@ export default function HomeNav() {
               {t(link.labelKey)}
             </Link>
           ))}
+
+          <Link href="/vouchers" className={itemClass(pathname === "/vouchers")}>Vouchers</Link>
 
           {/* 3 PARENT CATEGORIES — real API data */}
           {visibleParents.map((category) => (
@@ -314,28 +464,97 @@ export default function HomeNav() {
             </Link>
           ))}
 
-          {/* MORE — only dropdown */}
-          <div className="relative shrink-0" ref={moreRef}>
-            <button
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={panel === "more"}
-              onClick={toggleMorePanel}
-              onMouseEnter={() => {
-                if (!morePinnedRef.current) openMorePanel();
-              }}
-              onMouseLeave={scheduleMoreClose}
-              className={`${itemClass(panel === "more")} gap-1.5`}
-            >
-              {t("storefront.navigation.moreCategories")}
-              <ChevronDown
-                size={14}
-                className={`transition-transform duration-200 ${panel === "more" ? "rotate-180" : ""}`}
-              />
-            </button>
-          </div>
+          {/* MORE — only dropdown (jab extra categories ho'n tabhi dikhaye) */}
+          {hasMoreCategories ? (
+            <div className="relative shrink-0" ref={moreRef}>
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={panel === "more"}
+                onClick={toggleMorePanel}
+                onMouseEnter={() => {
+                  if (!morePinnedRef.current) openMorePanel();
+                }}
+                onMouseLeave={scheduleMoreClose}
+                className={`${itemClass(panel === "more")} gap-1.5`}
+              >
+                {t("storefront.navigation.moreCategories")}
+                <ChevronDown
+                  size={14}
+                  className={`transition-transform duration-200 ${panel === "more" ? "rotate-180" : ""}`}
+                />
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
+
+      {/* STORE EDITOR MENU DROPDOWN */}
+      {panel?.startsWith("menu-") && panelStyle
+        ? (() => {
+            const item = themeMenu.find((m) => `menu-${m.id}` === panel);
+            if (!item) return null;
+            const links = item.href ? [{ id: `${item.id}-self`, label: item.label, href: item.href }, ...item.children] : item.children;
+            if (isMega) {
+              return (
+                <DropdownPanel
+                  panelRef={panelRef}
+                  style={panelStyle}
+                  title={item.label}
+                  onMouseEnter={() => {
+                    if (moreCloseTimerRef.current) clearTimeout(moreCloseTimerRef.current);
+                  }}
+                  onMouseLeave={() => scheduleMenuClose(panel)}
+                  footer={
+                    item.href ? (
+                      <div className="border-t border-user-line px-3.5 py-2.5">
+                        <MenuLink href={item.href} onClick={closePanel} className="text-[0.78125rem] font-semibold text-user-accent hover:underline">
+                          {t("storefront.navigation.viewAll")} →
+                        </MenuLink>
+                      </div>
+                    ) : null
+                  }
+                >
+                  <MegaMenuGrid links={item.children} onPick={closePanel} />
+                </DropdownPanel>
+              );
+            }
+            return (
+              <DropdownPanel
+                panelRef={panelRef}
+                style={panelStyle}
+                onMouseEnter={() => {
+                  if (moreCloseTimerRef.current) clearTimeout(moreCloseTimerRef.current);
+                }}
+                onMouseLeave={() => scheduleMenuClose(panel)}
+              >
+                {links.map((link) =>
+                  isExternalHref(link.href) ? (
+                    <a
+                      key={link.id}
+                      href={link.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={closePanel}
+                      className="block rounded-xl px-2.5 py-2 text-[0.8125rem] font-medium text-user-fg-secondary transition-colors hover:bg-user-hover hover:text-user-fg"
+                    >
+                      {link.label}
+                    </a>
+                  ) : (
+                    <Link
+                      key={link.id}
+                      href={link.href}
+                      onClick={closePanel}
+                      className="block rounded-xl px-2.5 py-2 text-[0.8125rem] font-medium text-user-fg-secondary transition-colors hover:bg-user-hover hover:text-user-fg"
+                    >
+                      {link.label}
+                    </Link>
+                  ),
+                )}
+              </DropdownPanel>
+            );
+          })()
+        : null}
 
       {/* MORE PANEL */}
       {panel === "more" && panelStyle ? (
@@ -349,7 +568,7 @@ export default function HomeNav() {
         >
           {hiddenParents.length > 0 ? (
             <>
-              <p className="px-2.5 pb-1.5 pt-1 text-[0.625rem] font-black uppercase tracking-[0.16em] text-[var(--user-text-subtle)]">
+              <p className="px-2.5 pb-1.5 pt-1 text-[0.625rem] font-black uppercase tracking-[0.16em] text-user-fg-subtle">
                 {t("storefront.navigation.moreCategories")}
               </p>
               {hiddenParents.slice(0, MORE_DROPDOWN_LIMIT).map((category) => (
@@ -365,7 +584,7 @@ export default function HomeNav() {
                 <Link
                   href="/filtering-product?allCategories=1"
                   onClick={closePanel}
-                  className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-[var(--user-bg-hover)] text-[var(--user-accent)] font-medium"
+                  className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-user-hover text-user-accent font-medium"
                 >
                   <span className="text-[0.78125rem]">{t("admin.products.filter.allCategories")}</span>
                   <ChevronDown size={14} />

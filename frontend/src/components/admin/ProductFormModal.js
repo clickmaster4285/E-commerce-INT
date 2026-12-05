@@ -2,8 +2,8 @@
 import FallbackImage from "@/components/common/FallbackImage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Country } from "country-state-city";
 import { toast } from "sonner";
+import { toUserMessage } from "@/lib/toUserMessage";
 import { Check, ChevronDown, Clock3, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { useTranslation } from "@/i18n/LanguageProvider";
 import { productApi } from "@/apis/admin/productApi";
@@ -20,7 +20,7 @@ function handlePermissionError(error, defaultMessage, resource = "resource", t =
     toast.error(title, { duration: 6000, description });
     return;
   }
-  toast.error(message || defaultMessage);
+  toast.error(toUserMessage(error, defaultMessage));
 }
 
 function normalizeId(value) {
@@ -78,8 +78,14 @@ const BrandCountryDropdown = ({ value, onChange, disabled = false, allCountries 
 
   useEffect(() => {
     if (isOpen && searchInputRef.current) setTimeout(() => searchInputRef.current?.focus(), 50);
-    if (!isOpen) setSearchTerm("");
   }, [isOpen]);
+
+  // Band hone par search reset (render ke dauran adjust)
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  if (prevIsOpen !== isOpen) {
+    setPrevIsOpen(isOpen);
+    if (!isOpen) setSearchTerm("");
+  }
 
   const handleSelect = (countryName) => {
     onChange(countryName);
@@ -178,13 +184,23 @@ export default function ProductFormModal({ open, initialProduct = null, onClose,
   const [brandIsDragging, setBrandIsDragging] = useState(false);
   const brandFileInputRef = useRef(null);
 
-  const allCountries = useMemo(() => Country.getAllCountries().map((c) => ({ name: c.name, isoCode: c.isoCode })), []);
-
-  const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: categoryApi.getAll, retry: false, enabled: open });
-  const { data: brands = [] } = useQuery({ queryKey: ["brands"], queryFn: brandApi.getAll, retry: false, enabled: open });
-
+  const [geo, setGeo] = useState(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
+    let alive = true;
+    import("country-state-city").then((m) => { if (alive) setGeo(m); }).catch(() => {});
+    return () => { alive = false; };
+  }, [open]);
+  const allCountries = useMemo(() => (geo?.Country ? geo.Country.getAllCountries() : []).map((c) => ({ name: c.name, isoCode: c.isoCode })), [geo]);
+
+  const { data: categories = [] } = useQuery({ queryKey: ["category-options"], queryFn: () => categoryApi.getOptions(), retry: false, enabled: open });
+  const { data: brands = [] } = useQuery({ queryKey: ["brand-options"], queryFn: () => brandApi.getOptions(), retry: false, enabled: open });
+
+  // open/initialProduct badalne par form seed (render ke dauran adjust)
+  const [prevSeed, setPrevSeed] = useState({ open: undefined, initialProduct: undefined });
+  if (prevSeed.open !== open || prevSeed.initialProduct !== initialProduct) {
+    setPrevSeed({ open, initialProduct });
+    if (open) {
     if (initialProduct) {
       const currentTagNames = (initialProduct.tag_ids || []).map((t) => (typeof t === "object" ? t.name : t)).filter(Boolean);
       const isPerishable = initialProduct?.isPerishable === true;
@@ -201,7 +217,8 @@ export default function ProductFormModal({ open, initialProduct = null, onClose,
     }
     setIsCategoryDropdownOpen(false);
     setIsBrandDropdownOpen(false);
-  }, [open, initialProduct]);
+    }
+  }
 
   const filteredCategoryOptions = useMemo(() => {
     const term = categoryDropdownSearch.trim().toLowerCase();
@@ -475,7 +492,7 @@ export default function ProductFormModal({ open, initialProduct = null, onClose,
                             disabled={!formData.isPerishable}
                             value={formData.expiryDuration}
                             onChange={(event) => setFormData((previous) => ({ ...previous, expiryDuration: event.target.value }))}
-                            className="h-11 w-full rounded-lg px-3.5 text-sm outline-none transition focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 disabled:opacity-50"
+                            className="h-11 w-full rounded-lg px-3.5 text-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-50"
                             style={{ ...inputStyle, backgroundColor: "var(--bg-card)" }}
                           />
                           <select
@@ -483,7 +500,7 @@ export default function ProductFormModal({ open, initialProduct = null, onClose,
                             onChange={(event) => setFormData((previous) => ({ ...previous, expiryUnit: event.target.value }))}
                             aria-label={t("form.expiryUnitAria")}
                             disabled={!formData.isPerishable}
-                            className="h-11 w-full rounded-lg px-3 text-sm font-medium outline-none transition focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 disabled:opacity-50"
+                            className="h-11 w-full rounded-lg px-3 text-sm font-medium outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-50"
                             style={{ ...inputStyle, backgroundColor: "var(--bg-card)" }}
                           >
                             <option value="days">{t("form.unitDays")}</option>

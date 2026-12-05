@@ -1,6 +1,7 @@
 "use client";
 
 import FallbackImage from "@/components/common/FallbackImage";
+import { isAdminRole, isStaffRole } from "@/lib/roles";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -11,41 +12,32 @@ import {
   useCallback,
   useSyncExternalStore,
 } from "react";
-import { useSelector, useDispatch } from "react-redux";
-import { io } from "socket.io-client";
-import { setStoreInfo } from "@/redux/slices/storeInfoSlice";
-import { useQueryClient } from "@tanstack/react-query";
+import { getBackendOrigin } from "@/lib/tenantHost";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { storeApi } from "@/apis/admin/storeApi";
+import { getAdminSocket, disposeAdminSocket } from "@/hooks/admin/useAdminSocket";
 import { slugKey } from "@/utils/slugKey";
 import { useTranslation } from "../../i18n/LanguageProvider";
 import adminHttp from "@/apis/axiosInstance";
 
 import {
-  FolderOpen,
-  Tag,
-  Package,
-  LayoutDashboard,
   X,
-  Store,
-  User,
-  Users,
-  Gift,
-  Image as ImageIcon,
   Menu,
   ChevronsLeft,
   ChevronsRight,
+  ChevronRight,
+  LayoutGrid,
+  Package,
+  Megaphone,
+  Gift,
+  Settings2,
   ShoppingCart,
-  Truck,
-  Percent,
-  Boxes,
-  Star, // Added for Featured Products
-  SlidersHorizontal, // Added for Attributes
-  MessageSquareText, // Reviews
-  MessageCircle,
-  ContactRound,
-  FileText,
-  Receipt,
-  DollarSign,
+  Users,
+  Wallet,
+  Store,
+  UsersRound,
 } from "lucide-react";
+import { getNavModules, getSidebarSections } from "@/lib/adminModules";
 
 // ============================================================
 // STORE LOGO / MARK
@@ -61,12 +53,15 @@ function StoreMark({
   logoUrl,
   name,
   letter,
-  color = "var(--accent)",
   sizeClass = "h-8 w-8",
   roundedClass = "rounded-lg",
 }) {
   const [imageFailed, setImageFailed] = useState(false);
-  useEffect(() => setImageFailed(false), [logoUrl]);
+  const [prevLogoUrl, setPrevLogoUrl] = useState(logoUrl);
+  if (prevLogoUrl !== logoUrl) {
+    setPrevLogoUrl(logoUrl);
+    setImageFailed(false);
+  }
   const showLogo = Boolean(logoUrl && !imageFailed);
 
   return (
@@ -75,7 +70,7 @@ function StoreMark({
       className={`${sizeClass} ${roundedClass} flex shrink-0 items-center justify-center overflow-hidden shadow-sm ${
         showLogo ? "bg-white ring-1 ring-black/10" : "text-white ring-1 ring-white/20"
       }`}
-      style={showLogo ? undefined : { background: `linear-gradient(135deg, ${color}, #4338ca)` }}
+      style={showLogo ? undefined : { background: "linear-gradient(135deg, var(--sidebar-accent), #4338ca)" }}
     >
       {showLogo ? (
         <FallbackImage
@@ -94,126 +89,32 @@ function StoreMark({
   );
 }
 
-// ============================================================
-// SIDEBAR SECTIONS (logical grouping for UI)
-// ============================================================
-
-const sidebarSections = [
-  {
-    title: "OVERVIEW",
-    items: ["Dashboard"],
-  },
-  {
-    title: "CATALOG",
-    items: ["Brands", "Categories", "Attributes", "Products", "Featured Products", "Reviews"],
-  },
-  {
-    title: "SALES & MARKETING",
-    items: ["Discounts", "Deals", "Banners"],
-  },
-  {
-    title: "OPERATIONS",
-    items: ["Manage Stock", "Orders", "Chats", "Shipping"],
-  },
-  {
-    title: "PURCHASING",
-    items: ["Vendors", "Purchase Orders"],
-  },
-  {
-    title: "POS & CUSTOMER MANAGEMENT",
-    items: ["POS", "Customers", "Leads", "Quotes", "Invoices"],
-  },
-  {
-    title: "FINANCE",
-    items: ["Finance"],
-  },
-  {
-    title: "STORE",
-    items: ["Store Info", "Terms & Conditions"],
-  },
-  {
-    title: "TEAM & ACCOUNT",
-    items: ["Employees", "Profile"],
-  },
-];
-
-// ============================================================
-// MENU ITEMS
-// ============================================================
-
-const allMenuItems = [
-  { name: "Dashboard", icon: LayoutDashboard, path: "/admin/dashboard", permissionKey: "dashboard" },
-  { name: "Finance", icon: DollarSign, path: "/admin/finance", permissionKey: "finance" },
-  { name: "Brands", icon: Tag, path: "/admin/brands", permissionKey: "brands" },
-  { name: "Categories", icon: FolderOpen, path: "/admin/categories", permissionKey: "categories" },
-  { 
-    name: "Attributes", 
-    icon: SlidersHorizontal, 
-    path: "/admin/attributes", 
-    permissionKey: "attribute" 
-  },
-  { name: "Products", icon: Package, path: "/admin/products", permissionKey: "products" },
-  // ✅ Featured Products — alag permission (legacy staff: products se fallback)
-  { name: "Featured Products", icon: Star, path: "/admin/featured-products", permissionKey: "featuredProducts", fallbackKey: "products" },
-  // ✅ Reviews — alag permission (legacy staff: products se fallback)
-  { name: "Reviews", icon: MessageSquareText, path: "/admin/reviews", permissionKey: "reviews", fallbackKey: "products" },
-  { name: "Employees", icon: Users, path: "/admin/employees", permissionKey: "employees" },
-  { name: "Discounts", icon: Percent, path: "/admin/discounts", permissionKey: "discounts" },
-  { name: "Deals", icon: Gift, path: "/admin/deals", permissionKey: "deals" },
-  { name: "Banners", icon: ImageIcon, path: "/admin/banners", permissionKey: "banners" },
-  { name: "Manage Stock", icon: Boxes, path: "/admin/manage-stock", permissionKey: "manageStock" },
-  { name: "Orders", icon: ShoppingCart, path: "/admin/orders", permissionKey: "order" },
-  { name: "Chats", icon: MessageCircle, path: "/admin/chats", permissionKey: "order" },
-  { name: "Shipping", icon: Truck, path: "/admin/shipping", permissionKey: "shipping" },
-  { name: "Vendors", icon: Users, path: "/admin/vendors", permissionKey: "vendors" },
-  { name: "Purchase Orders", icon: Package, path: "/admin/purchase-orders", permissionKey: "purchaseOrders" },
-  { name: "Customers", icon: Users, path: "/admin/customers", permissionKey: "customers" },
-  { name: "Leads", icon: ContactRound, path: "/admin/leads", permissionKey: "leads" },
-  { name: "Quotes", icon: FileText, path: "/admin/quotes", permissionKey: "quotes" },
-  { name: "Invoices", icon: Receipt, path: "/admin/invoices", permissionKey: "invoices", fallbackKey: "quotes" },
-  { name: "POS", icon: ShoppingCart, path: "/admin/pos", permissionKey: "pos" },
-  { name: "Store Info", icon: Store, path: "/admin/store-info", permissionKey: "store" },
-  { name: "Terms & Conditions", icon: FileText, path: "/admin/terms-conditions", permissionKey: "store" },
-  { name: "Profile", icon: User, path: "/admin/profile", permissionKey: "profile" },
-];
+// Modules catalog — shared with Super Admin Plans (`@/lib/adminModules`)
+const sidebarSections = getSidebarSections();
+const allMenuItems = getNavModules();
+const sectionIcons = {
+  overview: LayoutGrid,
+  catalog: Package,
+  sales: Megaphone,
+  rewards: Gift,
+  operations: Settings2,
+  purchasing: ShoppingCart,
+  pos: Users,
+  finance: Wallet,
+  store: Store,
+  team: UsersRound,
+};
 
 // ============================================================
 // SIDEBAR SOCKET
 // ============================================================
 
-let sidebarSocket = null;
-
 function getSidebarSocket() {
-  const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL;
-
-  if (sidebarSocket) return sidebarSocket;
-
-  sidebarSocket = io(SOCKET_URL, {
-    withCredentials: true,
-    transports: ["websocket", "polling"],
-    reconnection: true,
-    reconnectionAttempts: Infinity,
-    reconnectionDelay: 500,
-    reconnectionDelayMax: 3000,
-    autoConnect: true,
-    forceNew: false,
-  });
-
-  sidebarSocket.on("connect_error", (error) => {
-    // ✅ Silent — error console par show na ho, reconnection waise hi chalega
-  });
-
-  sidebarSocket.on("disconnect", (reason) => {});
-
-  return sidebarSocket;
+  return getAdminSocket();
 }
 
 export function disconnectSidebarSocket() {
-  if (sidebarSocket) {
-    sidebarSocket.removeAllListeners();
-    sidebarSocket.disconnect();
-    sidebarSocket = null;
-  }
+  disposeAdminSocket();
 }
 
 // ============================================================
@@ -261,12 +162,16 @@ function setCollapsed(next) {
 export default function Sidebar({ onNavigate, userData }) {
   const pathname = usePathname();
   const router = useRouter();
-  const dispatch = useDispatch();
   const queryClient = useQueryClient();
-
-  const storeName = useSelector((state) => state.storeInfo.storeName);
-  const storeLogo = useSelector((state) => state.storeInfo.logo);
-  const isLoaded = useSelector((state) => state.storeInfo.isLoaded);
+  const { data: storeInfo, isFetched: storeFetched } = useQuery({
+    queryKey: ["admin-store-info"],
+    queryFn: storeApi.get,
+    staleTime: 30 * 1000,
+    refetchOnWindowFocus: true,
+  });
+  const storeName = storeInfo?.store_name || "My Store";
+  const storeLogo = storeInfo?.logo || null;
+  const isLoaded = storeFetched || !!storeInfo;
 
   const isSelfDispatching = useRef(false);
 
@@ -292,6 +197,17 @@ export default function Sidebar({ onNavigate, userData }) {
   const toggleCollapse = useCallback(() => {
     setCollapsed(!getCollapsedSnapshot());
   }, []);
+
+  const routeSectionId = sidebarSections.find((section) =>
+    allMenuItems.some((item) => section.items.includes(item.name) &&
+      (pathname === item.path || pathname.startsWith(`${item.path}/`)))
+  )?.id || null;
+  const [openSection, setOpenSection] = useState(routeSectionId);
+  const [lastRouteSectionId, setLastRouteSectionId] = useState(routeSectionId);
+  if (routeSectionId && routeSectionId !== lastRouteSectionId) {
+    setLastRouteSectionId(routeSectionId);
+    setOpenSection(routeSectionId);
+  }
 
   // Icon-only mode applies to desktop only — the mobile drawer always stays expanded
   const iconOnly = isCollapsed && !isMobileOpen;
@@ -353,7 +269,7 @@ export default function Sidebar({ onNavigate, userData }) {
   // ============================================================
 
   const handleConnect = useCallback(() => {
-    const socket = sidebarSocket;
+    const socket = getSidebarSocket();
     if (socket && socket.connected) {
       socket.emit("getProfile");
     }
@@ -394,7 +310,7 @@ export default function Sidebar({ onNavigate, userData }) {
       const permissionData = data?.data || data?.user || data;
 
       if (!permissionData || !permissionData.permissions) {
-        if (sidebarSocket?.connected) sidebarSocket.emit("getProfile");
+        if (getSidebarSocket()?.connected) getSidebarSocket().emit("getProfile");
         return;
       }
 
@@ -414,7 +330,7 @@ export default function Sidebar({ onNavigate, userData }) {
 
       // Force redirect if current page permission is revoked
       const role = String(permissionData.role || socketRole).toLowerCase();
-      if (role !== "admin") {
+      if (!isAdminRole(role)) {
         const currentItem = allMenuItems.find(
           (item) => item.path === pathname && item.permissionKey
         );
@@ -439,7 +355,7 @@ export default function Sidebar({ onNavigate, userData }) {
       }
 
       setTimeout(() => {
-        if (sidebarSocket?.connected) sidebarSocket.emit("getProfile");
+        if (getSidebarSocket()?.connected) getSidebarSocket().emit("getProfile");
       }, 150);
     },
     [queryClient, pathname, router, socketRole]
@@ -471,7 +387,7 @@ export default function Sidebar({ onNavigate, userData }) {
 
   useEffect(() => {
     const role = String(socketRole || "").toLowerCase();
-    if (!(["admin", "manager", "staff"].includes(role)) || (role !== "admin" && socketPermissions?.order === false)) return undefined;
+    if (!isStaffRole(role) || (!isAdminRole(role) && socketPermissions?.order === false)) return undefined;
     const socket = getSidebarSocket();
     const refresh = () => {
       adminHttp.get("/chats/admin/unread-count").then((response) => setUnreadChats(Number(response.data?.data?.count) || 0)).catch(() => {});
@@ -510,9 +426,7 @@ export default function Sidebar({ onNavigate, userData }) {
     const role = socketProfileLoaded ? socketRole : "";
     const normalizedRole = String(role).toLowerCase();
 
-    if (normalizedRole === "admin") return allMenuItems;
-
-    return allMenuItems.filter((item) => {
+    const roleItems = isAdminRole(normalizedRole) ? allMenuItems : allMenuItems.filter((item) => {
       if (!item.permissionKey) return true;
       // ✅ dashboard purane staff records me missing ho sakta hai (undefined) —
       // sirf explicit false par hide karo, taake legacy accounts lock na hon.
@@ -527,7 +441,14 @@ export default function Sidebar({ onNavigate, userData }) {
       }
       return permissions[item.permissionKey] === true;
     });
-  }, [socketPermissions, socketRole, socketProfileLoaded]);
+    const plan = storeInfo?.planAccess;
+    if (!plan) return roleItems;
+    const subscription = storeInfo?.subscription || {};
+    const expired = subscription.endDate && new Date(subscription.endDate) <= new Date();
+    const inactive = ["expired", "suspended", "cancelled", "pending_payment"].includes(subscription.status) || expired;
+    if (inactive) return roleItems.filter((item) => ["dashboard", "profile"].includes(item.key));
+    return roleItems.filter((item) => plan.modules?.[item.key]?.enabled !== false && !(item.key === "pos" && plan.features?.pos === false) && !(item.key === "storeEditor" && plan.features?.storeEditor === false));
+  }, [socketPermissions, socketRole, socketProfileLoaded, storeInfo]);
 
   // ============================================================
   // CLOSE MOBILE MENU ON ROUTE CHANGE
@@ -548,11 +469,12 @@ export default function Sidebar({ onNavigate, userData }) {
 
   useEffect(() => {
     const socket = getSidebarSocket();
+    if (!socket) return undefined;
 
     const handleStoreData = (data) => {
       if (!data || !data.store_name) return;
       isSelfDispatching.current = true;
-      dispatch(setStoreInfo(data));
+      queryClient.setQueryData(["admin-store-info"], (prev) => ({ ...(prev || {}), ...data }));
       setTimeout(() => { isSelfDispatching.current = false; }, 100);
     };
 
@@ -561,6 +483,10 @@ export default function Sidebar({ onNavigate, userData }) {
     };
 
     const handleStoreUpdated = (data) => {
+      if (data?.changed === true || data?._id) {
+        queryClient.invalidateQueries({ queryKey: ["admin-store-info"] });
+        return;
+      }
       if (data?.store_name) handleStoreData(data);
     };
 
@@ -577,7 +503,7 @@ export default function Sidebar({ onNavigate, userData }) {
       socket.off("storeUpdated", handleStoreUpdated);
       socket.off("connect", handleConnectStore);
     };
-  }, [dispatch]);
+  }, [queryClient]);
 
   // ============================================================
   // STORE CUSTOM EVENT
@@ -588,14 +514,14 @@ export default function Sidebar({ onNavigate, userData }) {
       if (isSelfDispatching.current) return;
       if (event.detail?.store_name) {
         isSelfDispatching.current = true;
-        dispatch(setStoreInfo(event.detail));
+        queryClient.setQueryData(["admin-store-info"], (prev) => ({ ...(prev || {}), ...event.detail }));
         setTimeout(() => { isSelfDispatching.current = false; }, 100);
       }
     };
 
     window.addEventListener("storeUpdated", handleCustomEvent);
     return () => window.removeEventListener("storeUpdated", handleCustomEvent);
-  }, [dispatch]);
+  }, [queryClient]);
 
   // ============================================================
   // STORE LOAD FALLBACK
@@ -616,7 +542,6 @@ export default function Sidebar({ onNavigate, userData }) {
   // ============================================================
 
   const displayName = storeName || "My Store";
-  const displayColor = "var(--accent)";
   const firstLetter = displayName?.charAt(0)?.toUpperCase() || "S";
   const logoUrl = storeLogo?.img_url
     ? storeLogo.img_url.startsWith("http")
@@ -651,11 +576,11 @@ export default function Sidebar({ onNavigate, userData }) {
             fixed top-4 ${dir === "rtl" ? "right-4 left-auto" : "left-4 right-auto"} z-[60]
             flex h-10 w-10 items-center justify-center
             rounded-lg
-            bg-[var(--bg-sidebar)]
-            text-[var(--text-sidebar)]
+            bg-sidebar
+            text-sidebar-fg
             shadow-md
             transition-all duration-300
-            hover:bg-[var(--bg-sidebar-hover)]
+            hover:bg-sidebar-hover
             md:hidden
           `}
         >
@@ -670,10 +595,10 @@ export default function Sidebar({ onNavigate, userData }) {
         <div
           className="
             fixed inset-0 z-40
-            bg-black/50
             backdrop-blur-sm
-            md:hidden
+            lg:hidden
           "
+          style={{ background: "var(--sidebar-overlay)" }}
           onClick={handleCloseMobile}
         />
       )}
@@ -687,14 +612,15 @@ export default function Sidebar({ onNavigate, userData }) {
         className={`
           fixed inset-y-0 ${dir === "rtl" ? "right-0 left-auto border-l border-r-0" : "left-0 right-auto border-r border-l-0"} z-50
           flex h-screen w-[280px] flex-col
-          border-[var(--border-sidebar)]
-          bg-[var(--bg-sidebar)]
-          text-[var(--text-sidebar)]
+          border-sidebar-line
+          bg-sidebar
+          text-sidebar-fg
           transition-[width,transform] duration-300 ease-in-out
           md:relative md:translate-x-0
           ${iconOnly ? "md:w-[64px]" : "md:w-[var(--sidebar-width)]"}
           ${isMobileOpen ? "translate-x-0" : dir === "rtl" ? "translate-x-full" : "-translate-x-full"}
         `}
+        style={{ background: "var(--sidebar-bg-gradient)" }}
       >
         {/* ==================================================
             HEADER
@@ -702,7 +628,7 @@ export default function Sidebar({ onNavigate, userData }) {
         <div
           className={`
             flex h-16 shrink-0 items-center
-            gap-2 border-b border-[var(--border-sidebar)]
+            gap-2 border-b border-sidebar-line
             px-3
             ${iconOnly ? "flex-col justify-center gap-0.5" : "justify-between"}
           `}
@@ -715,17 +641,19 @@ export default function Sidebar({ onNavigate, userData }) {
             aria-label={iconOnly ? displayName : undefined}
           >
             <StoreMark
+              key={logoUrl || displayName}
               logoUrl={logoUrl}
               name={displayName}
               letter={firstLetter}
-              color={displayColor}
+              sizeClass="h-9 w-9"
+              roundedClass="rounded-lg"
             />
             {!iconOnly && (
               <span className="flex min-w-0 flex-col leading-tight">
-                <span className="truncate text-[13.5px] font-semibold tracking-tight text-[var(--text-sidebar)]">
+                <span className="truncate text-[13.5px] font-semibold tracking-tight text-sidebar-fg">
                   {displayName}
                 </span>
-                <span className="mt-0.5 truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-sidebar-muted)]">
+                <span className="mt-0.5 truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-fg-muted">
                   {t("admin.sidebar.adminPanel")}
                 </span>
               </span>
@@ -739,10 +667,10 @@ export default function Sidebar({ onNavigate, userData }) {
             aria-label={t("admin.sidebar.close")}
             className="
               shrink-0 rounded-md p-1
-              text-[var(--text-sidebar-muted)]
+              text-sidebar-fg-muted
               transition-colors
-              hover:bg-[var(--bg-sidebar-hover)]
-              hover:text-[var(--text-sidebar)]
+              hover:bg-sidebar-hover
+              hover:text-sidebar-fg
               md:hidden
             "
           >
@@ -758,10 +686,10 @@ export default function Sidebar({ onNavigate, userData }) {
             className="
               hidden h-7 w-7 shrink-0 items-center justify-center
               rounded-lg
-              text-[var(--text-sidebar-muted)]
+              text-sidebar-fg-muted
               transition-colors duration-150
-              hover:bg-[var(--bg-sidebar-hover)]
-              hover:text-[var(--text-sidebar)]
+              hover:bg-sidebar-hover
+              hover:text-sidebar-fg
               md:inline-flex
             "
           >
@@ -774,23 +702,24 @@ export default function Sidebar({ onNavigate, userData }) {
         ================================================== */}
         <nav
           aria-label={t("admin.sidebar.navigation")}
-          className={`sidebar-wrapper flex-1 overflow-y-auto py-3 transition-colors ${iconOnly ? "px-1.5" : "px-2"}`}
+          className={`sidebar-wrapper flex-1 overflow-y-auto py-3 transition-colors ${iconOnly ? "px-1.5" : "px-3"}`}
         >
           {sidebarSections.map((section) => {
+            const sectionTitle = section.title;
             const sectionItems = visibleMenuItems.filter((item) => section.items.includes(item.name));
             if (sectionItems.length === 0) return null;
             return (
-              <div key={section.title} className="mb-1.5">
+              <div key={section.id || sectionTitle} className="mb-1.5">
                 {iconOnly ? (
                   <div
                     aria-hidden="true"
                     className="mx-auto my-2 h-px w-6 rounded-full"
                     style={{ backgroundColor: "var(--sidebar-divider)" }}
                   />
-                ) : section.title !== "POS & CUSTOMER MANAGEMENT" ? (
+                ) : !section.hideSidebarHeading ? (
                   <div className="px-2.5 pt-1.5 pb-1">
-                    <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-[var(--text-sidebar-muted)]">
-                      {navLabel("section", section.title)}
+                    <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-sidebar-fg-muted">
+                      {navLabel("section", sectionTitle)}
                     </span>
                   </div>
                 ) : null}
@@ -819,8 +748,8 @@ export default function Sidebar({ onNavigate, userData }) {
                           ${iconOnly ? "justify-center px-0" : "px-2.5"}
                           ${
                             active
-                              ? "bg-[var(--bg-sidebar-active)] text-white"
-                              : "text-[var(--text-sidebar-muted)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--text-sidebar)]"
+                              ? "bg-sidebar-active text-white"
+                              : "text-sidebar-fg-muted hover:bg-sidebar-hover hover:text-sidebar-fg"
                           }
                         `}
                       >
@@ -835,11 +764,11 @@ export default function Sidebar({ onNavigate, userData }) {
                           className={`shrink-0 transition-colors ${
                             active
                               ? "text-white"
-                              : "text-[var(--text-sidebar-muted)] group-hover:text-[var(--text-sidebar)]"
+                              : "text-sidebar-fg-muted group-hover:text-sidebar-fg"
                           }`}
                         />
                         {!iconOnly && <span className="min-w-0 flex-1 truncate">{navLabel("item", item.name)}</span>}
-                        {item.name === "Chats" && ["admin", "manager", "staff"].includes(String(socketRole || "").toLowerCase()) && (String(socketRole || "").toLowerCase() === "admin" || socketPermissions?.order !== false) && unreadChats > 0 && (
+                        {item.name === "Chats" && isStaffRole(socketRole) && (isAdminRole(socketRole) || socketPermissions?.order !== false) && unreadChats > 0 && (
                           <span className={`flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ${iconOnly ? "absolute -right-0.5 -top-0.5" : "ml-auto"}`}>
                             {unreadChats > 99 ? "99+" : unreadChats}
                           </span>
@@ -856,15 +785,15 @@ export default function Sidebar({ onNavigate, userData }) {
         {/* ==================================================
             FOOTER
         ================================================== */}
-        <div className="shrink-0 border-t border-[var(--border-sidebar)] px-3 py-2.5">
+        <div className="shrink-0 border-t border-sidebar-line px-3 py-2.5">
           {iconOnly ? (
-            <p className="text-center text-[9px] font-semibold text-[var(--text-sidebar-muted)]">
+            <p className="text-center text-[9px] font-semibold text-sidebar-fg-muted">
               v1.0
             </p>
           ) : (
-            <p className="text-center text-[10px] text-[var(--text-sidebar-muted)]">
+            <p className="text-center text-[10px] text-sidebar-fg-muted">
               {t("admin.sidebar.poweredBy")}{" "}
-              <span className="font-semibold text-[var(--text-sidebar)]">ClickMaster</span> {t("admin.sidebar.version")}
+              <span className="font-semibold text-sidebar-fg">ClickMaster</span> {t("admin.sidebar.version")}
             </p>
           )}
         </div>

@@ -1,8 +1,12 @@
 const express = require("express");
-const authMiddleware = require("../middleware/authMiddleware");
+// Sirf admin/employee session (a_at) — customer token yahan 401
+const authMiddleware = require("../middleware/authMiddleware").requireAdmin;
 const { checkPermission } = require("../middleware/checkPermission");
 const uploadDealImageFile = require("../middleware/dealImageMiddleware");
-const { publicCache, invalidate } = require("../utils/publicCache");
+const { publicCache } = require("../utils/publicCache");
+const { invalidateOn } = require("../middleware/invalidateOn");
+const { validate } = require("../middleware/validate");
+const dealValidators = require("../validators/dealValidators");
 
 const {
   createDeal,
@@ -42,14 +46,12 @@ router.get("/", authMiddleware, checkPermission("deals"), getDeals);
 router.get("/:id/targets", authMiddleware, checkPermission("deals"), getDealTargets);
 router.get("/:id", authMiddleware, checkPermission("deals"), getDealById);
 // ✅ Admin mutation ke baad public cache drop (foran fresh)
-const dropDealsCache = (req, res, next) => { invalidate("deals"); next(); };
-router.post("/", authMiddleware, checkPermission("deals"), dropDealsCache, createDeal);
-router.put("/:id", authMiddleware, checkPermission("deals"), dropDealsCache, updateDeal);
-router.delete("/:id", authMiddleware, checkPermission("deals"), dropDealsCache, deleteDeal);
+const dropDealsCache = invalidateOn("deals");
+router.post("/", authMiddleware, checkPermission("deals"), validate(dealValidators.createDeal), dropDealsCache, createDeal);
+router.put("/:id", authMiddleware, checkPermission("deals"), validate(dealValidators.updateDeal), dropDealsCache, updateDeal);
+router.delete("/:id", authMiddleware, checkPermission("deals"), validate(dealValidators.dealId), dropDealsCache, deleteDeal);
 router.patch("/:id/toggle-status", authMiddleware, checkPermission("deals"), dropDealsCache, toggleDealStatus);
 
-router.use((req, res) => {
-  res.status(404).json({ success: false, message: `Deal API endpoint not found: ${req.method} ${req.originalUrl}` });
-});
+// 404 global handler (app.js) sambhalta hai
 
 module.exports = router;

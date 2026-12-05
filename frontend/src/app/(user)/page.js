@@ -5,19 +5,30 @@
      bilkul same — server fail ho to client fetch chalta hai.
    - Baaki poora home client hai (HomeClient) — filters/URL/sidebar
      behavior me zero change.
-   - ISR 60s: shell static rehti hai, banners minute me refresh.
+   - Multi-tenant: har store ke apne banners → page host-wise dynamic hai
+     (ISR cache sab stores me share hota tha, is liye hata diya). Backend ko
+     platform address par call karte hain aur asli store host `x-store-host`
+     header me bhejte hain (src/proxy.js ye header set karta hai).
    ========================================================== */
 
 import HomeClient from "./HomeClient";
-
-export const revalidate = 60;
+import { SERVER_API_BASE, getServerStoreHost } from "@/lib/serverStore";
 
 async function getInitialBanners() {
   try {
-    const base = process.env.NEXT_PUBLIC_SERVERURL;
+    // Internal URL (proxy.js jaisa) — public HTTPS cert Node me fail hota tha
+    const base = SERVER_API_BASE;
     if (!base) return null;
+    // Tenant asli Host se (client ka x-store-host kabhi forward nahi) — lib/serverStore.js
+    const storeHost = await getServerStoreHost();
+    if (!storeHost) return null;
     const res = await fetch(`${base}/banners/active?limit=12`, {
-      next: { revalidate: 60 },
+      // Backend `x-store-host` sirf INTERNAL_PROXY_SECRET ke saath maanta hai (server-only env)
+      headers: {
+        "x-store-host": storeHost,
+        "x-internal-proxy-secret": process.env.INTERNAL_PROXY_SECRET || "",
+      },
+      cache: "no-store",
     });
     if (!res.ok) return null;
     const d = await res.json();
@@ -58,13 +69,15 @@ function HeroPreload({ banners }) {
     if (!base) return null;
     src = `${base}${src.startsWith("/") ? "" : "/"}${src}`;
   }
+  let isFastCdn = false;
   try {
     const host = new URL(src, "http://localhost").hostname;
-    if (FAST_CDN_PRELOAD.test(host)) {
-      return <link rel="preload" as="image" href={src} fetchPriority="high" />;
-    }
+    isFastCdn = FAST_CDN_PRELOAD.test(host);
   } catch {
     // neeche optimizer path
+  }
+  if (isFastCdn) {
+    return <link rel="preload" as="image" href={src} fetchPriority="high" />;
   }
   const enc = encodeURIComponent(src);
   const srcSet = [640, 1080, 1920]

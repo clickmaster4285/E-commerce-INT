@@ -16,7 +16,18 @@ import { WishlistProvider, useWishlist } from "@/components/user/WishlistContext
 import { useUserSocketSync } from "../../hooks/user/useUserSocketSync";
 import { initThemeFromCookie } from "@/lib/theme";
 import { useTranslation } from "@/i18n/LanguageProvider";
-import SupportChatWidget from "@/components/chat/SupportChatWidget";
+import AnnouncementBar from "@/storefront/AnnouncementBar";
+import FloatingWhatsApp from "@/storefront/FloatingWhatsApp";
+import StorePopup from "@/storefront/StorePopup";
+import SharePreviewBar from "@/storefront/SharePreviewBar";
+import { useStoreTheme } from "@/storefront/ThemeProvider";
+import dynamic from "next/dynamic";
+import WelcomeRewardModal from "@/components/user/WelcomeRewardModal";
+import { StorefrontCouponsProvider } from "@/components/user/StorefrontCoupons";
+
+const SupportChatWidget = dynamic(() => import("@/components/chat/SupportChatWidget"), { ssr: false });
+// Store editor Edit mode overlay — sirf editor iframe me load hota hai
+const VisualEditor = dynamic(() => import("@/storefront/VisualEditor"), { ssr: false });
 
 /* ============ ✅ MOBILE BOTTOM NAV — polished (mobile-only) ============ */
 function MobileNav() {
@@ -33,7 +44,7 @@ function MobileNav() {
   return (
     <nav
       aria-label="Mobile"
-      className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[var(--user-bg-elevated)]/95 backdrop-blur-md border-t border-[var(--user-border)] shadow-[0_-4px_20px_rgba(0,0,0,0.12)]"
+      className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-user-elevated/95 backdrop-blur-md border-t border-user-line shadow-[0_-4px_20px_rgba(0,0,0,0.12)]"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <div className="grid grid-cols-5 h-16">
@@ -47,7 +58,7 @@ function MobileNav() {
               <span className="relative">
                 <Heart size={20} className={isActive("/wishlist") ? "fill-current" : ""} />
                 {wishlistCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2 bg-[var(--user-danger)] text-white text-[0.5625rem] font-bold min-w-[0.875rem] h-3.5 px-0.5 rounded-full flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-2 bg-user-danger text-white text-[0.5625rem] font-bold min-w-[0.875rem] h-3.5 px-0.5 rounded-full flex items-center justify-center">
                     {wishlistCount}
                   </span>
                 )}
@@ -64,7 +75,7 @@ function MobileNav() {
               <span className="relative">
                 <ShoppingCart size={20} />
                 {count > 0 && (
-                  <span className="absolute -top-1.5 -right-2 bg-[var(--user-accent)] text-[var(--user-accent-text)] text-[0.5625rem] font-bold min-w-[0.875rem] h-3.5 px-0.5 rounded-full flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-2 bg-user-accent text-user-accent-fg text-[0.5625rem] font-bold min-w-[0.875rem] h-3.5 px-0.5 rounded-full flex items-center justify-center">
                     {count}
                   </span>
                 )}
@@ -92,23 +103,25 @@ function NavItem({ icon, label, active }) {
   return (
     <span className="relative flex flex-col items-center justify-center gap-1 w-full h-full">
       {active && (
-        <span className="absolute top-0 h-0.5 w-8 rounded-full bg-[var(--user-accent)]" />
+        <span className="absolute top-0 h-0.5 w-8 rounded-full bg-user-accent" />
       )}
-      <span className={`transition-transform duration-200 ${active ? "text-[var(--user-accent)] scale-110" : "text-[var(--user-text-muted)]"}`}>
+      <span className={`transition-transform duration-200 ${active ? "text-user-accent scale-110" : "text-user-fg-muted"}`}>
         {icon}
       </span>
-      <span className={`text-[0.5625rem] font-bold ${active ? "text-[var(--user-accent)]" : "text-[var(--user-text-muted)]"}`}>
+      <span className={`text-[0.5625rem] font-bold ${active ? "text-user-accent" : "text-user-fg-muted"}`}>
         {label}
       </span>
     </span>
   );
 }
 
-export default function UserLayoutClient({ children }) {
-  useUserSocketSync();
+export default function UserLayoutClient({ children, initialStore = null }) {
   const { dir, locale } = useTranslation();
   const pathname = usePathname();
   const queryClient = useQueryClient();
+  // Store editor: header sticky off → neeche wale sticky bars ka offset user.css adjust karta hai
+  const { theme: storeTheme, isPreview } = useStoreTheme();
+  const headerSticky = storeTheme?.settings?.header?.sticky !== false;
 
   // Session expired / guest 401: switch UI to logged-out state silently.
   // NOTE: setQueryData (not invalidate) to avoid a refetch loop —
@@ -116,25 +129,47 @@ export default function UserLayoutClient({ children }) {
   useEffect(() => {
     const onSessionExpired = () => {
       queryClient.setQueryData(["userProfile"], null);
-      queryClient.setQueryData(["wishlist"], []);
+      queryClient.setQueryData(["wishlist", "ids"], []);
+      queryClient.setQueryData(["wishlist", "products"], []);
     };
     window.addEventListener("user-session-expired", onSessionExpired);
     return () => window.removeEventListener("user-session-expired", onSessionExpired);
   }, [queryClient]);
 
+  const { data: profile } = useQuery({
+    queryKey: ["userProfile"],
+    queryFn: async () => {
+      const { userHttp } = await import("@/apis/axiosInstance");
+      const res = await userHttp.get("/users/profile");
+      return res.data?.user || res.data;
+    },
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+
   const { data: store } = useQuery({
     queryKey: ["storeInfo"],
     queryFn: storeApi.getPublic,
+    initialData: initialStore || undefined,
     staleTime: 5 * 60 * 1000,
   });
+
+  // Socket sirf jab live data chahiye (§9.4) — anonymous home pe connect storm nahi
+  const socketNeeded = Boolean(profile) ||
+    Boolean(pathname?.startsWith("/chats")) ||
+    Boolean(pathname?.startsWith("/product")) ||
+    Boolean(pathname?.startsWith("/orders")) ||
+    Boolean(pathname?.startsWith("/cart")) ||
+    Boolean(pathname?.startsWith("/checkout"));
+  useUserSocketSync({ enabled: socketNeeded });
 
   useEffect(() => {
     initThemeFromCookie();
   }, []);
 
-  useEffect(() => {
-    if (store?.store_name) document.title = store.store_name;
-  }, [store]);
+  // ⚠️ document.title yahan set NAHI hota — (user)/layout.js ka generateMetadata
+  // store SEO title + template deta hai (custom pages ka apna title overwrite na ho)
+  void store;
 
   const hideFooter =
     pathname === "/cart" || pathname?.startsWith("/cart/") ||
@@ -142,25 +177,43 @@ export default function UserLayoutClient({ children }) {
     pathname === "/orders" || pathname?.startsWith("/orders/") || pathname === "/chats";
 
   return (
+    <StorefrontCouponsProvider>
     <WishlistProvider>
       <CartProvider>
         <QuickBuyProvider>
         <div
           id="user-theme"
+          data-header-sticky={headerSticky ? "true" : "false"}
           dir={dir}
           lang={locale}
-          className="user-theme min-h-screen w-full min-w-0 flex flex-col overflow-x-clip bg-[var(--user-bg)] text-[var(--user-text)]"
+          className="user-theme min-h-screen w-full min-w-0 flex flex-col overflow-x-clip bg-user-page text-user-fg"
         >
-          <Header />
-          <main className="w-full min-w-0">{children}</main>
-          {!hideFooter && <Footer />}
+          <SharePreviewBar />
+          {/* data-sf-anchor → store editor Edit mode element styles (storefront/elementStyles.js) */}
+          <div data-sf-anchor="announcement" className="contents">
+            <AnnouncementBar />
+          </div>
+          <div data-sf-anchor="header" className="contents">
+            <Header />
+          </div>
+          <main data-sf-anchor="main" className="w-full min-w-0">{children}</main>
+          {!hideFooter && (
+            <div data-sf-anchor="footer" className="contents">
+              <Footer />
+            </div>
+          )}
+          {isPreview ? <VisualEditor /> : null}
           <CartDrawer />
           <VariantQuickBuyDrawer />
           <SupportChatWidget />
+          <FloatingWhatsApp />
+          <StorePopup />
           <MobileNav />
+          <WelcomeRewardModal />
         </div>
         </QuickBuyProvider>
       </CartProvider>
     </WishlistProvider>
+    </StorefrontCouponsProvider>
   );
 }

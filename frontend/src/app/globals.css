@@ -31,6 +31,109 @@
 }
 
 /* ============================================================
+   DESIGN TOKENS → TAILWIND UTILITIES
+   ------------------------------------------------------------
+   Colors EK jagah define hote hain, JSX me sirf semantic class:
+     ❌ text-emerald-600 dark:text-emerald-400
+     ❌ text-[var(--text-muted)]
+     ✅ text-success            ✅ text-fg-muted
+     ✅ bg-card border-line     ✅ bg-user-accent text-user-accent-fg
+
+   Values kahan hain (light/dark wahin badalte hain, JSX me `dark:` nahi):
+     • Admin   → neeche :root + html.dark            (--bg-*, --text-*, --accent, --success ...)
+     • Store   → src/app/user.css :root + .user-dark  (--user-*)
+     • Seller  → store editor theme (DB) → src/storefront/themeCss.js
+                 runtime par --user-* override karta hai.
+
+   `@theme inline` → utility seedha var(--x) use karti hai, isliye
+   dark mode / store theme runtime par khud lagte hain. Opacity bhi:
+   bg-accent/10, border-success/30.
+
+   Naya color chahiye? Value :root / html.dark (ya user.css) me, aur
+   naam yahan --color-<name> — phir har jagah `bg-<name>`.
+   ============================================================ */
+@theme inline {
+  /* ── Admin: surfaces ── */
+  --color-page: var(--bg-primary);
+  --color-page-alt: var(--bg-secondary);
+  --color-subtle: var(--bg-tertiary);
+  --color-card: var(--bg-card);
+  --color-card-alt: var(--bg-card-alt);
+  --color-input: var(--bg-input);
+  --color-table: var(--bg-table);
+  --color-row-hover: var(--bg-row-hover);
+  --color-navbar: var(--bg-navbar);
+  --color-sidebar: var(--bg-sidebar);
+  --color-sidebar-hover: var(--bg-sidebar-hover);
+  --color-sidebar-active: var(--bg-sidebar-active);
+
+  /* ── Admin: text ── */
+  --color-fg: var(--text-primary);
+  --color-fg-secondary: var(--text-secondary);
+  --color-fg-muted: var(--text-muted);
+  --color-fg-inverse: var(--text-inverse);
+  --color-sidebar-fg: var(--text-sidebar);
+  --color-sidebar-fg-muted: var(--text-sidebar-muted);
+
+  /* ── Admin: borders ── */
+  --color-line: var(--border-color);
+  --color-line-card: var(--border-card);
+  --color-line-strong: var(--border-strong);
+  --color-sidebar-line: var(--border-sidebar);
+
+  /* ── Admin: brand ── */
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+
+  /* ── Admin: status — text-success = readable text/icon,
+        bg-success-solid = filled badge/button, bg-success-soft = tint ── */
+  --color-success: var(--success-text);
+  --color-success-solid: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-danger: var(--danger-text);
+  --color-danger-solid: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning-text);
+  --color-warning-solid: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info-text);
+  --color-info-solid: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-purple: var(--purple-text);
+  --color-purple-solid: var(--purple);
+  --color-purple-soft: var(--purple-soft);
+
+  /* ── Storefront (user.css --user-*, store editor theme override) ── */
+  --color-user-page: var(--user-bg);
+  --color-user-base: var(--user-bg-base);
+  --color-user-card: var(--user-bg-card);
+  --color-user-elevated: var(--user-bg-elevated);
+  --color-user-hover: var(--user-bg-hover);
+  --color-user-input: var(--user-bg-input);
+  --color-user-soft: var(--user-bg-soft);
+  --color-user-fg: var(--user-text);
+  --color-user-fg-secondary: var(--user-text-secondary);
+  --color-user-fg-muted: var(--user-text-muted);
+  --color-user-fg-subtle: var(--user-text-subtle);
+  --color-user-fg-disabled: var(--user-text-disabled);
+  --color-user-icon: var(--user-icon-color);
+  --color-user-line: var(--user-border);
+  --color-user-line-soft: var(--user-border-soft);
+  --color-user-line-hover: var(--user-border-hover);
+  --color-user-accent: var(--user-accent);
+  --color-user-accent-hover: var(--user-accent-hover);
+  --color-user-accent-fg: var(--user-accent-text);
+  --color-user-accent-soft: var(--user-accent-soft);
+  --color-user-success: var(--user-success);
+  --color-user-danger: var(--user-danger);
+  --color-user-warning: var(--user-warning);
+  --color-user-info: var(--user-info);
+}
+
+/* ============================================================
    ADMIN PANEL — PROFESSIONAL DESIGN SYSTEM
    Light theme = default · Dark theme = html.dark
    ============================================================ */
@@ -69,6 +172,7 @@
   --border-sidebar: #16223a;
   --border-navbar: #e2e8f0;
   --border-card: #e5e9f0;
+  --border-strong: #cbd5e1;
 
   /* ---- Brand & status ---- */
   --accent: #2563eb;
@@ -109,71 +213,35 @@
   --radius-lg: 14px;
   --sidebar-width: 220px;
   --topbar-height: 64px;
+  --admin-topbar-height: 64px;
+
+  /* ---- Sidebar: super-admin wala dark navy theme ---- */
+  --sidebar-bg: var(--bg-sidebar);
+  --sidebar-bg-gradient: var(--sidebar-bg);
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --sidebar-divider: rgba(255, 255, 255, 0.07);
+  --sidebar-text: var(--text-sidebar);
+  --sidebar-text-hover: var(--text-inverse);
+  --sidebar-muted: var(--text-sidebar-muted);
+  --sidebar-hover-bg: rgba(255, 255, 255, 0.06);
+  --sidebar-pill-bg: var(--sidebar-hover-bg);
+  --sidebar-active-bg: rgba(255, 255, 255, 0.09);
+  --sidebar-active-soft: rgba(255, 255, 255, 0.09);
+  --sidebar-accent: var(--indigo-text);
+  --sidebar-badge: var(--warning);
+  --sidebar-focus: color-mix(in srgb, var(--sidebar-accent) 70%, transparent);
+  --sidebar-overlay: rgba(0, 0, 0, 0.5);
 }
 
-/* ============================================================
-   LIGHT THEME (explicit)
-   ============================================================ */
-html.light {
-  --bg-primary: #eef2f8;
-  --bg-secondary: #eef2f8;
-  --bg-tertiary: #e2e8f0;
-  --bg-sidebar: #0b1220;
-  --bg-sidebar-hover: #16223a;
-  --bg-sidebar-active: #2563eb;
-  --bg-navbar: #ffffff;
-  --bg-card: #ffffff;
-  --bg-card-alt: #f8fafc;
-  --bg-table: #f8fafc;
-  --bg-input: #f1f5f9;
-  --bg-row-hover: color-mix(in srgb, var(--accent) 4%, var(--bg-card));
-  --bg-main: var(--bg-primary);
-
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #64748b;
-  --text-sidebar: #e2e8f0;
-  --text-sidebar-muted: #8fa3bf;
-  --text-navbar: #0f172a;
-  --text-inverse: #ffffff;
-
-  --border-color: #e2e8f0;
-  --border-sidebar: #16223a;
-  --border-navbar: #e2e8f0;
-  --border-card: #e5e9f0;
-
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-text: #ffffff;
-  --accent-soft: rgba(37, 99, 235, 0.1);
-  --tag: #e2e8f0;
-
-  --success: #10b981;
-  --success-text: #059669;
-  --success-soft: rgba(16, 185, 129, 0.1);
-  --danger: #ef4444;
-  --danger-hover: #dc2626;
-  --danger-text: #dc2626;
-  --danger-soft: rgba(239, 68, 68, 0.1);
-  --warning: #f59e0b;
-  --warning-text: #b45309;
-  --warning-soft: rgba(245, 158, 11, 0.12);
-  --info: #3b82f6;
-  --info-text: #2563eb;
-  --info-soft: rgba(59, 130, 246, 0.1);
-  --purple: #a855f7;
-  --purple-text: #7c3aed;
-  --purple-soft: rgba(139, 92, 246, 0.1);
-  --indigo: #6366f1;
-  --indigo-text: #4f46e5;
-  --pink: #db2777;
-  --teal: #0d9488;
-  --orange: #ea580c;
-  --rose: #e11d48;
-
-  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.05);
-  --shadow-md: 0 4px 12px rgb(15 23 42 / 0.07), 0 1px 3px rgb(15 23 42 / 0.05);
-  --shadow-lg: 0 16px 40px rgb(15 23 42 / 0.14), 0 2px 8px rgb(15 23 42 / 0.06);
+.admin-panel {
+  --primary: var(--accent);
+  --card: var(--bg-card);
+  --background: var(--bg-primary);
+  --border: var(--border-color);
+  --foreground: var(--text-primary);
+  --muted: var(--bg-tertiary);
+  --muted-foreground: var(--text-muted);
+  --ring: var(--accent);
 }
 
 /* ============================================================
@@ -186,7 +254,7 @@ html.dark {
   --bg-sidebar: #0b1220;
   --bg-sidebar-hover: #16223a;
   --bg-sidebar-active: #2563eb;
-  --sidebar-divider: rgba(255, 255, 255, 0.10);
+  --sidebar-divider: rgba(255, 255, 255, 0.12);
   --bg-navbar: #0e1626;
   --bg-card: #101b2e;
   --bg-card-alt: #16233b;
@@ -207,6 +275,7 @@ html.dark {
   --border-sidebar: #1e2c47;
   --border-navbar: #1e2c47;
   --border-card: #243350;
+  --border-strong: #33476b;
 
   --accent: #3b82f6;
   --accent-hover: #60a5fa;
@@ -279,12 +348,13 @@ body {
    LanguageProvider), so these selectors switch the whole site's typeface the
    moment Arabic or Urdu is chosen — English keeps the default Inter stack.
    ========================================== */
-html[lang="ar"] body,
+/* The `lang` attribute hardcoded on <html> is always "en"; the real locale lives
+   on the LanguageProvider wrapper (both selectors below are intentionally kept
+   html-free). Arabic is later re-declared with Noto Naskh Arabic (!important). */
 [lang="ar"] {
   font-family: "Cairo", "Tajawal", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-html[lang="ur"] body,
 [lang="ur"] {
   font-family: "Noto Nastaliq Urdu", "Cairo", -apple-system, BlinkMacSystemFont, "Segoe UI", serif;
 }
@@ -605,8 +675,7 @@ input[type="radio"] {
 }
 
 /* BASE_APPEND_MARKER */
-/* NOTE: Base styles (html/body/a/button/headings) sirf upar ek hi baar define hain —
-   yahan pehle ek duplicate block tha jo CSS bloat kar raha tha, usay hata diya gaya hai. */
+/* NOTE: Base styles (html/body/a/button/headings) sirf upar ek hi baar define hain. */
 
 /* ---- Scrollbars ---- */
 ::-webkit-scrollbar {
@@ -814,6 +883,11 @@ html:has([lang="ar"]) .admin-panel :is(button, [role="button"]) .truncate {
   box-shadow: none;
 }
 
+/* Shared super-admin form controls */
+.form-label { display: block; margin-bottom: 0.45rem; font-size: 0.75rem; font-weight: 700; color: var(--text-secondary); }
+.form-input { width: 100%; border: 1px solid var(--border-color); border-radius: 0.75rem; background: var(--bg-input); color: var(--text-primary); padding: 0.65rem 0.8rem; font-size: 0.875rem; outline: none; transition: border-color .15s, box-shadow .15s; }
+.form-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+
 .btn-icon {
   display: inline-flex;
   align-items: center;
@@ -846,6 +920,12 @@ html:has([lang="ar"]) .admin-panel :is(button, [role="button"]) .truncate {
   padding: 6px 12px;
   font-size: 12px;
   border-radius: calc(var(--radius-sm) - 2px);
+}
+
+.header-action-btn {
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  border-radius: 8px !important;
 }
 
 /* ============================================================
@@ -886,6 +966,92 @@ html:has([lang="ar"]) .admin-panel :is(button, [role="button"]) .truncate {
 
 .input-field:focus-visible {
   outline: none;
+}
+
+.input-field,
+.select-field {
+  scroll-margin-top: 16px;
+}
+
+main:has(.product-editor-page) {
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+.input-affix {
+  position: relative;
+}
+
+.input-affix-icon {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.input-affixed {
+  padding-inline-start: 40px !important;
+}
+
+.input-affixed--search {
+  padding-inline-start: 36px !important;
+}
+
+input[class*="ps-8"],
+input[class*="pl-8"],
+select[class*="ps-8"],
+select[class*="pl-8"] {
+  padding-inline-start: 32px !important;
+}
+
+input[class*="ps-9"],
+input[class*="pl-9"],
+select[class*="ps-9"],
+select[class*="pl-9"] {
+  padding-inline-start: 36px !important;
+}
+
+input[class*="ps-10"],
+input[class*="pl-10"],
+select[class*="ps-10"],
+select[class*="pl-10"] {
+  padding-inline-start: 40px !important;
+}
+
+input[class*="pe-8"],
+input[class*="pr-8"],
+select[class*="pe-8"],
+select[class*="pr-8"] {
+  padding-inline-end: 32px !important;
+}
+
+input[class*="pe-9"],
+input[class*="pr-9"],
+select[class*="pe-9"],
+select[class*="pr-9"] {
+  padding-inline-end: 36px !important;
+}
+
+input[class*="pe-10"],
+input[class*="pr-10"],
+select[class*="pe-10"],
+select[class*="pr-10"] {
+  padding-inline-end: 40px !important;
+}
+
+input.no-spin {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+input.no-spin::-webkit-inner-spin-button,
+input.no-spin::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .label-field {
@@ -1305,12 +1471,14 @@ html.dark input[type="datetime-local"] {
   background-color: rgba(156, 163, 175, 0.5);
 }
 
-.no-scrollbar {
+.no-scrollbar,
+.scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
-.no-scrollbar::-webkit-scrollbar {
+.no-scrollbar::-webkit-scrollbar,
+.scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
 
@@ -1504,60 +1672,6 @@ html.dark .admin-pos-workspace :is(
   flex: 1 1 auto;
 }
 
-@font-face {
-  font-family: "Lato";
-  src: url("/fonts/Lato-Regular.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Lato";
-  src: url("/fonts/Lato-Bold.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Lato";
-  src: url("/fonts/Lato-Italic.ttf") format("truetype");
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Lato";
-  src: url("/fonts/Lato-BoldItalic.ttf") format("truetype");
-  font-style: italic;
-  font-weight: 700;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Ubuntu";
-  src: url("/fonts/Ubuntu-Regular.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Ubuntu";
-  src: url("/fonts/Ubuntu-Bold.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Ubuntu";
-  src: url("/fonts/Ubuntu-Italic.ttf") format("truetype");
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Ubuntu";
-  src: url("/fonts/Ubuntu-BoldItalic.ttf") format("truetype");
-  font-style: italic;
-  font-weight: 700;
-  font-display: swap;
-}
-
+/* NOTE: Lato/Ubuntu ke liye @font-face rakhe gaye the, lekin unhe koi CSS/class
+   use nahi karti thi — invoicePdf.js (jsPDF) /fonts/*.ttf ko seedha fetch karta hai.
+   8 dead @font-face blocks hata diye. */

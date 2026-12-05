@@ -1,13 +1,20 @@
 const mongoose = require("mongoose");
 const log = require("../utils/logger");
+const { withoutProtected } = require("../utils/sanitizeBody"); // mass assignment guard
 const Category = require("../models/Category");
+const { computeAncestors, rebuildDescendantAncestors } = require("../utils/categoryAncestors");
 const Attribute = require("../models/Attribute");
 const User = require("../models/User");
 const Employee = require("../models/Employee");
-const { getNextCategoryCode } = require("../utils/categoryCodeHelper");
+const { getNextCategoryCode, peekNextCategoryCode } = require("../utils/categoryCodeHelper");
 const { getIO } = require("../utils/socket");
-const { pushGlobalActivity, getChanges } = require("../utils/activityHelper");
+const { emitSocketEvent } = require("../utils/emitSocketEvent");
+const { escapeRegex } = require("../utils/escapeRegex");
+const { getChanges } = require("../utils/activityHelper");
 const { queueTranslationSync } = require("../utils/translationService");
+const { countProductsUsingCategory } = require("../services/referentialCleanup");
+const { hydrate } = require("../utils/hydrate");
+const { getTree: getCachedCategoryTree, invalidateTree: invalidateCategoryTree } = require("../utils/categoryTreeCache");
 
 // Populated attribute ke saath `translations` zaroori — attribute ka `name`
 // translate hota hai aur options ke labels `values[].label_translations` me
@@ -93,17 +100,6 @@ const resolveCreatorInfo = async (rawId) => {
     return null;
   } catch (_) {
     return null;
-  }
-};
-
-// ❌ REMOVED: getTenantId helper function
-
-const emitSocketEvent = (event, data) => {
-  try {
-    const io = getIO();
-    if (io) io.emit(event, data);
-  } catch (error) {
-    log.warn(`Socket emit failed for ${event}:`, error.message);
   }
 };
 
@@ -294,8 +290,6 @@ const assertValidParent = async ({ categoryId, parentId }) => {
 // categories hain, to ye category root (Parent = None) honi chahiye. Kisi aur
 // category ka child assign karna allowed nahi.
 // (Hardcoded nahi — ye rule har existing category par apply hota hai.)
-const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 const assertNameForcesRootParent = async ({ name, parentId, categoryId = null }) => {
   // ✅ UPDATED: Parent None (ya missing) hone par bhi check hota hai — taake
   // frontend bypass karke bhi koi existing Parent Category ke naam par nayi
@@ -304,7 +298,7 @@ const assertNameForcesRootParent = async ({ name, parentId, categoryId = null })
   if (!trimmedName) return;
 
   const query = {
-    name: { $regex: `^${escapeRegExp(trimmedName)}$`, $options: "i" },
+    name: { $regex: `^${escapeRegex(trimmedName)}$`, $options: "i" },
     is_deleted: false,
   };
   // Edit mein khud ko exclude karo (same name wali category = ye wali category)
@@ -424,7 +418,8 @@ const getCategoryAttributesHierarchy = async (categoryId) => {
 
 const getNextCode = async (req, res) => {
   try {
-    const nextCode = await getNextCategoryCode();
+    // Preview only — createCategory calls getNextCategoryCode() when assigning.
+    const nextCode = await peekNextCategoryCode();
     res.status(200).json({ success: true, nextCode });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -433,7 +428,6 @@ const getNextCode = async (req, res) => {
 
 const createCategory = async (req, res) => {
   try {
-    // ❌ REMOVED: const tenantId = getTenantId(req);
 
     const {
       name,
@@ -472,11 +466,11 @@ const createCategory = async (req, res) => {
     }
 
     const category = await Category.create({
-      // tenant_id: tenantId, //  REMOVED
       category_code: categoryCode,
       name: name.trim(),
       description: description.trim(),
       parent_category_id: normalizeObjectId(parent_category_id),
+      ancestors: await computeAncestors(Category, normalizeObjectId(parent_category_id)), // §4.4
       category_type: String(category_type || "").trim(),
       image_url: image_url.trim(),
       sort_order,
@@ -493,19 +487,10 @@ const createCategory = async (req, res) => {
     const performerId = req.user?._id || null;
     const io = req.io || getIO();
 
-    await pushGlobalActivity(io, {
-      action: `${performerName} created category "${category.name}"`,
-      category: "Category Management",
-      performedBy: performerId,
-      performedByName: performerName,
-      details: {
-        categoryCode: category.category_code,
-        categoryName: category.name,
-        parentCategoryId: category.parent_category_id,
-      },
-    }, performerId);
+
 
     emitSocketEvent("categoryCreated", category.toObject());
+    invalidateCategoryTree(req.store?._id);
 
     return res.status(201).json({ success: true, message: "Category created successfully", data: category });
   } catch (error) {
@@ -516,16 +501,14 @@ const createCategory = async (req, res) => {
 
 const getCategories = async (req, res) => {
   try {
-    // ❌ REMOVED: const tenantId = getTenantId(req);
 
-    // ✅ FIX: Fetch all categories globally
+    const { legacyCap } = require("../utils/legacyListCap");
     const categories = await Category.find({ is_deleted: false })
-      .select("-__v")
+      .select("-__v -createdby -updatedby")
       .populate("parent_category_id", "name category_code translations")
       .populate("attributes.attribute_id", ATTRIBUTE_POPULATE_SELECT)
-      .populate("createdby", "name email")
-      .populate("updatedby", "name email")
       .sort({ sort_order: 1, created_at: -1 })
+      .limit(legacyCap(req.query.limit, 200))
       .lean();
 
     return res.status(200).json({ success: true, data: categories });
@@ -587,9 +570,10 @@ const updateCategory = async (req, res) => {
       return res.status(404).json({ success: false, message: "Category not found" });
     }
 
-    const updateData = { ...req.body };
+    const updateData = withoutProtected(req.body);
 
     delete updateData._id;
+    delete updateData.ancestors; // sirf server maintain karta hai (§4.4)
     delete updateData.created_at;
     delete updateData.createdby;
     delete updateData.updatedby;
@@ -609,6 +593,7 @@ const updateCategory = async (req, res) => {
     const nameChanged =
       String(effectiveName || "").trim() !== String(existingCategory.name || "").trim();
 
+    let nextAncestors = null; // parent badalne par hi set hota hai (§4.4)
     if (parentProvided) {
       const nextParentId = req.body.parent_category_id || null;
       const currentParentId = existingCategory.parent_category_id
@@ -633,6 +618,7 @@ const updateCategory = async (req, res) => {
           categoryId: existingCategory._id,
           parentId: nextParentId,
         });
+        nextAncestors = await computeAncestors(Category, normalizeObjectId(nextParentId));
       }
 
       updateData.parent_category_id = normalizeObjectId(nextParentId);
@@ -690,21 +676,28 @@ const updateCategory = async (req, res) => {
 
     // Only set updatedby when there are actual changes
     updateData.updatedby = req.user?._id || null;
+    if (nextAncestors) updateData.ancestors = nextAncestors;
 
     const updatedCategory = await Category.findByIdAndUpdate(
       req.params.id,
       { $set: updateData },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!updatedCategory) {
       return res.status(404).json({ success: false, message: "Category not found" });
     }
 
+    // Parent badla to descendants ki ancestors bhi dobara set karo
+    if (nextAncestors) {
+      await rebuildDescendantAncestors(Category, updatedCategory._id, nextAncestors);
+    }
+
     // 🌍 English change → hash badla → translation dobara generate hogi
     queueTranslationSync(Category, updatedCategory._id);
 
     emitSocketEvent("categoryUpdated", updatedCategory.toObject());
+    invalidateCategoryTree(req.store?._id);
 
     return res.status(200).json({
       success: true,
@@ -720,7 +713,6 @@ const updateCategory = async (req, res) => {
 // ... (baaki functions same rahenge)
 const getCategoryAttributes = async (req, res) => {
   try {
-    // ❌ REMOVED: const tenantId = getTenantId(req);
     
     // ✅ FIX: Get attributes globally
     const locale = getRequestedLocale(req.query.locale);
@@ -758,7 +750,6 @@ const getCategoryAttributesHierarchical = async (req, res) => {
 
 const assignCategoryAttributes = async (req, res) => {
   try {
-    // ❌ REMOVED: const tenantId = getTenantId(req);
 
     // ✅ FIX: Find by ID globally
     const category = await Category.findOne({
@@ -790,13 +781,7 @@ const assignCategoryAttributes = async (req, res) => {
       attributes,
     });
 
-    await pushGlobalActivity(io, {
-      action: `Admin updated attributes for category "${category.name}"`,
-      category: "Category Management",
-      performedBy: req.user?._id || null,
-      performedByName: req.user?.name || "Admin",
-      details: { categoryId: category._id, attributeCount: attributes.length },
-    }, req.user?._id || null);
+
 
     return res.status(200).json({ success: true, message: "Category attributes updated successfully", data: attributes });
   } catch (error) {
@@ -806,7 +791,6 @@ const assignCategoryAttributes = async (req, res) => {
 
 const deleteCategory = async (req, res) => {
   try {
-    // ❌ REMOVED: const tenantId = getTenantId(req);
 
     // ✅ FIX: Find by ID globally
     const category = await Category.findOne({
@@ -828,6 +812,15 @@ const deleteCategory = async (req, res) => {
       return res.status(409).json({ success: false, message: "Move or delete child categories first" });
     }
 
+    // ✅ Products abhi is category me hon to delete block (§3.7)
+    const inUse = await countProductsUsingCategory(category._id);
+    if (inUse > 0) {
+      return res.status(409).json({
+        success: false,
+        message: `Category is used by ${inUse} product(s). Reassign them first.`,
+      });
+    }
+
     category.is_deleted = true;
     category.deleted_at = new Date();
     category.deletedby = req.user?._id || null;
@@ -835,6 +828,7 @@ const deleteCategory = async (req, res) => {
     await category.save();
 
     emitSocketEvent("categoryDeleted", { id: String(category._id) });
+    invalidateCategoryTree(req.store?._id);
 
     return res.status(200).json({ success: true, message: "Category deleted successfully" });
   } catch (error) {
@@ -842,7 +836,213 @@ const deleteCategory = async (req, res) => {
   }
 };
 
+// ==========================================
+// Routes se shift kiye hue handlers (§5.1) — routes file ab sirf path + middleware
+// ==========================================
+
+// ✅ PUBLIC — Bina login ke categories (User GUI ke liye)
+const getPublicCategories = async (req, res) => {
+  try {
+    // ⚠️ `is_active` filter ZAROORI hai — deactivate hui category storefront se gayab honi chahiye
+    // §4.4 Redis/memory tree cache (invalidate on create/update/delete)
+    const categories = await getCachedCategoryTree(req.store?._id, "public", () =>
+      Category.find({ is_deleted: false, is_active: true })
+        .select("name description parent_category_id category_type sort_order created_at translations")
+        .sort({ sort_order: 1, name: 1 })
+        .lean(),
+    );
+
+    res.status(200).json({ success: true, data: categories, count: categories.length });
+  } catch (error) {
+    log.error("❌ Public categories fetch error:", error.message);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch categories",
+      error: process.env.NODE_ENV !== "production" ? error.message : undefined,
+    });
+  }
+};
+
+const CATEGORY_SORT_FIELDS = {
+  code: "category_code",
+  name: "name",
+  created: "created_at",
+};
+
+// ⚠️ `translations` zaroori hain: frontend `nameOf()` / `descriptionOf()` inhi se localized value padhte hain
+const CATEGORY_LIST_SELECT =
+  "name category_code description parent_category_id category_type is_active sort_order translations";
+
+const selectedLocale = (value) => {
+  const locale = String(value || "en").trim().toLowerCase();
+  return /^[a-z]{2}$/.test(locale) ? locale : "en";
+};
+
+const categoryListItem = (category, locale) => {
+  const translatedName = locale === "en" ? "" : category.translations?.name?.[locale];
+  const translatedDescription = locale === "en" ? "" : category.translations?.description?.[locale];
+  const parentDoc = category.parent_category_id && typeof category.parent_category_id === "object"
+    ? category.parent_category_id
+    : null;
+  const parent = parentDoc ? {
+    _id: parentDoc._id,
+    name: parentDoc.name,
+    category_code: parentDoc.category_code,
+    ...(locale !== "en" && {
+      translations: {
+        name: parentDoc.translations?.name?.[locale]
+          ? { [locale]: parentDoc.translations.name[locale] }
+          : {},
+      },
+    }),
+  } : category.parent_category_id;
+  return {
+    _id: category._id,
+    name: category.name,
+    category_code: category.category_code,
+    description: category.description,
+    ...(locale !== "en" && {
+      translations: {
+        name: translatedName ? { [locale]: translatedName } : {},
+        description: translatedDescription ? { [locale]: translatedDescription } : {},
+      },
+    }),
+    parent_category_id: parent,
+    category_type: category.category_type,
+    is_active: category.is_active,
+    sort_order: category.sort_order,
+  };
+};
+
+// Parent selector ke liye compact list — paginated response me repeat nahi hoti
+const getCategoryOptions = async (req, res) => {
+  try {
+    const locale = selectedLocale(req.query.locale);
+    const categories = await getCachedCategoryTree(req.store?._id, "options", () =>
+      Category.find({ is_deleted: false })
+        .select("name category_code parent_category_id translations")
+        .sort({ sort_order: 1, name: 1 })
+        .lean(),
+    );
+    const data = categories.map((category) => ({
+      _id: category._id,
+      name: category.name,
+      category_code: category.category_code,
+      parent_category_id: category.parent_category_id,
+      ...(locale !== "en" && {
+        translations: {
+          name: category.translations?.name?.[locale]
+            ? { [locale]: category.translations.name[locale] }
+            : {},
+        },
+      }),
+    }));
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    log.error("Error fetching category options:", error);
+    return res.status(500).json({ success: false, message: "Failed to fetch category options" });
+  }
+};
+
+// Server-side pagination; bina page/limit ke purana FULL list (products page isi par depend karta hai)
+const getAdminCategories = async (req, res) => {
+  try {
+    const wantsPagination =
+      req.query.page !== undefined || req.query.limit !== undefined;
+
+    /* ---------- LEGACY: full list (attributes ke sath) ---------- */
+    if (!wantsPagination) {
+      let categories = await Category.find({ is_deleted: false })
+        .select(CATEGORY_LIST_SELECT)
+        .populate("attributes.attribute_id", ATTRIBUTE_POPULATE_SELECT)
+        .sort({ created_at: -1 })
+        .lean();
+      categories = await hydrate(categories, { field: "createdby", model: Employee, select: "name email" });
+      categories = await hydrate(categories, { field: "updatedby", model: Employee, select: "name email" });
+
+      return res.status(200).json({ success: true, data: categories, count: categories.length });
+    }
+
+    /* ---------- SERVER SIDE PAGINATION ---------- */
+    const requestedPage = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const locale = selectedLocale(req.query.locale);
+
+    const search = String(req.query.search || "").trim();
+    const parent = String(req.query.parent || "all").trim().toLowerCase();
+
+    const filter = { is_deleted: false };
+
+    // Search: category name ya category code
+    if (search) {
+      const rx = new RegExp(escapeRegex(search), "i");
+      filter.$or = [{ name: rx }, { category_code: rx }];
+    }
+
+    // Parent filter — root (koi parent nahi) / child (parent mojood)
+    if (parent === "root") filter.parent_category_id = null;
+    else if (parent === "child") filter.parent_category_id = { $ne: null };
+
+    // Sorting bhi server par
+    const sortKeyRaw = String(req.query.sort || "").trim();
+    const hasSort = Boolean(CATEGORY_SORT_FIELDS[sortKeyRaw]);
+    const sortField = hasSort ? CATEGORY_SORT_FIELDS[sortKeyRaw] : "created_at";
+    const rawOrder = String(req.query.order || "").trim().toLowerCase();
+    const sortOrder = hasSort
+      ? (rawOrder === "desc" ? -1 : 1)
+      : (rawOrder === "asc" ? 1 : -1);
+
+    const activeFilter = { is_deleted: false };
+    const total = await Category.countDocuments(filter);
+    const pages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(requestedPage, pages);
+
+    const [items, totalCategories, rootCategories, withAttributes] = await Promise.all([
+      Category.find(filter)
+        .select(CATEGORY_LIST_SELECT)
+        .populate("parent_category_id", "name category_code translations")
+        .sort({ [sortField]: sortOrder, _id: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Category.countDocuments(activeFilter),
+      Category.countDocuments({ ...activeFilter, parent_category_id: null }),
+      Category.countDocuments({ ...activeFilter, "attributes.0": { $exists: true } }),
+    ]);
+    const pageItems = items.map((item) => categoryListItem(item, locale));
+
+    res.status(200).json({
+      success: true,
+      data: pageItems,
+      counts: {
+        total: totalCategories,
+        root: rootCategories,
+        child: Math.max(0, totalCategories - rootCategories),
+        withAttributes,
+      },
+      pagination: {
+        total,
+        page,
+        limit,
+        pages,
+        hasNext: page < pages,
+        hasPrev: page > 1,
+      },
+    });
+  } catch (error) {
+    log.error("Error fetching admin categories:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch category tree",
+      error: process.env.NODE_ENV !== "production" ? error.message : undefined,
+    });
+  }
+};
+
 module.exports = {
+  getPublicCategories,
+  getCategoryOptions,
+  getAdminCategories,
   getNextCode,
   createCategory,
   getCategories,

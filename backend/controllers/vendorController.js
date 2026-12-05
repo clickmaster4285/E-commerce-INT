@@ -1,11 +1,15 @@
+const { statusCounts, sumCounts, facetCounts } = require("../utils/statusCounts"); // status tabs ke liye ek aggregate (§4.3)
 const Vendor = require("../models/Vendor");
+const { nextSeq, peekSeq, formatNumber, maxNumericSuffix } = require("../utils/counter"); // atomic per-store numbers
 const PurchaseOrder = require("../models/PurchaseOrder");
 const PurchasePayment = require("../models/PurchasePayment");
 const { getIO } = require("../utils/socket");
-const { pushGlobalActivity } = require("../utils/activityHelper");
 const { auditEvent, diffFields } = require("../utils/auditHistory");
-
-const escapeRegex = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const { withoutProtected } = require("../utils/sanitizeBody");
+// Balances sirf PO / payment flow se badalte hain — client body se kabhi nahi
+const VENDOR_PROTECTED = ["total_purchased", "total_paid", "balance_payable"];
+const { escapeRegex } = require("../utils/escapeRegex");
+const { aggregateVendorBalances } = require("../utils/vendorBalance");
 
 // ==========================================
 // 🌐 LOCALE + SLIM HELPERS — admin vendors (brand/banner/orders ka exact pattern)
@@ -45,7 +49,7 @@ const frontVendorFields = (vendor) => ({
   ...(vendor.country && { country: vendor.country }),
   ...(vendor.zip_code && { zip_code: vendor.zip_code }),
   ...(vendor.tax_id && { tax_id: vendor.tax_id }),
-  ...(vendor.bank_details && { bank_details: vendor.bank_details }),
+  // bank_details only on detail endpoint (§9.3)
   ...(vendor.lead_time_days !== undefined && { lead_time_days: vendor.lead_time_days }),
   ...(vendor.rating !== undefined && { rating: vendor.rating }),
   is_active: vendor.is_active,
@@ -66,19 +70,14 @@ const VENDOR_SORT_FIELDS = {
   created: "created_at",
 };
 
-const generateNextVendorCode = async () => {
-  const vendors = await Vendor.find({ vendor_code: { $regex: /^VND-\d+$/ } }).select("vendor_code").lean();
-  let max = 0;
-  for (const v of vendors) {
-    const n = parseInt(String(v.vendor_code).split("-")[1], 10);
-    if (Number.isFinite(n) && n > max) max = n;
-  }
-  return `VND-${String(max + 1).padStart(5, "0")}`;
-};
+// Atomic counter; preview (next-code endpoint) number consume nahi karta
+const vendorSeed = () => maxNumericSuffix(Vendor, "vendor_code", /^VND-d+$/);
+const generateNextVendorCode = async () => formatNumber("VND-", await nextSeq("vendor", { seed: vendorSeed }), 5);
+const previewNextVendorCode = async () => formatNumber("VND-", await peekSeq("vendor", { seed: vendorSeed }), 5);
 
 const getNextVendorCode = async (req, res) => {
   try {
-    res.status(200).json({ success: true, data: { nextCode: await generateNextVendorCode() } });
+    res.status(200).json({ success: true, data: { nextCode: await previewNextVendorCode() } });
   } catch (e) { res.status(400).json({ success: false, message: e.message }); }
 };
 
@@ -89,9 +88,9 @@ const createVendor = async (req, res) => {
       const dup = await Vendor.findOne({ vendor_code: code, is_deleted: false });
       if (dup) return res.status(400).json({ success: false, message: "Active vendor with this code already exists" });
     }
-    const vendor = await Vendor.create({ ...req.body, vendor_code: code, createdby: req.user?._id || null, activity: [auditEvent(req, "created", [{ field: "Vendor", before: "—", after: String(req.body?.name || "").trim() }])] });
+    const vendor = await Vendor.create({ ...withoutProtected(req.body, VENDOR_PROTECTED), vendor_code: code, createdby: req.user?._id || null, activity: [auditEvent(req, "created", [{ field: "Vendor", before: "—", after: String(req.body?.name || "").trim() }])] });
     const io = req.io || getIO();
-    await pushGlobalActivity(io, { action: `${req.user?.name || "Admin"} created vendor "${vendor.name}"`, category: "Vendor Management", performedBy: req.user?._id || null, performedByName: req.user?.name || "Admin", details: { vendorId: vendor._id, vendor_code: code } }, req.user?._id || null).catch(() => {});
+
     try { io.emit("vendorCreated", vendor.toObject()); } catch {}
     res.status(201).json({ success: true, message: "Vendor created successfully", data: vendor });
   } catch (e) {
@@ -105,7 +104,12 @@ const getVendorsAdmin = async (req, res) => {
     if (req.query.page === undefined && req.query.limit === undefined) {
       // ---- LEGACY MODE (no page/limit) -> exact old behavior ----
       // (purchase-orders pages vendor dropdown isi par depend karte hain)
-      const vendors = await Vendor.find({ is_deleted: false }).select("-activity").sort({ created_at: -1 }).lean();
+      const { legacyCap } = require("../utils/legacyListCap");
+      const vendors = await Vendor.find({ is_deleted: false })
+        .select("-activity -bank_details")
+        .sort({ created_at: -1 })
+        .limit(legacyCap(0, 100))
+        .lean();
       return res.status(200).json({ success: true, data: vendors });
     }
     // ---- SERVER SIDE PAGINATION (brand admin list ka exact pattern) ----
@@ -128,18 +132,19 @@ const getVendorsAdmin = async (req, res) => {
     const rawOrder = String(req.query.order || "").trim().toLowerCase();
     const sortOrder = hasSort ? (rawOrder === "asc" ? 1 : -1) : -1;
 
-    const purchaseTotalAgg = await Vendor.aggregate([
-      { $match: { is_deleted: false } },
-      { $group: { _id: null, sum: { $sum: "$total_purchased" } } },
-    ]);
-
-    const [total, vendors, totalAll, activeCount, cities] = await Promise.all([
+    // ✅ total/active + purchase sum ek hi $group mein (pehle 2 count + 1 aggregate) (§4.3)
+    const [total, vendors, statRows, cities] = await Promise.all([
       Vendor.countDocuments(filter),
       Vendor.find(filter).sort({ [sortField]: sortOrder, _id: 1 }).skip((page - 1) * limit).limit(limit).lean(),
-      Vendor.countDocuments({ is_deleted: false }),
-      Vendor.countDocuments({ is_deleted: false, is_active: true }),
+      Vendor.aggregate([
+        { $match: { is_deleted: false } },
+        { $group: { _id: "$is_active", n: { $sum: 1 }, sum: { $sum: "$total_purchased" } } },
+      ]),
       Vendor.distinct("city", { is_deleted: false }),
     ]);
+    const totalAll = statRows.reduce((a, r) => a + r.n, 0);
+    const activeCount = statRows.filter((r) => r._id === true).reduce((a, r) => a + r.n, 0);
+    const purchaseTotalAgg = [{ sum: statRows.reduce((a, r) => a + (r.sum || 0), 0) }];
     const pages = Math.max(1, Math.ceil(total / limit));
     const safePage = Math.min(page, pages);
 
@@ -208,10 +213,19 @@ const getVendorWithPOs = async (req, res) => {
       .populate("updatedby", "name email")
       .lean();
     if (!vendor) return res.status(404).json({ success: false, message: "Vendor not found" });
-    const pos = await PurchaseOrder.find({ vendor_id: vendor._id, is_deleted: { $ne: true } }).sort({ created_at: -1 }).limit(100).lean();
-    const payments = await PurchasePayment.find({ vendor_id: vendor._id }).lean();
-    const totalPurchased = pos.reduce((s, p) => s + (Number(p.total) || 0), 0);
-    const totalPaid = payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const pos = await PurchaseOrder.find({ vendor_id: vendor._id, is_deleted: { $ne: true } })
+      .select("po_number created_at total paid_amount status items._id activity receivings.invoice_no receivings.received_by_name receivings.received_at receivings.items.qty createdby")
+      .populate("createdby", "name")
+      .sort({ created_at: -1 })
+      .limit(50)
+      .lean();
+    const payments = await PurchasePayment.find({ vendor_id: vendor._id })
+      .select("amount method reference note po_id created_at")
+      .sort({ created_at: -1 })
+      .limit(100)
+      .lean();
+    const { total_purchased: totalPurchased, total_paid: totalPaid, balance_payable: balancePayable } =
+      await aggregateVendorBalances(vendor._id);
 
     // ✅ Internals bahar — sirf front + audit + activity (timeline tab isi se chalta hai)
     const { translation_source, translation_status, deletedby, deleted_at, is_deleted, activity, createdby, updatedby, ...frontOnly } = vendor;
@@ -239,7 +253,7 @@ const getVendorWithPOs = async (req, res) => {
       ...(p.createdby && typeof p.createdby === "object"
         ? { createdby: { _id: p.createdby._id, name: p.createdby.name } }
         : {}),
-      activity: p.activity || [],
+      activity: (p.activity || []).slice(0, 20),
       receivings: (p.receivings || []).map((r) => ({
         invoice_no: r.invoice_no,
         received_by_name: r.received_by_name,
@@ -254,8 +268,22 @@ const getVendorWithPOs = async (req, res) => {
         ...responseVendor,
         total_purchased: totalPurchased,
         total_paid: totalPaid,
-        balance_payable: Math.max(0, totalPurchased - totalPaid),
+        balance_payable: balancePayable,
         purchaseOrders: pos.map(slimPurchaseOrder),
+        payments: (() => {
+          const poNumberById = new Map(pos.map((p) => [String(p._id), p.po_number || ""]));
+          return payments.map((pay) => ({
+            _id: pay._id,
+            amount: pay.amount,
+            method: pay.method,
+            reference: pay.reference,
+            note: pay.note,
+            po_id: pay.po_id,
+            po_number: poNumberById.get(String(pay.po_id)) || "",
+            paid_at: pay.created_at,
+            created_at: pay.created_at,
+          }));
+        })(),
       },
     });
   } catch (e) { res.status(400).json({ success: false, message: e.message }); }
@@ -265,12 +293,12 @@ const updateVendor = async (req, res) => {
   try {
     const existing = await Vendor.findOne({ _id: req.params.id, is_deleted: false });
     if (!existing) return res.status(404).json({ success: false, message: "Vendor not found" });
-    const update = { ...req.body, updatedby: req.user?._id || null };
+    const update = { ...withoutProtected(req.body, VENDOR_PROTECTED), updatedby: req.user?._id || null };
     if (!String(req.body?.vendor_code || "").trim()) update.vendor_code = existing.vendor_code;
     const fields = ["vendor_code", "name", "company_name", "contact_person", "email", "phone", "whatsapp", "address", "city", "state", "country", "zip_code", "tax_id", "bank_details", "lead_time_days", "rating", "is_active"];
     const changes = diffFields(existing.toObject(), { ...existing.toObject(), ...update }, fields.map((key) => [key, key.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase())]));
     if (changes.length) update.activity = [...(existing.activity || []), auditEvent(req, "updated", changes)];
-    const vendor = await Vendor.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
+    const vendor = await Vendor.findByIdAndUpdate(req.params.id, update, { returnDocument: "after", runValidators: true });
     try { (req.io || getIO()).emit("vendorUpdated", vendor.toObject()); } catch {}
     res.status(200).json({ success: true, message: "Vendor updated", data: vendor });
   } catch (e) {
@@ -299,4 +327,29 @@ const restoreVendor = async (req, res) => {
   } catch (e) { res.status(400).json({ success: false, message: e.message }); }
 };
 
-module.exports = { getNextVendorCode, createVendor, getVendorsAdmin, getVendorById, getVendorWithPOs, updateVendor, deleteVendor, restoreVendor };
+// GET /vendors/options — PO/invoice dropdowns (§9.3)
+const getVendorOptions = async (req, res) => {
+  try {
+    const { legacyCap } = require("../utils/legacyListCap");
+    const search = String(req.query.search || "").trim();
+    const limit = legacyCap(req.query.limit, 20);
+    const filter = { is_deleted: false, is_active: { $ne: false } };
+    if (search) {
+      const rx = new RegExp(escapeRegex(search), "i");
+      filter.$or = [{ name: rx }, { vendor_code: rx }, { company_name: rx }];
+    }
+    const vendors = await Vendor.find(filter)
+      .select("_id name vendor_code")
+      .sort({ name: 1 })
+      .limit(limit)
+      .lean();
+    return res.status(200).json({ success: true, data: vendors });
+  } catch (e) {
+    return res.status(500).json({ success: false, message: e.message });
+  }
+};
+
+module.exports = {
+  getNextVendorCode, createVendor, getVendorsAdmin, getVendorOptions,
+  getVendorById, getVendorWithPOs, updateVendor, deleteVendor, restoreVendor,
+};

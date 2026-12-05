@@ -1,12 +1,22 @@
+const { statusCounts, sumCounts, facetCounts } = require("../utils/statusCounts"); // status tabs ke liye ek aggregate (§4.3)
 const mongoose = require("mongoose");
 const Invoice = require("../models/Invoice");
+const { nextSeq, peekSeq, ensureSeeded, formatNumber, maxNumericSuffix } = require("../utils/counter"); // atomic per-store numbers
+const { withTx, TxAbort } = require("../utils/tx"); // stock + invoice ek transaction
 const Customer = require("../models/Customer");
 const Variant = require("../models/Variant");
 const { calculateReturnLine, capReturnLines, calculateReturnSettlement, getOriginalInvoiceTotal } = require("../utils/invoiceReturnMath");
 const StockHistory = require("../models/StockHistory");
 const { getInvoiceStockAdjustments } = require("../utils/invoiceStockAdjustments");
+const stock = require("../services/stock");
+const payments = require("../services/payments");
+const SaleReturn = require("../models/SaleReturn");
+const { toMinor } = require("../utils/money");
+const { normalizeMethod: normalizePayMethod } = require("../config/paymentMethods");
 
-const round = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+const { roundMoney: round } = require("../utils/roundMoney");
+const { escapeRegex } = require("../utils/escapeRegex");
+const { keysetFilter, encodeCursor } = require("../utils/keysetPaginate");
 const actorName = (req) => String(req.user?.name || req.user?.username || req.user?.email || "Administrator").trim();
 const auditValue = (value) => String(value ?? "")
   .replace(/<br\s*\/?>/gi, "\n")
@@ -102,11 +112,10 @@ const compareInvoice = (current, next) => {
   ].forEach(([field, before, after]) => add("field", field, before, after));
   return changes;
 };
-const nextInvoiceNumber = async () => {
-  const existing = await Invoice.find({ invoice_number: /^INV-(?:\d{4}-)?\d+$/ }).select("invoice_number").lean();
-  const max = existing.reduce((highest, item) => Math.max(highest, Number(item.invoice_number.split("-").at(-1)) || 0), 0);
-  return `INV-${String(max + 1).padStart(4, "0")}`;
-};
+// Atomic counter (pehle poori collection scan + max → concurrent par duplicate)
+const invoiceSeed = () => maxNumericSuffix(Invoice, "invoice_number", /^INV-(?:d{4}-)?d+$/);
+const nextInvoiceNumber = async () => formatNumber("INV-", await nextSeq("invoice", { seed: invoiceSeed }), 4);
+const previewInvoiceNumber = async () => formatNumber("INV-", await peekSeq("invoice", { seed: invoiceSeed }), 4);
 
 const buildInvoice = (body = {}) => {
   const customerName = String(body.customer_name || "").trim();
@@ -193,7 +202,7 @@ exports.listInvoices = async (req, res) => {
     const filter = { is_deleted: false };
     const search = String(req.query.search || "").trim();
     if (search) {
-      const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const regex = new RegExp(escapeRegex(search), "i");
       filter.$or = [
         { invoice_number: regex },
         { customer_name: regex },
@@ -222,10 +231,11 @@ exports.listInvoices = async (req, res) => {
       if (req.query.dateTo) filter.invoice_date.$lte = new Date(`${req.query.dateTo}T23:59:59.999Z`);
     }
 
-    const listFields = "_id invoice_number customer_name customer_phone invoice_date due_date total status sent_at amount_paid remaining_balance translations translation_source translation_status";
-    // Keep legacy full-list behavior for any non-paginated callers.
+    const listFields = "_id invoice_number customer_name customer_phone invoice_date due_date total status sent_at amount_paid remaining_balance translations";
+    // Legacy full-list for non-paginated callers — hard-capped + same filter (§4.5)
     if (req.query.page === undefined) {
-      const invoices = (await Invoice.find({ is_deleted: false }).select("-activity").sort({ created_at: -1 }).lean())
+      const { legacyCap } = require("../utils/legacyListCap");
+      const invoices = (await Invoice.find(filter).select(listFields).sort({ created_at: -1 }).limit(legacyCap(0, 50)).lean())
         .map((invoice) => ({ ...invoice, original_total: getOriginalInvoiceTotal(invoice) }));
       return res.json({ success: true, data: invoices });
     }
@@ -238,13 +248,25 @@ exports.listInvoices = async (req, res) => {
     const page = Math.min(requestedPage, pages);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const [invoices, total, paid, unpaid, overdue] = await Promise.all([
-      Invoice.find(filter).select(listFields).sort({ created_at: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-      Invoice.countDocuments({ is_deleted: false }),
-      Invoice.countDocuments({ is_deleted: false, status: "Paid" }),
-      Invoice.countDocuments({ is_deleted: false, status: "Unpaid", due_date: { $gte: today } }),
-      Invoice.countDocuments({ is_deleted: false, status: { $in: ["Unpaid", "Partially Paid"] }, due_date: { $lt: today } }),
+    // ✅ 4 countDocuments ki jagah ek $facet (§4.3)
+    // §4.4 keyset: ?cursor= on created_at desc (page/skip remains)
+    const cursorFilter = keysetFilter(req.query.cursor, "created_at");
+    const findFilter = cursorFilter ? { $and: [filter, cursorFilter] } : filter;
+    const [invoices, statCounts] = await Promise.all([
+      Invoice.find(findFilter)
+        .select(listFields)
+        .sort({ created_at: -1, _id: -1 })
+        .skip(cursorFilter ? 0 : (page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      facetCounts(Invoice, {
+        total: {},
+        paid: { status: "Paid" },
+        unpaid: { status: "Unpaid", due_date: { $gte: today } },
+        overdue: { status: { $in: ["Unpaid", "Partially Paid"] }, due_date: { $lt: today } },
+      }, { match: { is_deleted: false } }),
     ]);
+    const { total, paid, unpaid, overdue } = statCounts;
     const locale = String(req.query.locale || "en").toLowerCase();
     const localizedInvoices = invoices.map((invoice) => {
       const values = invoice.translations?.customer_name;
@@ -254,16 +276,17 @@ exports.listInvoices = async (req, res) => {
     return res.json({
       success: true,
       data: localizedInvoices,
+      nextCursor: invoices.length === limit ? encodeCursor(invoices[invoices.length - 1], "created_at") : null,
       stats: { total, paid, unpaid, overdue },
       pagination: { total: filteredTotal, page, limit, pages, hasNext: page < pages, hasPrev: page > 1 },
     });
-  } catch (error) { res.status(500).json({ success: false, message: error.message }); }
+  } catch (error) { (require("../utils/logger").error({ err: error }, "invoiceController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." })); }
 };
 
 exports.getNextInvoiceNumber = async (_req, res) => {
   try {
-    res.json({ success: true, data: { invoice_number: await nextInvoiceNumber() } });
-  } catch (error) { res.status(500).json({ success: false, message: error.message }); }
+    res.json({ success: true, data: { invoice_number: await previewInvoiceNumber() } });
+  } catch (error) { (require("../utils/logger").error({ err: error }, "invoiceController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." })); }
 };
 
 exports.getInvoice = async (req, res) => {
@@ -283,7 +306,22 @@ exports.getInvoice = async (req, res) => {
 exports.createInvoice = async (req, res) => {
   const deductedStock = [];
   try {
+    const blocked = await require("../utils/planLimits").assertWithinLimit("invoices");
+    if (blocked) return res.status(blocked.status).json({ success: false, code: blocked.code || "PLAN_LIMIT_REACHED", kind: "invoices", message: blocked.message });
     const data = buildInvoice(req.body);
+    // DocumentTemplate defaults when body left blank (§3.10)
+    if (!data.terms || !data.bank_details || !Object.keys(data.pdf_design || {}).length) {
+      try {
+        const tpl = await require("../services/documentTemplates").getDefaultTemplate("invoice");
+        if (tpl) {
+          if (!data.terms) data.terms = tpl.terms || "";
+          if (!data.bank_details) data.bank_details = tpl.bank_details || "";
+          if (!Object.keys(data.pdf_design || {}).length) data.pdf_design = tpl.pdf_design || {};
+          data.template_id = tpl._id;
+          data.template_version = tpl.version;
+        }
+      } catch { /* template optional */ }
+    }
     if (!data.customer_id) return res.status(400).json({ success: false, message: "Select a valid customer" });
     const customer = await Customer.findOne({ _id: data.customer_id, is_deleted: { $ne: true } }).select("name email phone address").lean();
     if (!customer) return res.status(400).json({ success: false, message: "Selected customer was not found" });
@@ -298,59 +336,58 @@ exports.createInvoice = async (req, res) => {
       quantitiesByVariant.set(key, { product_id: item.product_id, quantity: (existing?.quantity || 0) + item.quantity, name: item.name });
     }
 
-    for (const [variantId, entry] of quantitiesByVariant) {
-      const variant = await Variant.findOneAndUpdate(
-        { _id: variantId, product_id: entry.product_id, quantity: { $gte: entry.quantity }, status: "active" },
-        { $inc: { quantity: -entry.quantity } },
-        { new: true, select: "_id quantity product_id" },
-      );
-      if (!variant) {
-        const current = await Variant.findOne({ _id: variantId, product_id: entry.product_id }).select("quantity").lean();
-        if (!current) throw new Error(`Variant for "${entry.name}" was not found`);
-        throw new Error(`Insufficient stock for "${entry.name}" (available: ${current.quantity || 0})`);
-      }
-      deductedStock.push({ variant_id: variant._id, quantity: entry.quantity });
-    }
-
-    const total = data.total;
-    let invoice;
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      try {
-        invoice = await Invoice.create({
-          ...data,
-          invoice_number: await nextInvoiceNumber(),
-          status: "Unpaid",
-          amount_paid: 0,
-          remaining_balance: total,
-          createdby: req.user?._id || null,
-          activity: [invoiceActivity(req, "created", data.items.map((item) => ({
-            action: "added", field: "item", product_name: item.name, sku: item.sku || "", from_quantity: 0, to_quantity: item.quantity,
-          })))],
+    await ensureSeeded("invoice", { seed: invoiceSeed });
+    const { result: invoice } = await withTx(async () => {
+      deductedStock.length = 0; // driver retry par reset
+      for (const [variantId, entry] of quantitiesByVariant) {
+        const exists = await Variant.findOne({ _id: variantId, product_id: entry.product_id, status: "active" })
+          .select("_id quantity")
+          .lean();
+        if (!exists) throw new TxAbort(400, { success: false, message: `Variant for "${entry.name}" was not found` });
+        const result = await stock.adjust({
+          variant_id: variantId,
+          qty_delta: -entry.quantity,
+          kind: "sale",
+          ref_type: "invoice",
+          reason: "invoice create",
+          explanation: `Invoice line ${entry.name}`,
         });
-        break;
-      } catch (error) { if (error.code !== 11000 || attempt === 4) throw error; }
-    }
+        if (!result.ok) {
+          throw new TxAbort(400, {
+            success: false,
+            message: `Insufficient stock for "${entry.name}" (available: ${exists.quantity || 0})`,
+          });
+        }
+        deductedStock.push({ variant_id: variantId, quantity: entry.quantity });
+      }
+
+      const [created] = await Invoice.create([{
+        ...data,
+        invoice_number: await nextInvoiceNumber(),
+        status: "Unpaid",
+        amount_paid: 0,
+        remaining_balance: data.total,
+        createdby: req.user?._id || null,
+        activity: [invoiceActivity(req, "created", data.items.map((item) => ({
+          action: "added", field: "item", product_name: item.name, sku: item.sku || "", from_quantity: 0, to_quantity: item.quantity,
+        })))],
+      }]);
+      return created;
+    });
+
     try {
       const io = require("../utils/socket").getIO();
       if (io && deductedStock.length) io.emit("stockUpdated", { variants: deductedStock.map(({ variant_id, quantity }) => ({ variant_id, change: -quantity })), source: "invoice_created" });
     } catch (socketError) {}
     res.status(201).json({ success: true, data: invoice });
   } catch (error) {
-    await Promise.all(deductedStock.map(({ variant_id, quantity }) => Variant.updateOne({ _id: variant_id }, { $inc: { quantity } }).catch(() => null)));
+    if (error instanceof TxAbort) return res.status(error.status).json(error.body);
     res.status(400).json({ success: false, message: error.message });
   }
 };
 
 exports.updateInvoice = async (req, res) => {
   const stockChanges = [];
-  const rollbackStock = async () => {
-    let failed = false;
-    for (const change of [...stockChanges].reverse()) {
-      await Variant.updateOne({ _id: change.variant_id }, { $inc: { quantity: -change.stockChange } }).catch(() => { failed = true; });
-    }
-    stockChanges.length = 0;
-    return failed;
-  };
   try {
     const current = await Invoice.findOne({ _id: req.params.id, is_deleted: false });
     if (!current) return res.status(404).json({ success: false, message: "Invoice not found" });
@@ -371,32 +408,6 @@ exports.updateInvoice = async (req, res) => {
     }
 
     const adjustments = getInvoiceStockAdjustments(current.items, data.items);
-    for (const adjustment of adjustments) {
-      const product_id = productByVariant.get(adjustment.variant_id);
-      let updatedVariant;
-      if (adjustment.quantity > 0) {
-        updatedVariant = await Variant.findOneAndUpdate(
-          { _id: adjustment.variant_id, product_id, quantity: { $gte: adjustment.quantity }, status: "active" },
-          { $inc: { quantity: -adjustment.quantity } },
-          { new: true, select: "_id quantity product_id" },
-        );
-        if (!updatedVariant) {
-          const existing = await Variant.findOne({ _id: adjustment.variant_id, product_id }).select("quantity").lean();
-          if (!existing) throw new Error("An invoice variant was not found");
-          throw new Error(`Insufficient stock for the updated invoice (available: ${existing.quantity || 0})`);
-        }
-        stockChanges.push({ variant_id: adjustment.variant_id, stockChange: -adjustment.quantity });
-      } else {
-        updatedVariant = await Variant.findOneAndUpdate(
-          { _id: adjustment.variant_id, product_id },
-          { $inc: { quantity: -adjustment.quantity } },
-          { new: true, select: "_id quantity product_id" },
-        );
-        if (!updatedVariant) throw new Error("An invoice variant was not found");
-        stockChanges.push({ variant_id: adjustment.variant_id, stockChange: -adjustment.quantity });
-      }
-    }
-
     const amountPaid = round(Number(current.amount_paid || 0));
     if (data.total < amountPaid) throw new Error("Invoice total cannot be lower than the amount already paid");
     const remaining = round(data.total - amountPaid);
@@ -414,23 +425,51 @@ exports.updateInvoice = async (req, res) => {
     };
     // A save with no meaningful differences should not create an empty timeline entry.
     if (changes.length) update.$push = { activity: invoiceActivity(req, "updated", changes) };
-    const updatedInvoice = await Invoice.findOneAndUpdate(
-      { _id: current._id, is_deleted: false, sent_at: null, __v: current.__v ?? 0 },
-      update,
-      { new: true, runValidators: true },
-    );
-    if (!updatedInvoice) {
-      const rollbackFailed = await rollbackStock();
-      return res.status(409).json({ success: false, message: rollbackFailed ? "Invoice changed and stock rollback needs review" : "Invoice was sent or changed while editing. Refresh and try again." });
-    }
+
+    const { result: updatedInvoice } = await withTx(async () => {
+      stockChanges.length = 0;
+      for (const adjustment of adjustments) {
+        const product_id = productByVariant.get(adjustment.variant_id);
+        const exists = await Variant.findOne({ _id: adjustment.variant_id, product_id }).select("_id quantity").lean();
+        if (!exists) throw new TxAbort(400, { success: false, message: "An invoice variant was not found" });
+        const delta = -adjustment.quantity;
+        if (!delta) continue;
+        const result = await stock.adjust({
+          variant_id: adjustment.variant_id,
+          qty_delta: delta,
+          kind: delta < 0 ? "sale" : "return",
+          ref_type: "invoice",
+          reason: "invoice update",
+          explanation: "Invoice item qty change",
+        });
+        if (!result.ok) {
+          throw new TxAbort(400, {
+            success: false,
+            message: `Insufficient stock for the updated invoice (available: ${exists.quantity || 0})`,
+          });
+        }
+        stockChanges.push({ variant_id: adjustment.variant_id, stockChange: delta });
+      }
+
+      const next = await Invoice.findOneAndUpdate(
+        { _id: current._id, is_deleted: false, sent_at: null, __v: current.__v ?? 0 },
+        update,
+        { returnDocument: "after", runValidators: true },
+      );
+      if (!next) {
+        throw new TxAbort(409, { success: false, code: "INVOICE_CHANGED", message: "Invoice was sent or changed while editing. Refresh and try again." });
+      }
+      return next;
+    });
+
     try {
       const io = require("../utils/socket").getIO();
       if (io && stockChanges.length) io.emit("stockUpdated", { variants: stockChanges.map(({ variant_id, stockChange }) => ({ variant_id, change: stockChange })), source: "invoice_updated" });
     } catch (socketError) {}
     return res.json({ success: true, data: updatedInvoice });
   } catch (error) {
-    const rollbackFailed = await rollbackStock();
-    return res.status(400).json({ success: false, message: rollbackFailed ? `${error.message}. Stock rollback needs review.` : error.message });
+    if (error instanceof TxAbort) return res.status(error.status).json(error.body);
+    return res.status(400).json({ success: false, message: error.message });
   }
 };
 
@@ -438,7 +477,9 @@ exports.recordPayment = async (req, res) => {
   try {
     const amount = Number(req.body.amount);
     const paymentDate = new Date(req.body.payment_date);
-    const method = String(req.body.payment_method || "").trim();
+    const rawMethod = String(req.body.payment_method || "").trim();
+    const { normalizeMethod, toInvoicePaymentLabel } = require("../config/paymentMethods");
+    const method = toInvoicePaymentLabel(normalizeMethod(rawMethod));
     if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ success: false, message: "Payment amount must be greater than zero" });
     if (Number.isNaN(paymentDate.getTime())) return res.status(400).json({ success: false, message: "Enter a valid payment date" });
     if (!["Cash", "Bank", "Card", "Other"].includes(method)) return res.status(400).json({ success: false, message: "Choose a valid payment method" });
@@ -454,38 +495,72 @@ exports.recordPayment = async (req, res) => {
     }
     const paymentTime = String(req.body.payment_time || "").trim();
     if (paymentTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(paymentTime)) return res.status(400).json({ success: false, message: "Enter a valid payment time" });
-    invoice.payments.push({ amount, payment_date: paymentDate, payment_time: paymentTime, payment_method: method, note: String(req.body.note || "").trim() });
-    invoice.amount_paid = paid;
-    invoice.remaining_balance = remaining;
-    invoice.status = remaining <= 0 ? "Paid" : paid > 0 ? "Partially Paid" : "Unpaid";
-    invoice.paid_at = remaining <= 0 ? paymentDate : null;
-    invoice.updatedby = req.user?._id || null;
-    invoice.activity.push(invoiceActivity(req, "payment", [{
+    // 🔒 Conditional write: sirf tab jab amount_paid abhi bhi wahi hai jo humne padha.
+    // Pehle read → check → save tha: do concurrent payments dono "remaining" check
+    // pass kar ke invoice overpay kar deti thi. Ab doosri 409 paati hai (refresh).
+    const activityEntry = invoiceActivity(req, "payment", [{
       action: "payment_recorded",
       field: "Payment",
       before: "—",
       after: `${method} · ${amount} · ${paymentDate.toISOString().slice(0, 10)}${paymentTime ? ` ${paymentTime}` : ""}${String(req.body.note || "").trim() ? ` · ${String(req.body.note).trim()}` : ""}`,
-    }, { action: "balance", field: "Remaining balance", before: priorRemaining, after: remaining }]));
-    await invoice.save();
-    res.json({ success: true, data: invoice });
+    }, { action: "balance", field: "Remaining balance", before: priorRemaining, after: remaining }]);
+    let updated;
+    try {
+      ({ result: updated } = await withTx(async () => {
+        const next = await Invoice.findOneAndUpdate(
+          { _id: invoice._id, is_deleted: false, amount_paid: invoice.amount_paid },
+          {
+            $push: {
+              payments: { amount, payment_date: paymentDate, payment_time: paymentTime, payment_method: method, note: String(req.body.note || "").trim() },
+              activity: activityEntry,
+            },
+            $set: {
+              amount_paid: paid,
+              remaining_balance: remaining,
+              status: remaining <= 0 ? "Paid" : paid > 0 ? "Partially Paid" : "Unpaid",
+              paid_at: remaining <= 0 ? paymentDate : null,
+              updatedby: req.user?._id || null,
+            },
+          },
+          { returnDocument: "after", runValidators: true },
+        );
+        if (!next) {
+          throw new TxAbort(409, {
+            success: false,
+            code: "INVOICE_CHANGED",
+            message: "Another payment was recorded at the same time. Refresh the invoice and try again.",
+          });
+        }
+        // Append-only Payment + ledger (§3.9) — dual-write with embedded payments[]
+        await payments.record({
+          direction: "in",
+          method_code: normalizePayMethod(method),
+          amount_minor: toMinor(amount),
+          status: "captured",
+          ref_type: "invoice",
+          ref_id: invoice._id,
+          party_type: "customer",
+          party_id: invoice.customer_id || null,
+          reference: String(req.body.note || invoice.invoice_number || "").trim(),
+          received_by: req.user?._id || null,
+          idempotency_key: `invoice:${invoice._id}:pay:${priorPaid}:${amount}:${paymentDate.toISOString()}`,
+        });
+        try {
+          require("../services/storeStats").bumpStoreDaily({ revenue: Number(amount) || 0 });
+        } catch (_) { /* fire-and-forget */ }
+        return next;
+      }));
+    } catch (txError) {
+      if (txError instanceof TxAbort) return res.status(txError.status).json(txError.body);
+      throw txError;
+    }
+    res.json({ success: true, data: updated });
   } catch (error) { res.status(400).json({ success: false, message: error.message }); }
 };
 
 exports.recordReturn = async (req, res) => {
   const stockChanges = [];
   let stockHistoryExplanation = "";
-  const rollbackRestock = async () => {
-    let failed = false;
-    if (stockHistoryExplanation) {
-      await StockHistory.deleteMany({ explanation: stockHistoryExplanation }).catch(() => { failed = true; });
-    }
-    for (const change of [...stockChanges].reverse()) {
-      await Variant.updateOne({ _id: change.variant_id }, { $inc: { quantity: -change.quantity } })
-        .catch(() => { failed = true; });
-    }
-    stockChanges.length = 0;
-    return failed;
-  };
   try {
     const invoice = await Invoice.findOne({ _id: req.params.id, is_deleted: false });
     if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found" });
@@ -588,32 +663,6 @@ exports.recordReturn = async (req, res) => {
         : { variant_id: variantId, product_id: invoiceItem.product_id, quantity: returnedItem.qty, name: invoiceItem.name, sku: invoiceItem.sku, title: invoiceItem.name });
     }
     stockHistoryExplanation = `Invoice return ${returnRecord.return_id} for ${invoice.invoice_number}: ${reason}`;
-    const stockHistoryRows = [];
-    for (const restore of restockByVariant.values()) {
-      const variant = await Variant.findOneAndUpdate(
-        { _id: restore.variant_id, product_id: restore.product_id },
-        { $inc: { quantity: restore.quantity } },
-        { new: true, select: "_id quantity product_id title sku" },
-      );
-      if (!variant) throw new Error(`Could not restore stock for ${restore.name}`);
-      stockChanges.push({ variant_id: variant._id, quantity: restore.quantity });
-      stockHistoryRows.push({
-        variant_id: variant._id,
-        product_id: variant.product_id,
-        product_name: restore.name,
-        sku: restore.sku || variant.sku || "",
-        variant_title: variant.title || restore.title,
-        previous_quantity: variant.quantity - restore.quantity,
-        new_quantity: variant.quantity,
-        change_quantity: restore.quantity,
-        adjustment_type: "add",
-        reason: "Invoice return",
-        explanation: stockHistoryExplanation,
-        performed_by: req.user?._id || null,
-        performed_by_name: req.user?.name || "Administrator",
-      });
-    }
-    if (stockHistoryRows.length) await StockHistory.insertMany(stockHistoryRows);
 
     const update = {
       $push: {
@@ -636,23 +685,98 @@ exports.recordReturn = async (req, res) => {
         note: `${refundPaymentMethod} refund for return ${returnRecord.return_id}`,
       };
     }
-    const updatedInvoice = await Invoice.findOneAndUpdate(
-      { _id: invoice._id, is_deleted: false, amount_paid: priorPaid, total: priorTotal, __v: invoice.__v },
-      update,
-      { new: true, runValidators: true }
-    );
-    if (!updatedInvoice) {
-      const rollbackFailed = await rollbackRestock();
-      return res.status(409).json({ success: false, message: rollbackFailed ? "Invoice changed and stock rollback needs review. Refresh stock history." : "Invoice changed while processing. Refresh and try again." });
-    }
+
+    const { result: updatedInvoice } = await withTx(async () => {
+      stockChanges.length = 0;
+      const stockHistoryRows = [];
+      for (const restore of restockByVariant.values()) {
+        const variant = await Variant.findOne({ _id: restore.variant_id, product_id: restore.product_id })
+          .select("_id quantity product_id title sku")
+          .lean();
+        if (!variant) throw new TxAbort(400, { success: false, message: `Could not restore stock for ${restore.name}` });
+        const result = await stock.adjust({
+          variant_id: restore.variant_id,
+          qty_delta: restore.quantity,
+          kind: "return",
+          ref_type: "invoice",
+          ref_id: invoice._id,
+          idempotency_key: `invoice:${invoice._id}:return:${returnRecord.return_id}:${restore.variant_id}`,
+          reason: "Invoice return",
+          explanation: stockHistoryExplanation,
+          actor: { id: req.user?._id || null, name: req.user?.name || "Administrator" },
+        });
+        if (!result.ok) throw new TxAbort(400, { success: false, message: `Could not restore stock for ${restore.name}` });
+        stockChanges.push({ variant_id: variant._id, quantity: restore.quantity });
+        stockHistoryRows.push({
+          variant_id: variant._id,
+          product_id: variant.product_id,
+          product_name: restore.name,
+          sku: restore.sku || variant.sku || "",
+          variant_title: variant.title || restore.title,
+          previous_quantity: (variant.quantity || 0),
+          new_quantity: (variant.quantity || 0) + restore.quantity,
+          change_quantity: restore.quantity,
+          adjustment_type: "add",
+          reason: "Invoice return",
+          explanation: stockHistoryExplanation,
+          performed_by: req.user?._id || null,
+          performed_by_name: req.user?.name || "Administrator",
+        });
+      }
+      if (stockHistoryRows.length) await StockHistory.insertMany(stockHistoryRows);
+
+      let refundPaymentId = null;
+      const cashMinor = toMinor(amountToRefund);
+      if (cashMinor > 0) {
+        const { payment } = await payments.record({
+          direction: "out",
+          method_code: normalizePayMethod(refundPaymentMethod),
+          amount_minor: cashMinor,
+          status: "captured",
+          ref_type: "invoice",
+          ref_id: invoice._id,
+          party_type: "customer",
+          party_id: invoice.customer_id || null,
+          reference: `Refund return ${returnRecord.return_id}`,
+          received_by: req.user?._id || null,
+          idempotency_key: `invoice:${invoice._id}:return:${returnRecord.return_id}:pay`,
+        });
+        refundPaymentId = payment?._id || null;
+      }
+
+      await SaleReturn.create([{
+        ref_type: "invoice",
+        ref_id: invoice._id,
+        lines: itemsReturned.map((item) => ({
+          line_id: item.item_id,
+          qty: item.qty,
+          amount_minor: toMinor(item.return_value),
+        })),
+        refund_payment_id: refundPaymentId,
+        method: refundMethod,
+        reason,
+        actor_id: req.user?._id || null,
+        at: new Date(),
+      }]);
+
+      const next = await Invoice.findOneAndUpdate(
+        { _id: invoice._id, is_deleted: false, amount_paid: priorPaid, total: priorTotal, __v: invoice.__v },
+        update,
+        { returnDocument: "after", runValidators: true },
+      );
+      if (!next) {
+        throw new TxAbort(409, { success: false, code: "INVOICE_CHANGED", message: "Invoice changed while processing. Refresh and try again." });
+      }
+      return next;
+    });
+
     try {
       const io = require("../utils/socket").getIO();
       if (io) io.emit("stockUpdated", { variants: stockChanges.map(({ variant_id, quantity }) => ({ variant_id, change: quantity })), source: "invoice_return" });
     } catch (socketError) {}
     return res.json({ success: true, data: updatedInvoice });
   } catch (error) {
-    const rollbackFailed = await rollbackRestock();
-    if (rollbackFailed) return res.status(500).json({ success: false, message: `${error.message}. Stock rollback needs review; check stock history.` });
+    if (error instanceof TxAbort) return res.status(error.status).json(error.body);
     return res.status(400).json({ success: false, message: error.message });
   }
 };

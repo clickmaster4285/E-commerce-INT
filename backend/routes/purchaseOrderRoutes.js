@@ -1,10 +1,11 @@
 const express = require("express");
 const { getNextPONumber, createPO, getAllPOs, getPOByIdAdmin, updatePO, confirmPO, cancelPO, closePO, deliverPO, receivePO, recordPOPayment } = require("../controllers/purchaseOrderController");
-const authMiddleware = require("../middleware/authMiddleware");
+// Sirf admin/employee session (a_at) — customer token yahan 401
+const authMiddleware = require("../middleware/authMiddleware").requireAdmin;
 const { checkPermission } = require("../middleware/checkPermission");
 const router = express.Router();
 
-router.get("/next-code", authMiddleware, getNextPONumber);
+router.get("/next-code", authMiddleware, checkPermission("purchaseOrders"), getNextPONumber);
 router.get("/admin/all", authMiddleware, checkPermission("purchaseOrders"), getAllPOs);
 router.post("/", authMiddleware, checkPermission("purchaseOrders"), createPO);
 router.get("/admin/:id", authMiddleware, checkPermission("purchaseOrders"), getPOByIdAdmin);

@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+const tenantScope = require("../utils/tenantScopePlugin");
+const softDeletePlugin = require("../utils/softDeletePlugin");
 
 const productSchema = new mongoose.Schema(
   {
@@ -75,6 +77,12 @@ const productSchema = new mongoose.Schema(
       min: 0,
       max: 100,
     },
+    // Prefer TaxClass ref (§3.10); `tax` kept as snapshot/fallback during cutover
+    tax_class_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TaxClass",
+      default: null,
+    },
 
     isPerishable: {
       type: Boolean,
@@ -124,6 +132,28 @@ const productSchema = new mongoose.Schema(
       default: null,
     },
 
+    // ── §3.4 read-model (productSummary.refresh maintain karta hai) ──
+    price_from: { type: Number, default: null },
+    price_to: { type: Number, default: null },
+    stock_total: { type: Number, default: 0, min: 0 },
+    in_stock: { type: Boolean, default: false },
+    variant_count: { type: Number, default: 0, min: 0 },
+    primary_image: { type: String, default: "" },
+    rating_avg: { type: Number, default: 0, min: 0, max: 5 },
+    rating_count: { type: Number, default: 0, min: 0 },
+    rating_dist: {
+      type: {
+        1: { type: Number, default: 0 },
+        2: { type: Number, default: 0 },
+        3: { type: Number, default: 0 },
+        4: { type: Number, default: 0 },
+        5: { type: Number, default: 0 },
+      },
+      default: () => ({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }),
+    },
+    // Lowercased name + brand + category + SKUs — prefix search (§4.4)
+    search_text: { type: String, default: "", index: false },
+
     createdby: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Employee",
@@ -159,16 +189,18 @@ const productSchema = new mongoose.Schema(
   }
 );
 
-productSchema.index({ category_id: 1 });
-productSchema.index({ brand_id: 1 });
-productSchema.index({ status: 1, is_deleted: 1 });
-// ✅ Featured Products page — filter (is_featured) + "recent first" sort dono
-//    is compound index se serve hote hain (bina in-memory sort). `_id` tie-break
-//    un products ke liye hai jinka featured_at abhi null hai (purana data / seed).
-productSchema.index({ is_featured: 1, is_deleted: 1, featured_at: -1, _id: -1 });
-// ✅ Products list pagination — sort ({ created_at: -1, _id: -1 }) isi index se
-//    serve hota hai (bina in-memory sort), aur _id tie-break pages ko overlap hone
-//    se rokta hai jab kai products ka created_at same ho.
-productSchema.index({ created_at: -1, _id: -1 });
+// ✅ §3.3 — har compound storeId se shuru (ESR rule)
+productSchema.index({ storeId: 1, is_deleted: 1, status: 1, created_at: -1, _id: -1 });
+productSchema.index({ storeId: 1, is_featured: 1, is_deleted: 1, featured_at: -1, _id: -1 });
+productSchema.index({ storeId: 1, category_id: 1, is_deleted: 1 });
+productSchema.index({ storeId: 1, brand_id: 1, is_deleted: 1 });
+productSchema.index({ storeId: 1, tag_ids: 1 });
+productSchema.index({ storeId: 1, price_from: 1 });
+productSchema.index({ storeId: 1, search_text: 1 });
+
+
+// ── Multi-tenant ──
+productSchema.plugin(tenantScope); // har store ka data alag (storeId)
+productSchema.plugin(softDeletePlugin);
 
 module.exports = mongoose.model("Product", productSchema);

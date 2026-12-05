@@ -14,45 +14,24 @@ const PurchaseOrder = require("../models/PurchaseOrder");
 const PosSale = require("../models/PosSale");
 const Quote = require("../models/Quote");
 const Invoice = require("../models/Invoice");
-// ✅ Safe Brand model loader (file name case-sensitive ho sakti hai)
-const loadBrandModel = () => {
-  const paths = [
-    "../models/Brand",
-    "../models/brand",
-    "../models/Brands",
-    "../models/brands",
-  ];
-  for (const p of paths) {
-    try {
-      return require(p);
-    } catch (e) {
-      // agla path try karo
-    }
-  }
-  return null;
-};
-const Brand = loadBrandModel();
+const Brand = require("../models/Brand");
 
 const { getNextSku } = require("../utils/skuHelper");
 const { deleteProductUploadFolder } = require("../utils/uploadHelpers");
 
 const { getIO } = require("../utils/socket");
-const { pushGlobalActivity, isSameValue, isSameList } = require("../utils/activityHelper");
+const { emitSocketEvent } = require("../utils/emitSocketEvent");
+const { escapeRegex } = require("../utils/escapeRegex");
+const { normalizeLocale } = require("../utils/parseLocale");
+const { ratingSummaryFromBuckets } = require("../utils/ratingSummary");
+const { isSameValue, isSameList } = require("../utils/activityHelper");
 const { queueTranslationSync } = require("../utils/translationService");
-
-// ======================================================
-// SOCKET HELPER
-// ======================================================
-const emitSocketEvent = (event, data) => {
-  try {
-    const io = getIO();
-    if (io) {
-      io.emit(event, data);
-    }
-  } catch (error) {
-    log.warn("⚠️ Socket emit failed:", error.message);
-  }
-};
+const { refreshAsync: refreshProductSummary } = require("../services/productSummary");
+const { adjustVariantQuantityToTarget } = require("../utils/variantQuantityAdjust");
+const {
+  buildProductFilter,
+  parseShopParams,
+} = require("../services/productQueryService");
 
 // ======================================================
 // JSON PARSER
@@ -89,13 +68,6 @@ const toBoolean = (value) => value === true || String(value).toLowerCase() === "
 // ======================================================
 const normalizeSku = (sku) => {
   return String(sku || "").trim();
-};
-
-// ======================================================
-// REGEX ESCAPER
-// ======================================================
-const escapeRegex = (value) => {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
 // ======================================================
@@ -211,104 +183,8 @@ const validateSpecifications = async (categoryId, specifications, tenantId) => {
 };
 
 // ======================================================
-// SHARED FILTER BUILDER
-// ✅ Products list aur Products summary stats — dono same filter use karte hain
-//    (search / category / brand / status) taake dono ka data consistent rahe.
-// ======================================================
-const collectIds = (value) => {
-  const arr = Array.isArray(value) ? value : String(value || "").split(",");
-  const out = [];
-  for (const raw of arr) {
-    const id = String(raw || "").trim();
-    if (id && id !== "all" && mongoose.Types.ObjectId.isValid(id) && !out.includes(id)) {
-      out.push(id);
-    }
-  }
-  return out;
-};
-
-// ✅ Category subtree expand (homeCatalog.categorySubtreeIds parity) —
-// parent select ho to uske saare children bhi match hote hain
-// ⚠️ Sirf ACTIVE categories ka tree expand karo — disabled category ke
-// products storefront me nahi dikhne chahiye (category public endpoint
-// aur category-tiles bhi is_active: true filter karte hain).
-const expandCategorySubtrees = async (rootIds) => {
-  if (!rootIds.length) return [];
-  const cats = await Category.find({ is_deleted: false, is_active: true }).select("parent_category_id").lean();
-  const childrenOf = new Map();
-  cats.forEach((c) => {
-    const pid = String(c.parent_category_id?._id || c.parent_category_id || "");
-    if (!pid) return;
-    if (!childrenOf.has(pid)) childrenOf.set(pid, []);
-    childrenOf.get(pid).push(String(c._id));
-  });
-  const set = new Set(rootIds.map(String));
-  let grew = true;
-  while (grew) {
-    grew = false;
-    set.forEach((sid) => {
-      (childrenOf.get(sid) || []).forEach((child) => {
-        if (!set.has(child)) {
-          set.add(child);
-          grew = true;
-        }
-      });
-    });
-  }
-  return [...set];
-};
-
-const buildProductFilter = async (query = {}) => {
-  const brandIds = collectIds(query.brand_ids ?? query.brand_id);
-  const categoryIds = collectIds(query.category_ids ?? query.category_id);
-  const statusFilter = String(query.status || "").trim();
-  const search = String(query.search || query.q || "").trim();
-  // ✅ Featured Products page — sirf "?featured=true" bheje tab filter lagta hai
-  //    (legacy callers filter nahi bhejte → unka behavior bilkul same rehta hai).
-  const featuredFilter = String(query.featured || "").trim().toLowerCase();
-
-  // ---- Filter build ----
-  // ✅ Optional filters (category/status) — legacy mode ko break nahi karte,
-  //     sirf tab apply hote hain jab explicitly bheja jaye.
-  const filter = { is_deleted: { $ne: true } };
-  if (brandIds.length === 1) filter.brand_id = brandIds[0];
-  else if (brandIds.length > 1) filter.brand_id = { $in: brandIds };
-  // ⚠️ Filter by category + ensure category is active (is_active: true)
-    // This prevents products in disabled categories from appearing in storefront
-    if (categoryIds.length) {
-      const expanded = await expandCategorySubtrees(categoryIds);
-      filter.category_id = { $in: expanded.length ? expanded : categoryIds };
-    }
-  if (statusFilter && statusFilter !== "all") filter.status = statusFilter;
-  if (featuredFilter === "true" || featuredFilter === "1") filter.is_featured = true;
-  else if (featuredFilter === "false" || featuredFilter === "0") filter.is_featured = false;
-
-  if (search) {
-    const rx = { $regex: escapeRegex(search), $options: "i" };
-    const [brandDocs, catDocs, variantDocs] = await Promise.all([
-      // ⚠️ Sirf ACTIVE brands ko search me include karo — disabled brand
-      // ke products storefront search me nahi aane chahiye
-      Brand
-        ? Brand.find({ name: rx, is_deleted: { $ne: true }, is_active: true }).select("_id").lean().catch(() => [])
-        : Promise.resolve([]),
-      // ⚠️ Sirf ACTIVE categories ko search me include karo — disabled category
-      // ke products storefront search me nahi aane chahiye
-      Category.find({ name: rx, is_deleted: { $ne: true }, is_active: true }).select("_id").lean().catch(() => []),
-      Variant.find({ sku: rx, is_deleted: { $ne: true } }).select("product_id").lean().catch(() => []),
-    ]);
-    filter.$or = [
-      { name: rx },
-      { brand_id: { $in: brandDocs.map((b) => b._id) } },
-      { category_id: { $in: catDocs.map((c) => c._id) } },
-      { _id: { $in: variantDocs.map((v) => v.product_id) } },
-    ];
-  }
-
-  return { filter, search };
-};
-
-// ======================================================
 // 🛍️ SHOP FACETS (storefront server-side filtering)
+// Filter/subtree/shop-params → services/productQueryService (§4.4)
 // Client semantics (homeCatalog.js) ka exact port:
 //  - price: FIRST variant (created_at:1) ki selling_price; variant na ho to 0
 //  - stock: variant quantities ka sum (na ho to 0); out<1, low<5, else in
@@ -318,57 +194,6 @@ const buildProductFilter = async (query = {}) => {
 // ======================================================
 const SHOP_STOCK_STATES = ["in", "low", "out"];
 const LOW_STOCK_THRESHOLD = 5;
-
-const toIdList = (value, cap = 100) => {
-  const arr = Array.isArray(value) ? value : String(value || "").split(",");
-  const out = [];
-  for (const raw of arr) {
-    const id = String(raw || "").trim();
-    if (id && mongoose.Types.ObjectId.isValid(id) && !out.includes(id)) out.push(id);
-    if (out.length >= cap) break;
-  }
-  return out;
-};
-
-const numOrNull = (value) => {
-  if (value === undefined || value === null || value === "") return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-};
-
-// ✅ Sanitized shop params — invalid/negative/NaN → safe default/ignore
-const parseShopParams = (query = {}) => {
-  let minPrice = numOrNull(query.minPrice);
-  let maxPrice = numOrNull(query.maxPrice);
-  if (minPrice !== null && minPrice < 0) minPrice = 0;
-  if (maxPrice !== null && maxPrice < 0) maxPrice = 0;
-  if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
-    [minPrice, maxPrice] = [maxPrice, minPrice];
-  }
-  const stockStates = toIdList(query.stockStates ?? query.stock, 10).filter((s) =>
-    SHOP_STOCK_STATES.includes(s),
-  );
-  // ✅ discount bands (?discount=10&discount=20) + single (?discountBand=20) + threshold (?minDiscount=)
-  const bandNums = toIdList(query.discount ?? query.discounts ?? [], 10)
-    .map(Number)
-    .filter((n) => Number.isFinite(n) && n > 0);
-  const singleBand = numOrNull(query.discountBand);
-  if (singleBand !== null && singleBand > 0) bandNums.push(singleBand);
-  const threshold = numOrNull(query.minDiscount);
-  if (threshold !== null && threshold > 0) bandNums.push(threshold);
-  const minDiscountBand = bandNums.length ? Math.min(...bandNums) : null;
-  const dealIds = toIdList(query.dealIds ?? query.deal, 50).filter((id) =>
-    mongoose.Types.ObjectId.isValid(id),
-  );
-  const ids = toIdList(query.ids, 50);
-  const hasShopFilters =
-    minPrice !== null ||
-    maxPrice !== null ||
-    stockStates.length > 0 ||
-    minDiscountBand !== null ||
-    dealIds.length > 0;
-  return { minPrice, maxPrice, stockStates, minDiscountBand, dealIds, ids, hasShopFilters };
-};
 
 // ✅ Ek aggregation me first-variant price + stock sum (Variant index se)
 const variantStatsMap = async (productIds) => {
@@ -799,6 +624,77 @@ const getAdminListVariantSummaries = async (productIds) => {
   return new Map(summaries.map((summary) => [String(summary._id), summary]));
 };
 
+// §4.4 — Product par denormalized summary ready?
+const productSummaryReady = (product) =>
+  Number(product?.variant_count) > 0 && product?.price_from != null;
+
+const summaryAsAdminVariantRow = (product) => ({
+  variantCount: Number(product.variant_count) || 0,
+  firstSku: "",
+  firstImageUrl: product.primary_image || "",
+  firstSellingPrice: Number(product.price_from) || 0,
+  firstQuantity: Number(product.stock_total) || 0,
+});
+
+/** Admin list: aggregate sirf jahan summary missing ya variant_count 0 + inventory detail chahiye */
+const resolveAdminVariantSummaries = async (products, adminInventory) => {
+  const map = new Map();
+  const aggIds = [];
+  for (const p of products) {
+    const id = String(p._id);
+    const variantCount = Number(p.variant_count) || 0;
+    if (productSummaryReady(p)) {
+      map.set(id, summaryAsAdminVariantRow(p));
+      continue;
+    }
+    if (variantCount === 0 && adminInventory) aggIds.push(p._id);
+    else if (variantCount > 0) aggIds.push(p._id);
+    else map.set(id, { variantCount: 0, firstSku: "", firstImageUrl: "", firstSellingPrice: 0, firstQuantity: 0 });
+  }
+  if (aggIds.length) {
+    const agg = await getAdminListVariantSummaries(aggIds);
+    for (const [k, v] of agg) map.set(k, v);
+  }
+  return map;
+};
+
+const publicSummaryExtras = (product) => ({
+  price_from: product.price_from,
+  price_to: product.price_to,
+  stock_total: product.stock_total,
+  in_stock: product.in_stock,
+  primary_image: product.primary_image,
+  rating_avg: product.rating_avg,
+  rating_count: product.rating_count,
+});
+
+const mapPublicListRow = (product, variantsMap, hasLocaleProjection, brandLocale, useSlimSummary) => {
+  const pid = String(product._id);
+  const base = {
+    ...(hasLocaleProjection ? projectProductLocale(product, brandLocale) : product),
+    ...publicSummaryExtras(product),
+  };
+  if (useSlimSummary && productSummaryReady(product)) {
+    const stubVariants = [{
+      selling_price: product.price_from,
+      quantity: product.stock_total,
+      images: product.primary_image ? [{ img_url: product.primary_image }] : [],
+    }];
+    return { ...base, variants: stubVariants, price: Number(product.price_from) || 0 };
+  }
+  const variants = variantsMap[pid] || [];
+  return {
+    ...base,
+    variants,
+    price: Number(variants[0]?.selling_price) || Number(product.price_from) || 0,
+  };
+};
+
+const variantIdsNeedingLoad = (products, isAdminView, slimList) => {
+  if (isAdminView || !slimList) return products.map((p) => p._id);
+  return products.filter((p) => !productSummaryReady(p)).map((p) => p._id);
+};
+
 const toAdminProductListRow = (product, variantSummary, locale, context = "products", includeInventory = false) => {
   const localized = projectLocaleFields(product, locale);
   const featuredContext = context === "featured" || context === "featured-manager";
@@ -823,15 +719,34 @@ const toAdminProductListRow = (product, variantSummary, locale, context = "produ
   if (!featuredContext) {
     productFields.description = product.description || "";
     productFields.tax = product.tax;
-    productFields.variantCount = variantSummary?.variantCount || 0;
+    // §3.4 — prefer denormalized summary when present
+    productFields.variantCount =
+      product.variant_count != null
+        ? product.variant_count
+        : variantSummary?.variantCount || 0;
+    productFields.price_from = product.price_from ?? null;
+    productFields.stock_total = product.stock_total ?? null;
+    productFields.in_stock = product.in_stock ?? null;
+    productFields.primary_image = product.primary_image || "";
+    productFields.rating_avg = product.rating_avg ?? 0;
+    productFields.rating_count = product.rating_count ?? 0;
   }
+  const imageUrl =
+    product.primary_image ||
+    variantSummary?.firstImageUrl ||
+    "";
   return {
     ...productFields,
-    variants: variantSummary
+    variants: variantSummary || product.price_from != null
       ? [{
-        sku: variantSummary.firstSku || "",
-        images: variantSummary.firstImageUrl ? [{ img_url: variantSummary.firstImageUrl }] : [],
-        ...(includeInventory ? { selling_price: variantSummary.firstSellingPrice || 0, quantity: variantSummary.firstQuantity || 0 } : {}),
+        sku: variantSummary?.firstSku || "",
+        images: imageUrl ? [{ img_url: imageUrl }] : [],
+        ...(includeInventory
+          ? {
+              selling_price: variantSummary?.firstSellingPrice ?? product.price_from ?? 0,
+              quantity: variantSummary?.firstQuantity ?? product.stock_total ?? 0,
+            }
+          : {}),
       }]
       : [],
   };
@@ -843,26 +758,33 @@ const toAdminProductListRow = (product, variantSummary, locale, context = "produ
 // ======================================================
 const getProducts = async (req, res) => {
   try {
+    const isAdminView = req.authAud === "admin";
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limitRaw = parseInt(req.query.limit, 10);
-    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 50) : 0; // 0 = legacy mode (cap 50; admin 20 bhejta hai)
+    // Public: always paginate (default 24). Admin may omit limit for legacy full list.
+    let limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 50) : 0;
+    if (!isAdminView && !limit) limit = 24;
     const sort = String(req.query.sort || "newest");
     const adminList = String(req.query.admin_list || "") === "1";
     const adminInventory = adminList && String(req.query.admin_inventory || "") === "1";
     const adminListContext = String(req.query.admin_context || "products");
     const adminProductSelect = adminListContext === "featured" || adminListContext === "featured-manager"
-      ? "name translations category_id brand_id status is_featured"
-      : "name description translations category_id brand_id tax status is_featured";
-    // ✅ Storefront lists (?slim=1) — 3 populates kam (payload + DB round-trips)
-    const slimList = String(req.query.slim || "") === "1";
+      ? "name translations category_id brand_id status is_featured variant_count price_from stock_total in_stock primary_image rating_avg rating_count"
+      : "name description translations category_id brand_id tax status is_featured variant_count price_from stock_total in_stock primary_image rating_avg rating_count";
+    // Storefront always slim (no staff emails/tags). Admin keeps ?slim=1 opt-in.
+    const slimList = !isAdminView || String(req.query.slim || "") === "1";
+    // Public list variants: no cost_price / stock thresholds / audit (§9.2)
+    const PUBLIC_LIST_VARIANT_SELECT =
+      "_id product_id sku title selling_price quantity attributes images translations status created_at";
 
     // ---- Filter build ----
     // ✅ Shared helper — same filter summary stats endpoint (/products/stats) bhi use karta hai.
     const { filter } = await buildProductFilter(req.query);
+    // Shoppers: force active only — ignore ?status=inactive (optimizeplan.md §2.1)
+    if (!isAdminView) filter.status = "active";
     const brandDetailList = String(req.query.brand_detail || "") === "1" && Boolean(req.query.brand_id);
     const hasLocaleProjection = typeof req.query.locale === "string" && req.query.locale.trim().length > 0;
-    const requestedBrandLocale = String(req.query.locale || "en").trim().toLowerCase();
-    const brandLocale = /^[a-z]{2}$/.test(requestedBrandLocale) ? requestedBrandLocale : "en";
+    const brandLocale = normalizeLocale(req.query.locale);
     // ✅ Shop facets (storefront) + BundleCard ids — legacy callers inhe bhejte hi nahi
     const shop = parseShopParams(req.query);
     if (shop.ids.length) {
@@ -876,7 +798,7 @@ const getProducts = async (req, res) => {
     // Keep this opt-in projection separate from other product list consumers.
     if (brandDetailList) {
       const products = await Product.find(filter)
-        .select("name product_code sku description status category_id translations")
+        .select("name description status category_id translations")
         .populate("category_id", "name translations")
         .sort(PRODUCT_LIST_SORT)
         .lean();
@@ -887,8 +809,6 @@ const getProducts = async (req, res) => {
         return {
           _id: product._id,
           name: product.name,
-          product_code: product.product_code,
-          sku: product.sku,
           description: product.description,
           status: product.status,
           ...(brandLocale !== "en" && {
@@ -915,8 +835,9 @@ const getProducts = async (req, res) => {
     const isFeaturedRecent = sort === "featured-recent";
     const listSort = isFeaturedRecent ? FEATURED_RECENT_SORT : PRODUCT_LIST_SORT;
 
-    // ---- LEGACY MODE (no limit) → exact old behavior ----
+    // ---- LEGACY MODE (no limit, admin only) → exact old behavior ----
     if (!limit) {
+      const { legacyCap } = require("../utils/legacyListCap");
       const products = await Product.find(filter)
         .populate("category_id", CATEGORY_BRAND_POPULATE)
         .populate("brand_id", CATEGORY_BRAND_POPULATE)
@@ -924,6 +845,7 @@ const getProducts = async (req, res) => {
         .populate("createdby", "name email")
         .populate("updatedby", "name email")
         .sort(listSort)
+        .limit(legacyCap(req.query.limit, 50))
         .lean();
 
       if (!products.length) return res.status(200).json([]);
@@ -1000,7 +922,7 @@ const getProducts = async (req, res) => {
       const dOrder = new Map(pageIds.map((id, i) => [String(id), i]));
       dProducts.sort((a, b) => dOrder.get(String(a._id)) - dOrder.get(String(b._id)));
       if (adminList) {
-        const summaries = await getAdminListVariantSummaries(pageIds);
+        const summaries = await resolveAdminVariantSummaries(dProducts, adminInventory);
         return res.status(200).json({
           products: dProducts.map((product) => toAdminProductListRow(product, summaries.get(String(product._id)), brandLocale, adminListContext, adminInventory)),
           pagination: {
@@ -1013,23 +935,22 @@ const getProducts = async (req, res) => {
           },
         });
       }
-      const dVariants = await Variant.find({
-        product_id: { $in: pageIds },
-        is_deleted: { $ne: true },
-      })
-        .sort({ created_at: 1, _id: 1 })
-        .lean();
+      const dLoadIds = variantIdsNeedingLoad(dProducts, isAdminView, slimList);
       const dMap = {};
-      dVariants.forEach((v) => {
-        const pid = String(v.product_id);
-        (dMap[pid] = dMap[pid] || []).push(v);
-      });
+      if (dLoadIds.length) {
+        let dVarQuery = Variant.find({
+          product_id: { $in: dLoadIds },
+          is_deleted: { $ne: true },
+        }).sort({ created_at: 1, _id: 1 });
+        if (!isAdminView) dVarQuery = dVarQuery.select(PUBLIC_LIST_VARIANT_SELECT);
+        const dVariants = await dVarQuery.lean();
+        dVariants.forEach((v) => {
+          const pid = String(v.product_id);
+          (dMap[pid] = dMap[pid] || []).push(v);
+        });
+      }
       return res.status(200).json({
-        products: dProducts.map((p) => ({
-          ...(hasLocaleProjection ? projectProductLocale(p, brandLocale) : p),
-          variants: dMap[String(p._id)] || [],
-          price: Number((dMap[String(p._id)] || [])[0]?.selling_price) || 0,
-        })),
+        products: dProducts.map((p) => mapPublicListRow(p, dMap, hasLocaleProjection, brandLocale, slimList && !isAdminView)),
         pagination: {
           total: dTotal,
           page: dSafe,
@@ -1102,7 +1023,7 @@ const getProducts = async (req, res) => {
     products.sort((a, b) => orderMap.get(String(a._id)) - orderMap.get(String(b._id)));
 
     if (adminList) {
-      const summaries = await getAdminListVariantSummaries(pageIds);
+      const summaries = await resolveAdminVariantSummaries(products, adminInventory);
       const result = products.map((product) => toAdminProductListRow(product, summaries.get(String(product._id)), brandLocale, adminListContext, adminInventory));
       return res.status(200).json({
         products: result,
@@ -1118,22 +1039,22 @@ const getProducts = async (req, res) => {
       });
     }
 
-    const variants = await Variant.find({
-      product_id: { $in: pageIds },
-      is_deleted: { $ne: true },
-    }).sort({ created_at: 1, _id: 1 }).lean();
-
+    const loadIds = variantIdsNeedingLoad(products, isAdminView, slimList);
     const variantsMap = {};
-    variants.forEach((v) => {
-      const pid = String(v.product_id);
-      (variantsMap[pid] = variantsMap[pid] || []).push(v);
-    });
+    if (loadIds.length) {
+      let varQuery = Variant.find({
+        product_id: { $in: loadIds },
+        is_deleted: { $ne: true },
+      }).sort({ created_at: 1, _id: 1 });
+      if (!isAdminView) varQuery = varQuery.select(PUBLIC_LIST_VARIANT_SELECT);
+      const variants = await varQuery.lean();
+      variants.forEach((v) => {
+        const pid = String(v.product_id);
+        (variantsMap[pid] = variantsMap[pid] || []).push(v);
+      });
+    }
 
-    const result = products.map((p) => ({
-      ...(hasLocaleProjection ? projectProductLocale(p, brandLocale) : p),
-      variants: variantsMap[String(p._id)] || [],
-      price: Number((variantsMap[String(p._id)] || [])[0]?.selling_price) || 0,
-    }));
+    const result = products.map((p) => mapPublicListRow(p, variantsMap, hasLocaleProjection, brandLocale, slimList && !isAdminView));
 
     return res.status(200).json({
       products: result,
@@ -1466,39 +1387,48 @@ const getProductById = async (req, res) => {
       return res.status(400).json({ message: "Invalid product ID" });
     }
 
-    const product = await Product.findOne({
-      _id: req.params.id,
-      is_deleted: { $ne: true },
-    })
+    // 🔒 Admin view (optionalAdmin middleware) vs shopper view.
+    // Shopper ko pehle cost_price, PO history (supplier invoice / cost), staff ke
+    // name+email aur inactive products bhi mil jate the.
+    const isAdminView = req.authAud === "admin";
+
+    const productFilter = { _id: req.params.id, is_deleted: { $ne: true } };
+    if (!isAdminView) productFilter.status = "active";
+    let productQuery = Product.findOne(productFilter)
       .populate("category_id", "name category_code description is_active translations")
       .populate("brand_id", "name brand_code description country is_active logo translations")
-      .populate("tag_ids", "name")
-      .populate("createdby", "name email")
-      .populate("updatedby", "name email")
-      .lean();
+      .populate("tag_ids", "name");
+    if (isAdminView) {
+      productQuery = productQuery.populate("createdby", "name email").populate("updatedby", "name email");
+    } else {
+      productQuery = productQuery.select("-createdby -updatedby -deletedby -translation_source -translation_status");
+    }
+    const product = await productQuery.lean();
 
     if (!product) {
       return res.status(404).json({ message: "Product not found" });
     }
     const hasLocaleProjection = typeof req.query.locale === "string" && req.query.locale.trim().length > 0;
-    const requestedLocale = String(req.query.locale || "en").trim().toLowerCase();
-    const productLocale = /^[a-z]{2}$/.test(requestedLocale) ? requestedLocale : "en";
+    const productLocale = normalizeLocale(req.query.locale);
 
     // ⭐ Populate audit users so the Activity tab can show WHO created /
     // updated each variant by name (instead of a raw ObjectId).
-    const variantDocs = await Variant.find({
+    let variantQuery = Variant.find({
       product_id: product._id,
       is_deleted: { $ne: true },
-    })
-      .sort({ created_at: 1 })
-      .lean();
+    }).sort({ created_at: 1 });
+    // Shopper: cost / stock thresholds / audit ids nahi (sirf jo detail page dikhata hai)
+    if (!isAdminView) {
+      variantQuery = variantQuery.select("-cost_price -min_qnt -max_qnt -topup -createdby -updatedby -deletedby -translation_source -translation_status");
+    }
+    const variantDocs = await variantQuery.lean();
 
     // Variant audit ids can refer to either an admin User or an Employee.
     // The schema's legacy ref points to User, so populate alone renders staff
     // creators as null; resolve both collections before returning the detail.
-    const actorIds = [...new Set(variantDocs.flatMap((variant) =>
+    const actorIds = isAdminView ? [...new Set(variantDocs.flatMap((variant) =>
       [variant.createdby, variant.updatedby].filter(Boolean).map((actor) => String(actor))
-    ))];
+    ))] : [];
     const [auditUsers, auditEmployees] = actorIds.length
       ? await Promise.all([
           User.find({ _id: { $in: actorIds } }).select("name email").lean(),
@@ -1509,13 +1439,16 @@ const getProductById = async (req, res) => {
     auditUsers.forEach((actor) => auditActors.set(String(actor._id), actor));
     auditEmployees.forEach((actor) => auditActors.set(String(actor._id), actor));
     const resolveAuditActor = (actorId) => actorId ? auditActors.get(String(actorId)) || null : null;
-    const variants = variantDocs.map((variant) => ({
-      ...variant,
-      createdby: resolveAuditActor(variant.createdby),
-      updatedby: resolveAuditActor(variant.updatedby),
-    }));
+    const variants = isAdminView
+      ? variantDocs.map((variant) => ({
+          ...variant,
+          createdby: resolveAuditActor(variant.createdby),
+          updatedby: resolveAuditActor(variant.updatedby),
+        }))
+      : variantDocs;
 
-    const purchaseOrders = await PurchaseOrder.find({
+    // PO history (cost price, supplier invoice no, received_by) — sirf admin
+    const purchaseOrders = !isAdminView ? [] : await PurchaseOrder.find({
       "items.product_id": product._id,
       "receivings.0": { $exists: true },
       is_deleted: { $ne: true },
@@ -1560,7 +1493,8 @@ const getProductById = async (req, res) => {
     // without a Tag document, so the Tags tab showed "—" for Created By.
     // Create any missing Tag docs, attributing them to the user who last
     // updated the variant (most plausible assigner).
-    try {
+    // Public GET par DB write nahi — healing sirf admin view me
+    if (isAdminView) try {
       const tagCreatorByName = new Map();
       // Audit users are populated objects now, so unwrap the id before it is
       // stored as a Tag's createdby (otherwise Mongoose casting fails).
@@ -1596,33 +1530,35 @@ const getProductById = async (req, res) => {
       log.error("⚠️ [getProductById] Variant tag healing skipped:", healErr?.message || healErr);
     }
 
-    // ⭐ Rating summary — for the stars + count on the detail page (reviews come from a separate endpoint)
+    // ⭐ Rating summary — Product denormalized fields; aggregate sirf jab backfill missing ho
     let ratingSummary = { avg: 0, count: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } };
-    try {
-      const Review = require("../models/Review");
-      const ratings = await Review.find({
-        product_id: product._id,
-        status: "active",
-        is_deleted: { $ne: true },
-      })
-        .select("rating")
-        .lean();
-      let sum = 0;
-      ratings.forEach((r) => {
-        const rating = Number(r.rating) || 0;
-        sum += rating;
-        if (ratingSummary.distribution[rating] !== undefined) ratingSummary.distribution[rating] += 1;
-      });
-      ratingSummary.count = ratings.length;
-      ratingSummary.avg = ratings.length ? Math.round((sum / ratings.length) * 10) / 10 : 0;
-    } catch (summaryErr) {
-      log.error("⚠️ [getProductById] Rating summary skipped:", summaryErr?.message || summaryErr);
+    const distFromProduct = product.rating_dist && typeof product.rating_dist === "object"
+      ? { ...ratingSummary.distribution, ...product.rating_dist }
+      : null;
+    if (Number(product.rating_count) > 0 && distFromProduct) {
+      ratingSummary = {
+        avg: Number(product.rating_avg) || 0,
+        count: Number(product.rating_count) || 0,
+        distribution: distFromProduct,
+        dist: distFromProduct,
+      };
+    } else {
+      try {
+        const Review = require("../models/Review");
+        const buckets = await Review.aggregate([
+          { $match: { product_id: product._id, status: "active", is_deleted: { $ne: true } } },
+          { $group: { _id: "$rating", count: { $sum: 1 } } },
+        ]);
+        ratingSummary = ratingSummaryFromBuckets(buckets);
+      } catch (summaryErr) {
+        log.error("⚠️ [getProductById] Rating summary skipped:", summaryErr?.message || summaryErr);
+      }
     }
 
     return res.status(200).json({
       ...(hasLocaleProjection ? projectProductLocale(product, productLocale) : product),
       variants,
-      purchaseOrderHistory,
+      ...(isAdminView ? { purchaseOrderHistory } : {}),
       ratingSummary,
     });
   } catch (error) {
@@ -1716,6 +1652,12 @@ const createProduct = async (req, res) => {
   let createdProduct = null;
 
   try {
+    const { assertWithinLimit } = require("../utils/planLimits");
+    const planBlock = await assertWithinLimit("products");
+    if (planBlock) {
+      return res.status(planBlock.status).json({ success: false, code: planBlock.code || "PLAN_LIMIT_REACHED", kind: "products", message: planBlock.message });
+    }
+
     const productName = String(req.body.name || "").trim();
 
     if (!productName) {
@@ -1868,21 +1810,7 @@ const createProduct = async (req, res) => {
     const performerId = req.user?._id || null;
     const io = req.io || getIO();
 
-    await pushGlobalActivity(
-      io,
-      {
-        action: `${performerName} created product "${createdProduct.name}"`,
-        category: "Product Management",
-        performedBy: performerId,
-        performedByName: performerName,
-        details: {
-          productId: createdProduct._id,
-          variantCount: createdVariants.length,
-          tagCount: tagIds.length,
-        },
-      },
-      performerId
-    );
+
 
     const populatedProduct = await Product.findById(createdProduct._id)
       .populate("createdby", "name email")
@@ -1899,6 +1827,7 @@ const createProduct = async (req, res) => {
       created_at: populatedProduct?.created_at || createdProduct.created_at,
       updated_at: populatedProduct?.updated_at || createdProduct.updated_at,
     });
+    refreshProductSummary(createdProduct._id);
 
     return res.status(201).json({
       message: "Product created successfully",
@@ -2052,8 +1981,11 @@ const updateProduct = async (req, res) => {
     const variants = parseJSON(req.body.variants, null);
     let addedVariantCount = 0;
     let updatedVariantCount = 0;
+    let variantStockAdjusted = false;
 
     if (Array.isArray(variants)) {
+      const performerName = req.user?.name || "Admin";
+      const performerId = req.user?._id || null;
       const imageVariantIndexes = parseJSON(req.body.image_variant_indexes, []);
       const imagesByVariant = {};
 
@@ -2129,8 +2061,20 @@ const updateProduct = async (req, res) => {
           }
 
           if (item.quantity !== undefined) {
-            // ✅ Stock whole units mein hi rakhein (0.09 jaise decimals na aayein)
-            variant.quantity = Math.trunc(toNumber(item.quantity, 0));
+            const rawQty = Math.trunc(toNumber(item.quantity, 0));
+            const qtyResult = await adjustVariantQuantityToTarget({
+              variant,
+              newQty: rawQty,
+              performerId,
+              performerName,
+              reason: "product_variant_update",
+              explanation: `Stock set to ${rawQty} via product edit`,
+            });
+            if (!qtyResult.ok) {
+              return res.status(qtyResult.status || 400).json({ message: qtyResult.message });
+            }
+            if (qtyResult.changed) variantStockAdjusted = true;
+            variant.unmarkModified("quantity");
           }
 
           if (item.min_qnt !== undefined) {
@@ -2251,32 +2195,18 @@ const updateProduct = async (req, res) => {
         }
       }
 
-      // ✅ Live stock sync — product edit se variant quantity change hone par manage-stock
-      //    page socket se refresh ho jata hai (manual page refresh ki zaroorat nahi).
-      if (Array.isArray(variants) && variants.some((v) => v && Object.prototype.hasOwnProperty.call(v, "quantity"))) {
+      if (variantStockAdjusted) {
         emitSocketEvent("stockUpdated", {
           product_id: product._id,
           source: "product_variant_update",
         });
+        refreshProductSummary(product._id);
+      }
+      if (addedVariantCount > 0) {
+        refreshProductSummary(product._id);
       }
 
-      // ⚠️ REMOVED (bug fix): Pehle yahan "jo variants payload mein nahi aaye unhe
-      // is_deleted = true karke save kar do" wala soft-delete loop tha. Variant
-      // model mein `is_deleted` / `deleted_at` fields maujood hi nahi hain, is liye:
-      //   • variant delete hota kuch bhi nahi tha (is_deleted silently ignore),
-      //   • magar `deletedby` (jo schema mein hai) mark modified ho jata tha aur
-      //     save() har bache hue variant ka `updated_at` bump kar deta tha —
-      //     nateeja: Activity timeline mein un variants ka ghalat "Variant Updated"
-      //     event, aur live variant par dangling `deletedby` audit value.
-      // (Add/Edit variant page sirf apna variant bhejta hai, is liye ye loop har
-      // baar baaki sab variants ko "delete" karne ki koshish karta tha.)
-      // Variant delete karne ka official rasta: DELETE /variants/:id
-      // (frontend: variantApi.delete) — wo hard delete karta hai aur images bhi
-      // remove karta hai.
-      // NOTE: Future mein agar soft-delete chahiye to pehle Variant schema mein
-      // is_deleted/deleted_at add karo aur add-variant page ko saare variants
-      // (purane + naya) bhejne ke liye update karo, warna baaki variants delete
-      // ho jayenge.
+      // Variant soft-delete loop yahan nahi — official delete: DELETE /variants/:id
     }
 
     const updatedVariants = await Variant.find({
@@ -2308,23 +2238,7 @@ const updateProduct = async (req, res) => {
         ? `${performerName} ${variantChangeSummary} in product "${product.name}"`
         : `${performerName} updated product "${product.name}"`;
 
-    await pushGlobalActivity(
-      io,
-      {
-        action: actionMessage,
-        category: "Product Management",
-        performedBy: performerId,
-        performedByName: performerName,
-        details: {
-          productId: product._id,
-          variantCount: updatedVariants.length,
-          addedVariants: addedVariantCount,
-          changedVariants: updatedVariantCount,
-          tagCount: product.tag_ids ? product.tag_ids.length : 0,
-        },
-      },
-      performerId
-    );
+
 
     const populatedProduct = await Product.findById(product._id)
       .populate("createdby", "name email")
@@ -2393,21 +2307,18 @@ const deleteProduct = async (req, res) => {
       }
     );
 
+    // Bundle / Deal / Discount / cart refs (§3.7)
+    try {
+      await require("../services/referentialCleanup").cleanupProductReferences(product._id);
+    } catch (cleanupErr) {
+      log.warn("[deleteProduct] referential cleanup:", cleanupErr?.message || cleanupErr);
+    }
+
     const performerName = req.user?.name || "Admin";
     const performerId = req.user?._id || null;
     const io = req.io || getIO();
 
-    await pushGlobalActivity(
-      io,
-      {
-        action: `${performerName} deleted product "${product.name}"`,
-        category: "Product Management",
-        performedBy: performerId,
-        performedByName: performerName,
-        details: { productId: product._id },
-      },
-      performerId
-    );
+
 
     emitSocketEvent("productDeleted", product._id);
 
@@ -2456,7 +2367,7 @@ const toggleProductStatus = async (req, res) => {
           },
         },
       ],
-      // "returnDocument: 'after'" (Mongoose 9 me 'new: true' deprecated hai)
+      // "returnDocument: 'after'" (Mongoose 9 me 'returnDocument: "after"' deprecated hai)
       { returnDocument: "after", updatePipeline: true, runValidators: false }
     );
 
@@ -2485,17 +2396,7 @@ const toggleProductStatus = async (req, res) => {
 
     setImmediate(async () => {
       try {
-        await pushGlobalActivity(
-          io,
-          {
-            action: `${performerName} ${nextStatus === "active" ? "activated" : "deactivated"} product "${productName}"`,
-            category: "Product Management",
-            performedBy: performerId,
-            performedByName: performerName,
-            details: { productId, status: nextStatus },
-          },
-          performerId
-        );
+
       } catch (activityErr) {
         log.error("⚠️ [toggleProductStatus] activity log failed:", activityErr?.message || activityErr);
       }
@@ -2619,17 +2520,7 @@ const toggleProductFeatured = async (req, res) => {
 
     setImmediate(async () => {
       try {
-        await pushGlobalActivity(
-          io,
-          {
-            action: `${performerName} ${nextFeatured ? "marked" : "removed"} product "${productName}" ${nextFeatured ? "as featured" : "from featured"}`,
-            category: "Product Management",
-            performedBy: performerId,
-            performedByName: performerName,
-            details: { productId, is_featured: nextFeatured },
-          },
-          performerId
-        );
+
       } catch (activityErr) {
         log.error("⚠️ [toggleProductFeatured] activity log failed:", activityErr?.message || activityErr);
       }
@@ -2723,17 +2614,7 @@ const bulkProductFeatured = async (req, res) => {
       setImmediate(async () => {
         try {
           const io = req.io || getIO();
-          await pushGlobalActivity(
-            io,
-            {
-              action: `${req.user?.name || "Admin"} marked ${activeIds.length} product${activeIds.length === 1 ? "" : "s"} as featured`,
-              category: "Product Management",
-              performedBy: actor,
-              performedByName: req.user?.name || "Admin",
-              details: { ids: activeIds, is_featured: true },
-            },
-            actor
-          );
+
           emitSocketEvent("productUpdated", { ids: activeIds, is_featured: true, bulk: true });
         } catch (e) {
           log.error("⚠️ [bulkProductFeatured] background task failed:", e?.message || e);
@@ -2759,17 +2640,7 @@ const bulkProductFeatured = async (req, res) => {
     setImmediate(async () => {
       try {
         const io = req.io || getIO();
-        await pushGlobalActivity(
-          io,
-          {
-            action: `${req.user?.name || "Admin"} removed ${result.modifiedCount || 0} product${(result.modifiedCount || 0) === 1 ? "" : "s"} from featured`,
-            category: "Product Management",
-            performedBy: actor,
-            performedByName: req.user?.name || "Admin",
-            details: { ids, is_featured: false },
-          },
-          actor
-        );
+
         emitSocketEvent("productUpdated", { ids, is_featured: false, bulk: true });
       } catch (e) {
         log.error("⚠️ [bulkProductFeatured] background task failed:", e?.message || e);
@@ -2785,17 +2656,146 @@ const bulkProductFeatured = async (req, res) => {
   }
 };
 
+// GET /products/options — banner/deal/discount/store-editor dropdowns (§9.3)
+const getProductOptions = async (req, res) => {
+  try {
+    const { legacyCap } = require("../utils/legacyListCap");
+    const search = String(req.query.search || "").trim();
+    const limit = legacyCap(req.query.limit, 50);
+    const filter = { is_deleted: { $ne: true }, status: { $ne: "inactive" } };
+    if (search) {
+      filter.name = { $regex: escapeRegex(search), $options: "i" };
+    }
+    const products = await Product.find(filter)
+      .select("_id name")
+      .sort({ updated_at: -1, _id: -1 })
+      .limit(limit)
+      .lean();
+    const ids = products.map((p) => p._id);
+    const variants = ids.length
+      ? await Variant.find({
+          product_id: { $in: ids },
+          is_deleted: { $ne: true },
+          status: { $ne: "inactive" },
+        })
+          .select("product_id selling_price images")
+          .sort({ created_at: 1 })
+          .lean()
+      : [];
+    const firstByProduct = new Map();
+    for (const v of variants) {
+      const key = String(v.product_id);
+      if (!firstByProduct.has(key)) firstByProduct.set(key, v);
+    }
+    const data = products.map((p) => {
+      const v = firstByProduct.get(String(p._id));
+      return {
+        _id: p._id,
+        name: p.name || "",
+        price: Number(v?.selling_price) || 0,
+        image: v?.images?.[0]?.img_url || "",
+      };
+    });
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message || "Failed to fetch product options" });
+  }
+};
+
+// ======================================================
+// GET /products/tiles — dedicated ProductTile DTO list (§9.2)
+// ======================================================
+const { toProductTile } = require("../dto/productDto");
+
+const getProductTiles = async (req, res) => {
+  try {
+    req.authAud = undefined; // never admin view for tiles
+    const locale = normalizeLocale(req.query.locale || req.get("x-lang") || "en");
+    const limit = Math.min(48, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+
+    const { filter } = await buildProductFilter(req.query);
+    filter.status = "active";
+
+    const shop = parseShopParams(req.query);
+    if (shop.ids.length) {
+      filter._id = { $in: shop.ids };
+    } else if (shop.hasShopFilters) {
+      const facetIds = await applyShopFacets(filter, shop);
+      filter._id = { $in: facetIds && facetIds.length ? facetIds : [new mongoose.Types.ObjectId()] };
+    }
+
+    const sortKey = String(req.query.sort || "newest");
+    let sort = { created_at: -1 };
+    if (sortKey === "price-asc") sort = { price_from: 1, created_at: -1 };
+    else if (sortKey === "price-desc") sort = { price_from: -1, created_at: -1 };
+    else if (sortKey === "featured") sort = { is_featured: -1, created_at: -1 };
+
+    const [total, products] = await Promise.all([
+      Product.countDocuments(filter),
+      Product.find(filter)
+        .select("name translations category_id brand_id price_from stock_total variant_count primary_image rating_avg rating_count compare_at is_featured")
+        .populate({ path: "category_id", select: "name translations" })
+        .populate({ path: "brand_id", select: "name translations" })
+        .sort(sort)
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+    ]);
+
+    // Single-variant tiles need a real Variant._id for Add to Cart
+    const singleIds = products.filter((p) => Number(p.variant_count) === 1).map((p) => p._id);
+    if (singleIds.length) {
+      const firstVariants = await Variant.aggregate([
+        { $match: { product_id: { $in: singleIds }, is_deleted: { $ne: true } } },
+        { $sort: { created_at: 1, _id: 1 } },
+        { $group: {
+          _id: "$product_id",
+          variant: { $first: { _id: "$_id", sku: "$sku", selling_price: "$selling_price", quantity: "$quantity", images: "$images" } },
+        } },
+      ]);
+      const byProduct = new Map(firstVariants.map((row) => [String(row._id), row.variant]));
+      for (const p of products) {
+        const v = byProduct.get(String(p._id));
+        if (v) p.variants = [v];
+      }
+    }
+
+    const data = products.map((p) => toProductTile(p, locale)).filter(Boolean);
+    const totalPages = Math.max(1, Math.ceil(total / limit) || 1);
+    return res.status(200).json({
+      success: true,
+      data,
+      products: data,
+      pagination: {
+        total,
+        page,
+        limit,
+        pages: totalPages,
+        hasNext: page < totalPages,
+        hasPrev: page > 1,
+      },
+      meta: { page, limit, total, totalPages },
+    });
+  } catch (error) {
+    log.error("[getProductTiles]", error);
+    return res.status(500).json({ success: false, message: "Could not load product tiles" });
+  }
+};
+
 // ======================================================
 // EXPORTS
 // ======================================================
 module.exports = {
   createProduct,
   getProducts,
+  getProductTiles,
   getProductStats,
   getProductFacets,
   getCategoryTiles,
   getProductById,
   getProductDocumentHistory,
+  getProductOptions,
   updateProduct,
   deleteProduct,
   toggleProductStatus,

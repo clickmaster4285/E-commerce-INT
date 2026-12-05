@@ -1,9 +1,10 @@
 const Attribute = require("../models/Attribute");
 const Category = require("../models/Category");
 const { getIO } = require("../utils/socket");
-const { pushGlobalActivity } = require("../utils/activityHelper");
 const { queueTranslationSync, hashText } = require("../utils/translationService");
 const log = require("../utils/logger");
+const { pullAttributeFromCategories } = require("../services/referentialCleanup");
+const { escapeRegex } = require("../utils/escapeRegex");
 
 const emitSocket = (event, data) => {
   try {
@@ -162,7 +163,7 @@ const getAttributeById = async (req, res) => {
     res.status(200).json({ success: true, data: attribute });
   } catch (error) {
     log.error("Error in getAttributeById:", error);
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "attributeController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -185,8 +186,8 @@ const getAttributes = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { code: { $regex: search, $options: "i" } },
+        { name: { $regex: escapeRegex(search), $options: "i" } },
+        { code: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -269,7 +270,7 @@ const getAttributes = async (req, res) => {
     });
   } catch (error) {
     log.error("Error in getAttributes:", error);
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "attributeController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -288,7 +289,7 @@ const getAttributeStats = async (req, res) => {
     return res.status(200).json({ success: true, stats: { total, active, withOptions, dataTypes: dataTypes.size } });
   } catch (error) {
     log.error("Error in getAttributeStats:", error);
-    return res.status(500).json({ success: false, message: error.message });
+    return (require("../utils/logger").error({ err: error }, "attributeController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -355,23 +356,13 @@ const createAttribute = async (req, res) => {
     emitSocket("attributeCreated", attribute.toObject());
 
     const io = req.io || getIO();
-    await pushGlobalActivity(
-      io,
-      {
-        action: `${req.user?.name || "Admin"} created attribute "${attribute.name}"`,
-        category: "Category Management",
-        performedBy: req.user?._id || null,
-        performedByName: req.user?.name || "Admin",
-        details: { attributeId: attribute._id, code: attribute.code },
-      },
-      req.user?._id || null
-    );
+
     res.status(201).json({ success: true, data: attribute });
   } catch (error) {
     if (error.code === 11000) {
       return res.status(409).json({ success: false, message: "Attribute code already exists" });
     }
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "attributeController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -390,7 +381,7 @@ const updateAttribute = async (req, res) => {
     const attribute = await Attribute.findOneAndUpdate(
       { _id: req.params.id, is_deleted: { $ne: true } },
       { ...data, updatedby: req.user?._id || null },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!attribute) {
       return res.status(404).json({ success: false, message: "Attribute not found" });
@@ -402,7 +393,7 @@ const updateAttribute = async (req, res) => {
     emitSocket("attributeUpdated", attribute.toObject());
     res.status(200).json({ success: true, data: attribute });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "attributeController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -451,7 +442,7 @@ const getAttributeCategories = async (req, res) => {
     res.status(200).json({ success: true, data: result });
   } catch (error) {
     log.error("Error in getAttributeCategories:", error);
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "attributeController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -536,7 +527,7 @@ const updateAttributeCategories = async (req, res) => {
     });
   } catch (error) {
     log.error("Error in updateAttributeCategories:", error);
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "attributeController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -545,16 +536,18 @@ const deleteAttribute = async (req, res) => {
     const attribute = await Attribute.findOneAndUpdate(
       { _id: req.params.id, is_deleted: { $ne: true } },
       { is_deleted: true, deleted_at: new Date(), deletedby: req.user?._id || null },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!attribute) {
       return res.status(404).json({ success: false, message: "Attribute not found" });
     }
+    // ✅ Category.attributes me dangling ref na rahe (§3.7)
+    await pullAttributeFromCategories(attribute._id);
     emitSocket("attributeDeleted", attribute.toObject());
     res.status(200).json({ success: true, message: "Attribute deleted successfully" });
   } catch (error) {
     log.error("Error in deleteAttribute:", error);
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "attributeController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 

@@ -1,20 +1,15 @@
+const { statusCounts, sumCounts, facetCounts } = require("../utils/statusCounts"); // status tabs ke liye ek aggregate (§4.3)
 const Discount = require("../models/Discount");
-const Deal = require("../models/Deal");
 const User = require("../models/User");
 const Employee = require("../models/Employee");
 const Product = require("../models/Product");
 const Category = require("../models/Category");
-const Brand = require("../models/brand");
-const { getIO } = require("../utils/socket");
+const Brand = require("../models/Brand");
+const { emitSocketEvent } = require("../utils/emitSocketEvent");
+const { escapeRegex } = require("../utils/escapeRegex");
 const log = require("../utils/logger");
 const { queueTranslationSync } = require("../utils/translationService");
-
-const emitSocketEvent = (event, data) => {
-  try {
-    const io = getIO();
-    if (io) io.emit(event, data);
-  } catch (_) {}
-};
+const { hydrate } = require("../utils/hydrate");
 
 // createdBy/updatedBy creator User ya Employee dono ho sakta hai.
 // Model ref sirf User hai, isliye populate fail hone par Employee se resolve karo.
@@ -305,7 +300,6 @@ exports.createDiscount = async (req, res) => {
     // SOCKET
     // ===================================================
     emitSocketEvent("discount:created", newDiscount);
-    emitSocketEvent("discountCreated", newDiscount);
 
     return res.status(201).json({
       message: "Discount created successfully",
@@ -349,8 +343,8 @@ exports.getDiscounts = async (req, res) => {
     if (search) {
       andClauses.push({
         $or: [
-          { name: { $regex: search, $options: "i" } },
-          { code: { $regex: search, $options: "i" } },
+          { name: { $regex: escapeRegex(search), $options: "i" } },
+          { code: { $regex: escapeRegex(search), $options: "i" } },
         ],
       });
     }
@@ -409,15 +403,18 @@ exports.getDiscounts = async (req, res) => {
       return { is_deleted: false, ...(all.length ? { $and: all } : {}) };
     };
 
-    // ---- LEGACY MODE (no limit) -> exact old behavior ----
+    // ---- LEGACY MODE (no limit) → hard-capped (§4.5) ----
     if (!limit) {
-      const discounts = await Discount.find(filter)
+      const { legacyCap } = require("../utils/legacyListCap");
+      let discounts = await Discount.find(filter)
         .populate("selectedProducts", "name translations sku selling_price")
         .populate("selectedCategories", "name translations")
         .populate("selectedBrands", "name translations")
-        .populate("createdBy", "name email")
-        .populate("updatedBy", "name email")
-        .sort({ createdAt: -1 });
+        .sort({ createdAt: -1 })
+        .limit(legacyCap(0, 50))
+        .lean();
+      discounts = await hydrate(discounts, { field: "createdBy", model: Employee, select: "name email" });
+      discounts = await hydrate(discounts, { field: "updatedBy", model: Employee, select: "name email" });
       return res.status(200).json(discounts);
     }
 
@@ -427,10 +424,13 @@ exports.getDiscounts = async (req, res) => {
     const safePage = Math.min(page, pages || 1);
     const skip = (safePage - 1) * limit;
 
-    const [baseTotal, activeCount, inactiveCount, discounts] = await Promise.all([
-      Discount.countDocuments(baseQuery),
-      Discount.countDocuments(withStatus("active")),
-      Discount.countDocuments(withStatus("inactive")),
+    // ✅ 3 countDocuments ki jagah ek $facet (§4.3)
+    const [statCounts, discounts] = await Promise.all([
+      facetCounts(Discount, {
+        total: baseQuery,
+        active: withStatus("active"),
+        inactive: withStatus("inactive"),
+      }),
       (() => {
         const query = Discount.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit);
         if (req.query.admin_list === "1") {
@@ -444,6 +444,10 @@ exports.getDiscounts = async (req, res) => {
           .populate("updatedBy", "name email");
       })(),
     ]);
+
+    const baseTotal = statCounts.total;
+    const activeCount = statCounts.active;
+    const inactiveCount = statCounts.inactive;
 
     return res.status(200).json({
       success: true,
@@ -779,7 +783,6 @@ exports.updateDiscount = async (req, res) => {
     const payload = (await buildDiscountResponse(updatedDiscount._id)) || updatedDiscount.toObject();
 
     emitSocketEvent("discount:updated", payload);
-    emitSocketEvent("discountUpdated", payload);
 
     return res.status(200).json({
       message: "Discount updated successfully",
@@ -810,7 +813,7 @@ exports.deleteDiscount = async (req, res) => {
     const deletedDiscount = await Discount.findOneAndUpdate(
       { _id: req.params.id, is_deleted: false },
       { is_deleted: true },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!deletedDiscount) {
@@ -818,7 +821,6 @@ exports.deleteDiscount = async (req, res) => {
     }
 
     emitSocketEvent("discount:deleted", req.params.id);
-    emitSocketEvent("discountDeleted", req.params.id);
 
     return res.status(200).json({ message: "Discount deleted successfully" });
   } catch (error) {
@@ -834,6 +836,7 @@ exports.getPublicDiscounts = async (req, res) => {
   try {
     const now = new Date();
 
+    // Badge/pricing fields only — no code, usageLimit, perUserLimit, minOrderValue (§9.2)
     const discounts = await Discount.find({
       is_deleted: false,
       isActive: true,
@@ -841,11 +844,12 @@ exports.getPublicDiscounts = async (req, res) => {
       startDate: { $lte: now },
       endDate: { $gte: now },
     })
-      .populate("selectedProducts", "_id name selling_price")
+      .populate("selectedProducts", "_id name")
       .populate("selectedCategories", "_id name")
       .populate("selectedBrands", "_id name")
-      .select("-createdBy -usageCount -__v")
-      .sort({ priority: -1, createdAt: -1 });
+      .select("_id name type value applyTo selectedProducts selectedCategories selectedBrands selectedTags priority startDate endDate isActive status isStackable translations.name")
+      .sort({ priority: -1, createdAt: -1 })
+      .lean();
 
     return res.status(200).json({
       success: true,
@@ -859,197 +863,3 @@ exports.getPublicDiscounts = async (req, res) => {
     });
   }
 };
-
-// =====================================================
-// HELPER: Calculate Discounted Price for a Product
-// =====================================================
-
-const calculateDiscountedPrice = async (product, discounts) => {
-  const originalPriceSnapshot = Number(product.selling_price || product.price || 0);
-
-  // =====================================================
-  // DEAL PRIORITY: If product belongs to any active deal,
-  // do NOT apply discount on top of the deal's price.
-  // Deal price is already applied separately via the deal system.
-  // =====================================================
-  try {
-    const now = new Date();
-    const productIdStr = String(product._id || product.id || "");
-    const productCategoryId = String(
-      product.category?._id || product.category || product.categoryId || ""
-    );
-    const productBrandId = String(
-      product.brand?._id || product.brand || product.brandId || ""
-    );
-
-    const activeDeal = await Deal.findOne({
-      isActive: true,
-      startDate: { $lte: now },
-      endDate: { $gte: now },
-      $or: [
-        { applyTo: "all" },
-        { applyTo: "product", productIds: product._id },
-        { applyTo: "category", categoryIds: product.category?._id || product.category || product.categoryId },
-        { applyTo: "brand", brandIds: product.brand?._id || product.brand || product.brandId },
-      ],
-    }).lean();
-
-    if (activeDeal) {
-      const dealApplies =
-        activeDeal.applyTo === "all" ||
-        (activeDeal.applyTo === "product" &&
-          Array.isArray(activeDeal.productIds) &&
-          activeDeal.productIds.some(
-            (p) => String(p?._id || p) === productIdStr
-          )) ||
-        (activeDeal.applyTo === "category" &&
-          productCategoryId &&
-          Array.isArray(activeDeal.categoryIds) &&
-          activeDeal.categoryIds.some(
-            (c) => String(c?._id || c) === productCategoryId
-          )) ||
-        (activeDeal.applyTo === "brand" &&
-          productBrandId &&
-          Array.isArray(activeDeal.brandIds) &&
-          activeDeal.brandIds.some(
-            (b) => String(b?._id || b) === productBrandId
-          ));
-
-      if (dealApplies) {
-        // ✅ Apply the deal's OWN discount to the price.
-        // Percentage / fixed_amount → reduce price. buy_x_get_y / bundle /
-        // free_shipping → no price change (free items / shipping only).
-        // Regular (non-deal) discounts are skipped entirely for this product.
-        const dealType = activeDeal.type;
-        const dealValue = Number(activeDeal.discountValue || 0);
-
-        let dealDiscountedPrice = originalPriceSnapshot;
-        let dealHasDiscount = false;
-        let dealSavings = 0;
-
-        if (dealType === "percentage") {
-          dealDiscountedPrice = Math.round(originalPriceSnapshot * (1 - dealValue / 100) * 100) / 100;
-          dealHasDiscount = true;
-          dealSavings = Math.round((originalPriceSnapshot - dealDiscountedPrice) * 100) / 100;
-        } else if (dealType === "fixed_amount") {
-          dealDiscountedPrice = Math.max(0, originalPriceSnapshot - dealValue);
-          dealHasDiscount = dealDiscountedPrice < originalPriceSnapshot;
-          dealSavings = Math.round((originalPriceSnapshot - dealDiscountedPrice) * 100) / 100;
-        }
-
-        return {
-          hasDiscount: dealHasDiscount,
-          originalPrice: originalPriceSnapshot,
-          discountedPrice: dealDiscountedPrice,
-          discountValue: dealValue,
-          discountType: dealType,
-          discountName: activeDeal.name || "",
-          savings: dealSavings,
-          matchedDeal: activeDeal,
-        };
-      }
-    }
-  } catch (_) {
-    // If deal lookup fails, fall through to normal discount logic.
-  }
-
-  if (!discounts || !Array.isArray(discounts) || discounts.length === 0) {
-    return {
-      hasDiscount: false,
-      originalPrice: product.selling_price || product.price || 0,
-      discountedPrice: product.selling_price || product.price || 0,
-      discountValue: 0,
-      discountType: null,
-      discountName: null,
-    };
-  }
-
-  const originalPrice = Number(product.selling_price || product.price || 0);
-  let bestDiscount = null;
-  let bestFinalPrice = originalPrice;
-
-  for (const discount of discounts) {
-    if (!discount.isActive) continue;
-
-    // Check if discount applies to this product
-    let applies = false;
-
-    if (discount.applyTo === "all") {
-      applies = true;
-    } else if (discount.applyTo === "specific_products") {
-      applies = discount.selectedProducts.some(
-        (p) => String(p._id || p) === String(product._id || product.id)
-      );
-    } else if (discount.applyTo === "specific_categories") {
-      const productCategoryId = String(
-        product.category?._id || product.category || product.categoryId
-      );
-      applies = discount.selectedCategories.some(
-        (c) => String(c._id || c) === productCategoryId
-      );
-    } else if (discount.applyTo === "specific_brands") {
-      const productBrandId = String(
-        product.brand?._id || product.brand || product.brandId
-      );
-      applies = discount.selectedBrands.some(
-        (b) => String(b._id || b) === productBrandId
-      );
-    } else if (discount.applyTo === "price_range") {
-      applies =
-        discount.priceMin !== null &&
-        discount.priceMax !== null &&
-        originalPrice >= discount.priceMin &&
-        originalPrice <= discount.priceMax;
-    }
-
-    if (!applies) continue;
-
-    // Calculate final price for this discount
-    let finalPrice = originalPrice;
-
-    if (discount.type === "percentage") {
-      finalPrice = originalPrice * (1 - discount.value / 100);
-      if (
-        discount.maxDiscountAmount &&
-        originalPrice - finalPrice > discount.maxDiscountAmount
-      ) {
-        finalPrice = originalPrice - discount.maxDiscountAmount;
-      }
-    } else if (discount.type === "fixed") {
-      finalPrice = Math.max(0, originalPrice - discount.value);
-    } else if (discount.type === "fixed_price") {
-      finalPrice = discount.value;
-    }
-
-    // Pick the best discount (lowest final price)
-    if (finalPrice < bestFinalPrice) {
-      bestFinalPrice = finalPrice;
-      bestDiscount = discount;
-    }
-  }
-
-  if (!bestDiscount) {
-    return {
-      hasDiscount: false,
-      originalPrice,
-      discountedPrice: originalPrice,
-      discountValue: 0,
-      discountType: null,
-      discountName: null,
-    };
-  }
-
-  return {
-    hasDiscount: true,
-    originalPrice,
-    discountedPrice: Math.round(bestFinalPrice * 100) / 100,
-    discountValue: bestDiscount.value,
-    discountType: bestDiscount.type,
-    discountName: bestDiscount.name,
-    discountCode: bestDiscount.code,
-    savings: Math.round((originalPrice - bestFinalPrice) * 100) / 100,
-  };
-};
-
-// Export helper for use in other controllers
-exports.calculateDiscountedPrice = calculateDiscountedPrice;

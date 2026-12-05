@@ -1,6 +1,7 @@
 "use client";
 
 import FallbackImage from "@/components/common/FallbackImage";
+import { isAdminRole } from "@/lib/roles";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -17,7 +18,7 @@ import { localizedStrictField } from "@/i18n/localize";
 
 import { employeeApi } from "@/apis/admin/employeeApi";
 import adminHttp from "@/apis/axiosInstance";
-import { employeeSocketApi, useEmployeeSocketSync } from "@/hooks/admin/useAdminSocket";
+import { useEmployeeSocketSync } from "@/hooks/admin/useAdminSocket";
 
 const DEFAULT_PAGE_SIZE = 20;
 const PREDEFINED_DEPARTMENTS = ["HR", "Manager", "IT", "Finance", "Marketing", "Customer Service"];
@@ -60,7 +61,11 @@ function DepartmentDropdown({ value, onChange, disabled }) {
   const inputRef = useRef(null);
 
   // Sync external value changes
-  useEffect(() => { if (value !== undefined) setInputValue(value || ""); }, [value]);
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    if (value !== undefined) setInputValue(value || "");
+  }
 
   // Close on click outside
   useEffect(() => {
@@ -245,7 +250,7 @@ export default function EmployeesPage() {
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
-  const isCurrentAdmin = String(currentUserProfile?.role || "").toLowerCase() === "admin";
+  const isCurrentAdmin = isAdminRole(currentUserProfile?.role);
   // ✅ Jis ko 'employees' permission hai wahi add/edit/delete kar sakta hai
   const canManageEmployees = isCurrentAdmin || currentUserProfile?.permissions?.employees !== false;
   const denyEmployeesAccess = () =>
@@ -308,7 +313,7 @@ export default function EmployeesPage() {
   const employeeSummary = paginatedEmployeesData?.summary || { total: pagination.total, active: 0, inactive: 0 };
 
   const createMutation = useMutation({
-    mutationFn: employeeSocketApi.create,
+    mutationFn: (data) => employeeApi.create(data),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["employees"] });
       toast.success(t("admin.employees.toast.created"));
@@ -318,7 +323,7 @@ export default function EmployeesPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: employeeSocketApi.update,
+    mutationFn: ({ id, data }) => employeeApi.update(id, data),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["employees"] });
       toast.success(t("admin.employees.toast.updated"));
@@ -328,7 +333,7 @@ export default function EmployeesPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: employeeSocketApi.delete,
+    mutationFn: (id) => employeeApi.delete(id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["employees"] });
       toast.success(t("admin.employees.toast.deleted"));
@@ -340,7 +345,7 @@ export default function EmployeesPage() {
   });
 
   const bulkDeleteMutation = useMutation({
-    mutationFn: (ids) => Promise.all(ids.map((id) => employeeSocketApi.delete(id))),
+    mutationFn: (ids) => Promise.all(ids.map((id) => employeeApi.delete(id))),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["employees"] });
       toast.success(t("admin.employees.toast.bulkDeleted", { count: new Intl.NumberFormat(employeeLocaleTag(locale)).format(selectedIds.length) }));
@@ -351,7 +356,7 @@ export default function EmployeesPage() {
   });
 
   const toggleStatusMutation = useMutation({
-    mutationFn: employeeSocketApi.toggleStatus,
+    mutationFn: (id) => employeeApi.toggleStatus(id),
     onSuccess: async (updatedEmployee) => {
       queryClient.setQueryData(["employees"], (oldData) => {
         if (!Array.isArray(oldData)) return oldData;
@@ -517,9 +522,8 @@ export default function EmployeesPage() {
   const paginatedEmployees = employees; 
   const totalPages = pagination.pages || 1;
 
-  useEffect(() => {
-    if (currentPage > totalPages) setCurrentPage(totalPages);
-  }, [currentPage, totalPages]);
+  // Page clamp (render ke dauran adjust)
+  if (currentPage > totalPages) setCurrentPage(totalPages);
 
   useEffect(() => {
     if (!actionMenu) return;

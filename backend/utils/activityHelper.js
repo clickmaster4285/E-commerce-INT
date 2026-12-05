@@ -1,69 +1,20 @@
-const User = require("../models/User");
-const log = require("./logger");
+const audit = require("../services/audit");
 
-/**
- * Pushes activity to a specific user's array
- */
-const pushActivityToUser = async (userId, activityData) => {
-  try {
-    if (!userId) return;
-    await User.findByIdAndUpdate(userId, {
-      $push: {
-        activities: {
-          $each: [{ ...activityData, timestamp: new Date() }],
-          $position: 0, // Newest first
-          $slice: 100,  // Keep last 100
-        },
-      },
-    });
-  } catch (err) {
-    log.error("⚠️ pushActivityToUser error:", err.message);
-  }
-};
-
-/**
- * Pushes activity to ALL admin/staff users and broadcasts via Socket
- */
-const pushGlobalActivity = async (io, activityData, performerId) => {
-  try {
-    const { action, category, performedBy, performedByName, details } = activityData;
-
-    // 1. Find all staff/admin users
-    const users = await User.find({
-      role: { $in: ["admin", "staff", "manager"] },
-      is_deleted: false,
-    }).select("_id");
-
-    // 2. Save to their DB arrays (Atomic Update)
-    await User.updateMany(
-      { _id: { $in: users.map((u) => u._id) } },
-      {
-        $push: {
-          activities: {
-            $each: [{ action, category, performedBy, performedByName, details, timestamp: new Date() }],
-            $position: 0,
-            $slice: 100,
-          },
-        },
-      }
-    );
-
-    // 3. Broadcast to everyone connected via Socket
-    if (io) {
-      io.emit("activity:new", {
-        action,
-        category,
-        performedBy,
-        performedByName,
-        details,
-        timestamp: new Date(),
-        _id: Date.now().toString(), // Temp ID for React key
-      });
-    }
-    
-  } catch (err) {
-    log.error("⚠️ pushGlobalActivity error:", err.message);
-  }
+const pushStoreActivity = async (storeId, req, action, summary, details = null) => {
+  if (!storeId) return;
+  const actor = req?.superAdmin || req?.user;
+  const actorType = req?.superAdmin ? "superadmin" : req?.user ? "employee" : "system";
+  const actorName = actor?.name || actor?.email || (actorType === "superadmin" ? "Super Admin" : actorType === "employee" ? "Employee" : "System");
+  // AuditEvent only — Store.activity embedding stopped (§3.5 cutover)
+  audit.record({
+    entityType: "store",
+    entityId: storeId,
+    action: String(action || "activity"),
+    actorType,
+    actorId: actor?._id || actor?.id || null,
+    actorName,
+    meta: { summary, details },
+  });
 };
 
 /**
@@ -121,8 +72,7 @@ const isSameList = (a, b) => {
 };
 
 module.exports = {
-  pushActivityToUser,
-  pushGlobalActivity,
+  pushStoreActivity,
   getChanges,
   stableStringify,
   isSameValue,

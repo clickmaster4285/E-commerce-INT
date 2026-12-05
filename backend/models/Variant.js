@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+const tenantScope = require("../utils/tenantScopePlugin");
+const softDeletePlugin = require("../utils/softDeletePlugin");
 
 // Image information
 const imageSchema = new mongoose.Schema(
@@ -38,7 +40,6 @@ const variantSchema = new mongoose.Schema(
     sku: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
     },
     title: {
@@ -112,8 +113,14 @@ const variantSchema = new mongoose.Schema(
       enum: ["active", "inactive"],
     },
     // ✅ NEW: Tags field added here
+    // Legacy string tags — naya code tag_ids use kare (tag_ids aaye to ye likhna band)
     tags: {
       type: [String],
+      default: [],
+    },
+    // Tag refs (§3.7) — naam badalne par har variant me string update nahi karni padti
+    tag_ids: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Tag" }],
       default: [],
     },
     images: {
@@ -122,19 +129,23 @@ const variantSchema = new mongoose.Schema(
     },
     createdby: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
+      ref: "Employee",
       default: null,
     },
     updatedby: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
+      ref: "Employee",
       default: null,
     },
     deletedby: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
+      ref: "Employee",
       default: null,
     },
+    // Soft-delete (optimizeplan.md §2.5) — pehle field missing thi, is liye
+    // is_deleted:{$ne:true} filters kuch nahi karti thin.
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
   },
   {
     timestamps: {
@@ -144,10 +155,17 @@ const variantSchema = new mongoose.Schema(
   }
 );
 
-// ✅ Shop facets (price/stock) + price sort: pehle variant + stock sums
-// isi index se serve hote hain. `_id` tail is liye taake variantStatsMap
-// wala { created_at: 1, _id: 1 } sort bhi index se aaye (in-memory
-// filesort nahi) — $first hamesha deterministic rehta hai.
-variantSchema.index({ product_id: 1, is_deleted: 1, created_at: 1, _id: 1 });
+// ✅ Shop facets + variant list — store-scoped compound (§3.3)
+variantSchema.index({ storeId: 1, product_id: 1, is_deleted: 1, created_at: 1, _id: 1 });
+
+
+// ── Multi-tenant ──
+variantSchema.plugin(tenantScope); // har store ka data alag (storeId)
+variantSchema.plugin(softDeletePlugin);
+// Case-insensitive SKU per store (collation strength 2)
+variantSchema.index(
+  { storeId: 1, sku: 1 },
+  { unique: true, collation: { locale: "en", strength: 2 } },
+);
 
 module.exports = mongoose.model("Variant", variantSchema);

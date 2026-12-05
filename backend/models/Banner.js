@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const tenantScope = require("../utils/tenantScopePlugin");
 
 const buttonSchema = new mongoose.Schema({
   text: { type: String, default: "" },
@@ -68,6 +69,11 @@ const bannerSchema = new mongoose.Schema(
     position: { type: Number, default: 0 },
 
     desktopImage: { type: String, required: true },
+    // Controller ye fields pehle se bhejta tha par schema me na hone se Mongoose
+    // chupke se drop kar deta tha (strict mode) — ab save hote hain.
+    tabletImage: { type: String, default: "" },
+    mobileImage: { type: String, default: "" },
+    secondaryButton: { type: buttonSchema, default: () => ({}) },
    
     
 
@@ -75,13 +81,15 @@ const bannerSchema = new mongoose.Schema(
     eyebrow: { type: String, default: "" },
     heading: { type: String, default: "" },
     description: { type: String, default: "" },
-    
+    altText: { type: String, default: "" },
+    backgroundColor: { type: String, default: "" },
+    displayRules: { type: displayRulesSchema, default: () => ({}) },
+
     primaryButton: { type: buttonSchema, default: () => ({}) },
 
     startDate: { type: Date },
     endDate: { type: Date },
-   
-   
+
     storeId: { type: mongoose.Schema.Types.ObjectId, ref: "Store" },
 
     createdby: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
@@ -90,7 +98,12 @@ const bannerSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// ✅ Active hero list (status + position order) isi index se serve hoti hai.
-bannerSchema.index({ status: 1, position: 1 });
+// ── Multi-tenant — storeId schema par hai; compound indexes neeche (index: false)
+bannerSchema.plugin(tenantScope, { index: false });
+bannerSchema.index({ storeId: 1, status: 1, position: 1 });
+bannerSchema.index({ storeId: 1, position: 1 }, { unique: true });
+// Banner scheduler — cross-store scan (optimizeplan §3.3)
+bannerSchema.index({ status: 1, startDate: 1 });
+bannerSchema.index({ status: 1, endDate: 1 });
 
 module.exports = mongoose.model("Banner", bannerSchema);

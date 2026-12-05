@@ -6,16 +6,11 @@ const Quote = require("../models/Quote");
 const Invoice = require("../models/Invoice");
 const syncLeadCustomer = require("../utils/syncLeadCustomer");
 const { auditEvent, diffFields } = require("../utils/auditHistory");
-
-const escapeRegex = (value) => String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const { escapeRegex } = require("../utils/escapeRegex");
 
 const getCustomersAdmin = async (req, res) => {
   try {
-    const convertedLeads = await Lead.find({
-      status: { $in: ["Customer", "Converted"] },
-      is_deleted: { $ne: true },
-    });
-    for (const lead of convertedLeads) await syncLeadCustomer(lead, req.user?._id || null);
+    // No write-on-read syncLeadCustomer here (§3.6 / §9.3) — sync on convert/update only
 
     const search = String(req.query.search || "").trim();
     const baseFilter = { is_deleted: { $ne: true } };
@@ -34,11 +29,13 @@ const getCustomersAdmin = async (req, res) => {
     if (contactFilter === "phone") listFilter.phone = { $nin: ["", null] };
     else if (contactFilter === "email") listFilter.email = { $nin: ["", null] };
 
-    // Calls without `page` retain the full-list response for POS/invoice flows.
+    // Calls without `page` retain the list response for POS/invoice flows (hard-capped §4.5).
     if (req.query.page === undefined) {
+      const { legacyCap } = require("../utils/legacyListCap");
       const customers = await Customer.find(listFilter)
         .select("_id name phone email address created_at translations")
         .sort({ created_at: -1, _id: -1 })
+        .limit(legacyCap(req.query.limit, 100))
         .lean();
       return res.status(200).json({ success: true, data: customers });
     }
@@ -80,7 +77,7 @@ const getCustomersAdmin = async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "customerController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -100,37 +97,77 @@ const searchCustomers = async (req, res) => {
 
     res.status(200).json({ success: true, data: customers });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "customerController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
 const getCustomerById = async (req, res) => {
   try {
-    const customer = await Customer.findOne({ _id: req.params.id, is_deleted: { $ne: true } }).lean();
+    const customer = await Customer.findOne({ _id: req.params.id, is_deleted: { $ne: true } })
+      .select("-translation_source -translation_status -__v")
+      .lean();
     if (!customer) return res.status(404).json({ success: false, message: "Customer not found" });
 
-    const [sales, quotes, invoices] = await Promise.all([
-      PosSale.find({ customer_id: customer._id }).sort({ created_at: -1 }).lean(),
-      Quote.find({ customer_id: customer._id, is_deleted: { $ne: true } }).select("-activity").sort({ created_at: -1 }).lean(),
-      Invoice.find({ customer_id: customer._id, is_deleted: { $ne: true } }).select("-activity").sort({ created_at: -1 }).lean(),
+    // Prefill-only for quote/invoice new pages (§9.3)
+    if (String(req.query.slim || "") === "1") {
+      return res.status(200).json({
+        success: true,
+        data: {
+          _id: customer._id,
+          name: customer.name || "",
+          email: customer.email || "",
+          phone: customer.phone || "",
+          address: customer.address || "",
+          notes: customer.notes || "",
+        },
+      });
+    }
+
+    const salesFilter = { customer_id: customer._id };
+    const quoteFilter = { customer_id: customer._id, is_deleted: { $ne: true } };
+    const invoiceFilter = { customer_id: customer._id, is_deleted: { $ne: true } };
+
+    const [sales, quotes, invoices, total_sales, quote_count, invoice_count, spentAgg] = await Promise.all([
+      PosSale.find(salesFilter)
+        .select("sale_number total status payment.method created_at items.product_name items.quantity")
+        .sort({ created_at: -1 })
+        .limit(20)
+        .lean(),
+      Quote.find(quoteFilter)
+        .select("quote_number total status quote_date created_at")
+        .sort({ created_at: -1 })
+        .limit(20)
+        .lean(),
+      Invoice.find(invoiceFilter)
+        .select("invoice_number total status invoice_date created_at")
+        .sort({ created_at: -1 })
+        .limit(20)
+        .lean(),
+      PosSale.countDocuments(salesFilter),
+      Quote.countDocuments(quoteFilter),
+      Invoice.countDocuments(invoiceFilter),
+      PosSale.aggregate([
+        { $match: salesFilter },
+        { $group: { _id: null, total: { $sum: { $ifNull: ["$total", 0] } } } },
+      ]),
     ]);
-    const totalSpent = sales.reduce((sum, sale) => sum + (Number(sale.total) || 0), 0);
+    const total_spent = Number(spentAgg[0]?.total) || 0;
 
     res.status(200).json({
       success: true,
       data: {
         ...customer,
-        total_sales: sales.length,
-        total_spent: totalSpent,
+        total_sales,
+        total_spent,
         recent_sales: sales,
-        quote_count: quotes.length,
+        quote_count,
         quote_history: quotes,
-        invoice_count: invoices.length,
+        invoice_count,
         invoice_history: invoices,
       },
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "customerController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -150,10 +187,13 @@ const createCustomer = async (req, res) => {
       createdby: req.user?._id || null,
       activity: [auditEvent(req, "created", [{ field: "Customer", before: "—", after: String(name).trim() }])],
     });
+    try {
+      require("../services/storeStats").bumpPlatform({ customers: 1 });
+    } catch (_) { /* fire-and-forget */ }
 
     res.status(201).json({ success: true, data: customer });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "customerController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -189,7 +229,7 @@ const updateCustomer = async (req, res) => {
     }
     res.status(200).json({ success: true, data: customer });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "customerController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 
@@ -203,7 +243,7 @@ const deleteCustomer = async (req, res) => {
     await customer.save();
     res.status(200).json({ success: true, message: "Customer deleted" });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    (require("../utils/logger").error({ err: error }, "customerController failed"), res.status(500).json({ success: false, message: "Something went wrong. Please try again." }));
   }
 };
 

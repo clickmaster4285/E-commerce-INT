@@ -1,5 +1,4 @@
 const mongoose = require("mongoose");
-const path = require("path");
 const fs = require("fs-extra");
 const Review = require("../models/Review");
 const Product = require("../models/Product");
@@ -7,21 +6,12 @@ const Order = require("../models/Order");
 const User = require("../models/User");
 const Employee = require("../models/Employee");
 const { queueTranslationSync } = require("../utils/translationService");
-
-// ==========================================
-// 🔌 SOCKET HELPER (baqi controllers ki tarah)
-// Admin review actions (hide/unhide, response) sab connected
-// admin panels par live sync hote hain.
-// ==========================================
-const emitSocketEvent = (event, data) => {
-  try {
-    const { getIO } = require("../utils/socket");
-    const io = getIO();
-    if (io) io.emit(event, data);
-  } catch (error) {
-    console.error("⚠️ Review socket emit failed:", error.message);
-  }
-};
+const log = require("../utils/logger"); // catch blocks log.error use karte hain — pehle require hi nahi tha
+const { emitSocketEvent } = require("../utils/emitSocketEvent");
+const { escapeRegex } = require("../utils/escapeRegex");
+const { parsePagination, paginationMeta } = require("../utils/paginate");
+const { ratingSummaryFromReviews } = require("../utils/ratingSummary");
+const { refreshAsync: refreshProductSummary } = require("../services/productSummary");
 
 // ==========================================
 // ⭐ PRODUCT REVIEWS (delivered orders only)
@@ -54,22 +44,6 @@ const reviewFilter = (productId) => ({
   status: "active",
   is_deleted: { $ne: true },
 });
-
-const calcSummary = (reviews) => {
-  const count = reviews.length;
-  const distribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-  let sum = 0;
-  reviews.forEach((r) => {
-    const rating = Number(r.rating) || 0;
-    sum += rating;
-    if (distribution[rating] !== undefined) distribution[rating] += 1;
-  });
-  return {
-    avg: count ? Math.round((sum / count) * 10) / 10 : 0,
-    count,
-    distribution,
-  };
-};
 
 // Populate review owners from both account collections. Older reviews can
 // reference an employee account even though the Review ref points to User.
@@ -109,8 +83,7 @@ const getProductReviews = async (req, res) => {
     if (!toObjectId(productId)) {
       return res.status(400).json({ success: false, message: "Invalid product ID" });
     }
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 10, maxLimit: 50 });
     const ratingParam = parseInt(req.query.rating, 10);
     const sortKey = String(req.query.sort || "newest");
     const sortMap = {
@@ -128,18 +101,34 @@ const getProductReviews = async (req, res) => {
     }
     const total = await Review.countDocuments(filter);
 
-    const reviews = await Review.find(filter)
-      .select("-helpfulCount -helpfulBy")
+    const reviewsRaw = await Review.find(filter)
       .populate("user_id", "name avatar")
       .sort(sort)
-      .skip((page - 1) * limit)
+      .skip(skip)
       .limit(limit)
       .lean();
 
+    // Public DTO: no raw user_id / staff responder name (§9.2 ReviewItem)
+    const reviews = reviewsRaw.map((r) => ({
+      _id: r._id,
+      rating: r.rating,
+      title: r.title,
+      comment: r.comment,
+      images: r.images,
+      videos: r.videos,
+      verifiedPurchase: r.verifiedPurchase,
+      created_at: r.created_at,
+      user: r.user_id ? { name: r.user_id.name, avatar: r.user_id.avatar } : null,
+      storeResponse: r.storeResponse
+        ? { message: r.storeResponse.message, responded_at: r.storeResponse.responded_at }
+        : null,
+    }));
+
     // ✅ Summary is computed from all reviews (not just the current page / filter)
     const allRatings = await Review.find(baseFilter).select("rating").lean();
-    const summary = calcSummary(allRatings);
+    const summary = ratingSummaryFromReviews(allRatings);
 
+    const { pages } = paginationMeta(page, limit, total);
     return res.status(200).json({
       success: true,
       summary,
@@ -148,7 +137,7 @@ const getProductReviews = async (req, res) => {
         total,
         page,
         limit,
-        pages: Math.max(1, Math.ceil(total / limit)),
+        pages,
         hasNext: page * limit < total,
         hasPrev: page > 1,
       },
@@ -171,12 +160,15 @@ const getMyReviews = async (req, res) => {
     if (!userId) {
       return res.status(401).json({ success: false, message: "Login required" });
     }
+    const { legacyCap } = require("../utils/legacyListCap");
+    const limit = legacyCap(req.query.limit, 50);
     const reviews = await Review.find({
       user_id: toObjectId(userId),
       is_deleted: { $ne: true },
     })
       .select("product_id rating title comment images videos status created_at updated_at storeResponse")
       .sort({ created_at: -1 })
+      .limit(limit)
       .lean();
     return res.status(200).json({ success: true, reviews });
   } catch (error) {
@@ -250,6 +242,7 @@ const createReview = async (req, res) => {
       verifiedPurchase: true,
     });
     queueTranslationSync(Review, review._id);
+    refreshProductSummary(review.product_id);
 
     const populated = await Review.findById(review._id)
       .populate("user_id", "name avatar")
@@ -331,6 +324,7 @@ const updateReview = async (req, res) => {
 
     await review.save();
     queueTranslationSync(Review, review._id);
+    refreshProductSummary(review.product_id);
     await deleteReviewMediaFiles({ images: removedImages, videos: removedVideos });
     const populated = await Review.findById(review._id)
       .populate("user_id", "name avatar")
@@ -353,9 +347,9 @@ const deleteReviewMediaFiles = async (review) => {
   ];
   for (const url of urls) {
     try {
-      const clean = String(url || "").replace(/^\/+/, "");
-      const filePath = path.join(process.cwd(), clean);
-      if (await fs.pathExists(filePath)) await fs.remove(filePath);
+      // Sirf isi store ki (ya purani shared) file — dusre store ka path / ../ null
+      const filePath = require("../utils/uploadPaths").localPathForUrl(null, url);
+      if (filePath && (await fs.pathExists(filePath))) await fs.remove(filePath);
     } catch (err) {
       log.error("Review media delete error:", err.message);
     }
@@ -380,10 +374,12 @@ const deleteReview = async (req, res) => {
     if (!isOwner && !isStaff) {
       return res.status(403).json({ success: false, message: "You cannot delete this review" });
     }
+    const productId = review.product_id;
     review.is_deleted = true;
     review.deleted_at = new Date();
     await review.save();
     await deleteReviewMediaFiles(review);
+    refreshProductSummary(productId);
     return res.status(200).json({ success: true, message: "Review deleted" });
   } catch (error) {
     log.error("❌ [deleteReview] Error:", error.message);
@@ -410,6 +406,7 @@ const setReviewStatus = async (req, res) => {
     }
     review.status = status;
     await review.save();
+    refreshProductSummary(review.product_id);
     emitSocketEvent("reviewUpdated", {
       _id: review._id,
       product_id: review.product_id,
@@ -471,7 +468,7 @@ const deleteReviewResponse = async (req, res) => {
     const review = await Review.findOneAndUpdate(
       { _id: req.params.id, is_deleted: { $ne: true } },
       { $unset: { storeResponse: 1 } },
-      { new: false },
+      { returnDocument: "after" },
     );
     if (!review) return res.status(404).json({ success: false, message: "Review not found" });
     emitSocketEvent("reviewUpdated", {
@@ -492,8 +489,7 @@ const deleteReviewResponse = async (req, res) => {
 // ==========================================
 const getAdminReviews = async (req, res) => {
   try {
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 50 });
     const search = String(req.query.search || "").trim();
     const ratingParam = parseInt(req.query.rating, 10);
     const statusParam = String(req.query.status || "all");
@@ -512,16 +508,15 @@ const getAdminReviews = async (req, res) => {
       filter.rating = ratingParam;
     }
     if (search) {
-      const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const rx = new RegExp(escapeRegex(search), "i");
       filter.$or = [{ title: rx }, { comment: rx }];
     }
 
     const total = await Review.countDocuments(filter);
     const reviews = await Review.find(filter)
-      .select("-helpfulCount -helpfulBy")
       .populate("product_id", "name translations")
       .sort(sort)
-      .skip((page - 1) * limit)
+      .skip(skip)
       .limit(limit)
       .lean();
     await hydrateReviewCustomers(reviews);
@@ -557,7 +552,7 @@ const getAdminReviews = async (req, res) => {
         total,
         page,
         limit,
-        pages: Math.max(1, Math.ceil(total / limit)),
+        pages: paginationMeta(page, limit, total).pages,
         hasNext: page * limit < total,
         hasPrev: page > 1,
       },
@@ -574,7 +569,6 @@ const getAdminReviewById = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid review ID" });
     }
     const review = await Review.findOne({ _id: req.params.id, is_deleted: { $ne: true } })
-      .select("-helpfulCount -helpfulBy")
       .populate("product_id", "name translations")
       .lean();
     if (!review) return res.status(404).json({ success: false, message: "Review not found" });

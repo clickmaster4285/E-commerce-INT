@@ -12,6 +12,11 @@ const list = (res) => {
 // 🛡️ ADMIN PRODUCT API
 // ==========================================
 export const adminProductApi = {
+  getOptions: ({ search = "", limit = 50 } = {}) =>
+    adminHttp
+      .get("/products/options", { params: { search: search || undefined, limit } })
+      .then((res) => (Array.isArray(res.data?.data) ? res.data.data : [])),
+
   // ✅ Ab /products use karo (admin/all exist nahi karta)
   getAll: () => adminHttp.get("/products").then(list),
 
@@ -54,7 +59,9 @@ export const adminProductApi = {
     adminHttp.get("/products", { params: { brand_id: brandId, brand_detail: 1, locale } }).then(list),
 
   getById: (id, locale = "") =>
-    adminHttp.get(`/products/${id}`, locale ? { params: { locale } } : undefined).then((res) => res.data?.data || res.data),
+    adminHttp
+      .get(`/products/admin/${id}`, locale ? { params: { locale } } : undefined)
+      .then((res) => res.data?.data || res.data),
 
   getDocumentHistory: (id) =>
     adminHttp.get(`/products/admin/${id}/history`).then((res) => res.data?.data || res.data || {}),

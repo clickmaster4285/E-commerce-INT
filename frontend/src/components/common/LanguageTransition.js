@@ -35,13 +35,13 @@ import FallbackImage from "@/components/common/FallbackImage";
 //   (`--bg-main`/`--accent`) or the storefront ones (`--user-bg`/`--user-accent`)
 //   — so the curtain never flashes the wrong colors.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import { usePathname } from "next/navigation";
-import { useSelector } from "react-redux";
+import { useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_LOCALE, isRtl } from "@/i18n/config";
-import { translate } from "@/i18n/translations";
+import { translate, loadLocale, isLocaleLoaded } from "@/i18n/translations";
 
 const API_ORIGIN = process.env.NEXT_PUBLIC_SERVERURL?.replace(/\/api\/?$/, "");
 
@@ -70,17 +70,35 @@ export default function LanguageTransition({
   onSwitch,
   onComplete,
 }) {
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
   const [phase, setPhase] = useState("cover");
   const [logoFailed, setLogoFailed] = useState(false);
 
-  // Store identity is optional to pass — fall back to the same Redux slice the
-  // sidebar and login pages read, so callers can render this with nothing.
-  const reduxStoreName = useSelector((state) => state?.storeInfo?.storeName);
-  const reduxLogo = useSelector((state) => state?.storeInfo?.logo);
-  const storeName = storeNameProp || reduxStoreName || "";
+  // The "switching language" label is shown in the TARGET language. Start
+  // downloading that language as soon as the curtain opens (this also warms
+  // the cache so changeLocale() in onSwitch resolves instantly), then
+  // re-render once it is ready.
+  const [, setTargetLoaded] = useState(() => isLocaleLoaded(locale));
+  useEffect(() => {
+    let alive = true;
+    loadLocale(locale).then(() => {
+      if (alive) setTargetLoaded(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [locale]);
+
+  // Store identity is optional — fall back to React Query cache (§9.4, Redux gone).
+  const queryClient = useQueryClient();
+  const cachedStore =
+    queryClient.getQueryData(["admin-store-info"]) ||
+    queryClient.getQueryData(["storeInfo"]) ||
+    null;
+  const storeName = storeNameProp || cachedStore?.store_name || "";
+  const cachedLogo = cachedStore?.logo;
   const logoUrl = resolveLogoUrl(
-    logoUrlProp || (typeof reduxLogo === "string" ? reduxLogo : reduxLogo?.img_url)
+    logoUrlProp || (typeof cachedLogo === "string" ? cachedLogo : cachedLogo?.img_url)
   );
 
   const pathname = usePathname();
@@ -97,8 +115,6 @@ export default function LanguageTransition({
 
   // Lock the page behind the curtain, then run cover -> hold -> reveal once.
   useEffect(() => {
-    setMounted(true);
-
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
@@ -130,9 +146,11 @@ export default function LanguageTransition({
   }, []);
 
   // A new logo deserves a fresh attempt at rendering.
-  useEffect(() => {
+  const [prevLogoUrl, setPrevLogoUrl] = useState(logoUrl);
+  if (prevLogoUrl !== logoUrl) {
+    setPrevLogoUrl(logoUrl);
     setLogoFailed(false);
-  }, [logoUrl]);
+  }
 
   if (!mounted) return null;
 

@@ -1,0 +1,530 @@
+"use client";
+
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock3, Copy, Gift, ShoppingBag, Sparkles, Tag, TicketPercent, X } from "lucide-react";
+import { toast } from "sonner";
+import { couponApi } from "@/apis/user/couponApi";
+import { useCart } from "@/components/user/CartContext";
+import { productApi } from "@/apis/user/productApi";
+import ProductCard from "@/components/user/ProductCard";
+import FallbackImage from "@/components/common/FallbackImage";
+
+const StorefrontCouponsContext = createContext({ coupons: [], isLoading: false, isError: false });
+
+const couponValue = (coupon) => coupon?.type === "percentage" ? `${coupon.value}% off` : "Unavailable coupon";
+
+function idOf(value) { return String(value?._id || value?.id || value || ""); }
+
+function displayValue(value, depth = 0) {
+  if (value == null || depth > 3) return "";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (Array.isArray(value)) return value.map((entry) => displayValue(entry, depth + 1)).filter(Boolean).join(", ");
+  if (typeof value === "object") {
+    for (const key of ["name", "title", "label", "text", "value", "id"]) {
+      if (value[key] != null) {
+        const result = displayValue(value[key], depth + 1);
+        if (result) return result;
+      }
+    }
+  }
+  return "";
+}
+
+function productImageUrl(path) {
+  if (!path) return "";
+  if (/^(https?:|blob:)/i.test(path)) return path;
+  const origin = process.env.NEXT_PUBLIC_SERVERURL?.replace(/\/api\/?$/, "") || "";
+  return `${origin}${path}`;
+}
+
+function money(value) {
+  return `Rs. ${(Number(value) || 0).toLocaleString()}`;
+}
+
+function uniqueProductCount(items = []) {
+  return new Set(items.map((item) => item.productId || item.name).filter(Boolean)).size;
+}
+
+const couponName = (coupon) => displayValue(coupon?.name) || displayValue(coupon?.code);
+
+async function copyCouponCode(code) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(code);
+    } else {
+      const field = document.createElement("textarea");
+      field.value = code;
+      field.setAttribute("readonly", "");
+      field.style.position = "fixed";
+      field.style.left = "-9999px";
+      document.body.appendChild(field);
+      field.select();
+      const copied = document.execCommand("copy");
+      field.remove();
+      if (!copied) throw new Error("Clipboard copy failed");
+    }
+    toast.success(`${code} copied. Enter it at checkout to validate the offer.`);
+    return true;
+  } catch {
+    toast.error("Could not copy the coupon code. Please copy it manually.");
+    return false;
+  }
+}
+
+function explainCoupon(coupon) {
+  const lines = [];
+  const minimum = Number(coupon.minOrderAmount) || 0;
+  if (minimum > 0) lines.push(`Eligible products must total Rs. ${minimum.toLocaleString()} or more.`);
+  if (coupon.maxDiscountAmount != null) lines.push(`Maximum discount: Rs. ${Number(coupon.maxDiscountAmount).toLocaleString()}.`);
+  if (coupon.applyTo !== "all") lines.push(`This voucher applies only to selected ${coupon.applyTo}. Add eligible items to your cart to use it.`);
+  if (coupon.endDate) lines.push(`Expires ${new Date(coupon.endDate).toLocaleDateString()}.`);
+  if (!lines.length) lines.push("Add products to your cart and enter this code at checkout to use the voucher.");
+  return lines;
+}
+
+function targetNames(coupon) {
+  const targetKey = { products: "productIds", categories: "categoryIds", brands: "brandIds" }[coupon.applyTo];
+  if (!targetKey) return null;
+  const names = (coupon[targetKey] || []).map((item) => item?.name).filter(Boolean);
+  if (!names.length) return null;
+  const shown = names.slice(0, 3).join(", ");
+  return names.length > 3 ? `${shown} +${names.length - 3} more` : shown;
+}
+
+export function ProductCouponOffer({ coupon }) {
+  if (!coupon) return null;
+  return (
+    <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[0.625rem] leading-4 text-user-fg-muted" title={`${couponValue(coupon)} · Code ${coupon.code}`}>
+      <Tag size={10} className="shrink-0 text-user-accent" />
+      <span className="shrink-0 font-semibold text-user-accent">{couponValue(coupon)}</span>
+      <span className="truncate">Code {coupon.code}</span>
+      <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); copyCouponCode(coupon.code); }} aria-label={`Copy coupon code ${coupon.code}`} className="ml-auto inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 font-semibold text-user-accent hover:bg-user-accent-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-user-accent"><Copy size={10} />Copy</button>
+    </div>
+  );
+}
+
+export function useCouponForProduct(product) {
+  const { coupons } = useContext(StorefrontCouponsContext);
+  return useMemo(() => {
+    if (!product) return null;
+    const productIds = new Set([idOf(product._id || product.id)]);
+    const categoryIds = new Set([product.category_id, product.categoryId, product.category, product.category_id?._id, product.category?._id].map(idOf).filter(Boolean));
+    const brandIds = new Set([product.brand_id, product.brandId, product.brand, product.brand_id?._id, product.brand?._id].map(idOf).filter(Boolean));
+    return coupons.find((coupon) => {
+      if (coupon.visibility !== "public" || coupon.isActive === false) return false;
+      if (coupon.applyTo === "all") return true;
+      const targets = coupon.applyTo === "products" ? productIds : coupon.applyTo === "categories" ? categoryIds : coupon.applyTo === "brands" ? brandIds : null;
+      const ids = coupon.applyTo === "products" ? coupon.productIds : coupon.applyTo === "categories" ? coupon.categoryIds : coupon.brandIds;
+      return Boolean(targets && Array.isArray(ids) && ids.some((item) => targets.has(idOf(item))));
+    }) || null;
+  }, [coupons, product]);
+}
+
+export function CheckoutVoucherList({ vouchers, checks, hasCart, appliedCode, onApply, loading, error, signedIn = true, accountLoading = false }) {
+  const [expanded, setExpanded] = useState(false);
+  if (loading) return <p className="mt-2 text-[0.6875rem] text-user-fg-muted">Loading available vouchers…</p>;
+  if (error) return <p className="mt-2 text-[0.6875rem] text-user-fg-muted">Available vouchers could not be loaded right now.</p>;
+  if (!vouchers?.length) return <p className="mt-2 text-[0.6875rem] text-user-fg-muted">No public vouchers are available right now.</p>;
+  return <div className="mt-2 border-t border-user-line pt-2">
+    <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="flex w-full items-center justify-between text-[0.6875rem] font-semibold text-user-fg">
+      <span>Available coupons ({vouchers.length})</span><ChevronDown size={14} className={`transition-transform ${expanded ? "rotate-180" : ""}`} />
+    </button>
+    {!hasCart && expanded && <p className="mt-2 text-[0.625rem] text-user-fg-muted">Add products to your cart to check coupon eligibility.</p>}
+    {expanded && <div className="mt-2 max-h-48 space-y-1.5 overflow-y-auto pe-1">{vouchers.map((coupon, index) => {
+      const check = checks?.[index];
+      const result = check?.data;
+      const failure = check?.error?.response?.data;
+      const errorCode = failure?.code;
+      const applied = String(appliedCode || "").toUpperCase() === String(coupon.code).toUpperCase();
+      let state = result ? "Available" : !signedIn ? accountLoading ? "Checking" : "Sign in" : hasCart ? "Checking" : "Add items";
+      let explanation = !signedIn ? accountLoading ? "Checking your account…" : "Sign in to check this voucher against your cart." : !hasCart ? "Add eligible items to your cart to check this voucher." : "Checking your cart against this voucher…";
+      if (result) explanation = result.excludedProducts?.length
+        ? `Eligible subtotal ${money(result.eligibleSubtotal)} · ${uniqueProductCount(result.eligibleProducts)} eligible products; other cart products are excluded.`
+        : `You qualify · save ${money(result.discount)} on this order.`;
+      else if (errorCode === "COUPON_MIN_ORDER") {
+        state = "Locked · minimum spend";
+        const remaining = Number(failure?.details?.remainingAmount);
+        explanation = Number.isFinite(remaining) ? `Add Rs. ${remaining.toLocaleString()} more to unlock this voucher.` : failure?.message || "Minimum order amount not reached.";
+      } else if (errorCode === "COUPON_NO_DISCOUNT" && Number(failure?.details?.remainingQuantity) > 0) {
+        state = "Locked · quantity";
+        const remaining = Number(failure.details.remainingQuantity);
+        explanation = `Add ${remaining} more eligible ${remaining === 1 ? "item" : "items"} to qualify.`;
+      } else if (errorCode === "COUPON_NOT_APPLICABLE") {
+        state = "Not applicable";
+        explanation = "No products in your cart are eligible for this coupon.";
+      } else if (errorCode === "COUPON_EXPIRED") {
+        state = "Expired";
+        explanation = "This coupon has expired.";
+      } else if (errorCode === "COUPON_NOT_STARTED") {
+        state = "Not active yet";
+        explanation = "This coupon is not active yet.";
+      } else if (errorCode === "COUPON_INACTIVE") {
+        state = "Inactive";
+        explanation = "This coupon is currently inactive.";
+      } else if (failure?.code === "COUPON_ERROR" && check?.error?.response?.status === 401) {
+        state = "Sign in required";
+        explanation = "Sign in to check whether you can use this voucher.";
+      } else if (errorCode === "COUPON_NO_DISCOUNT") {
+        state = "Not applicable";
+        explanation = "This coupon won't discount the current order.";
+      } else if (check?.isError && check.error?.response?.status === 401) {
+        state = "Sign in required";
+        explanation = "Sign in to check whether you can use this voucher.";
+      } else if (check?.isError) {
+        state = "Unable to check";
+        explanation = "We could not verify this voucher right now. Try again shortly.";
+      }
+      const available = Boolean(result);
+      return <div key={coupon._id || coupon.code} className="rounded-md border border-user-line bg-user-card px-2 py-1.5">
+        <div className="flex items-center justify-between gap-2"><p className="min-w-0 truncate text-[0.6875rem] font-bold text-user-fg">{displayValue(coupon.code)} <span className="font-normal text-user-fg-muted">· {couponValue(coupon)}</span></p><span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[0.5625rem] font-semibold ${available ? "bg-user-success/10 text-user-success" : "bg-user-hover text-user-fg-muted"}`}>{applied ? "Applied" : state}</span></div>
+        <p className="mt-0.5 text-[0.625rem] leading-4 text-user-fg-muted">{explanation}</p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          {available && !applied && <button type="button" onClick={() => onApply(coupon.code)} className="h-6 rounded-md bg-user-accent px-2 text-[0.625rem] font-bold text-user-accent-fg">Apply</button>}
+          <Link href={`/vouchers?coupon=${encodeURIComponent(coupon.code)}#eligible-products`} className="text-[0.625rem] font-semibold text-user-accent underline underline-offset-2">View eligible products</Link>
+        </div>
+      </div>;
+    })}</div>}
+  </div>;
+}
+
+export function CouponEligibilityDetails({ data, status, code, message, coupon }) {
+  const [showProducts, setShowProducts] = useState(false);
+  useEffect(() => {
+    if (!showProducts) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setShowProducts(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [showProducts]);
+  if (!data) {
+    if (!message) return null;
+    return <p role={status === "error" ? "alert" : "status"} className={`mt-2 text-[0.6875rem] leading-5 ${status === "error" ? "text-user-danger" : "text-user-success"}`}>{message}</p>;
+  }
+  const eligible = data.eligibleProducts || [];
+  const excluded = data.excludedProducts || [];
+  const eligibleCount = uniqueProductCount(eligible);
+  const requiredAmount = Math.max(0, Number(data.requiredAmount ?? coupon?.minOrderAmount) || 0);
+  const eligibleSubtotal = Math.max(0, Number(data.eligibleSubtotal) || 0);
+  const remainingAmount = Math.max(0, Number(data.remainingAmount ?? requiredAmount - eligibleSubtotal) || 0);
+  const progress = requiredAmount > 0 ? Math.min(100, (eligibleSubtotal / requiredAmount) * 100) : 100;
+  const partial = eligible.length > 0 && excluded.length > 0;
+  const rows = (items, isExcluded = false) => items.map((item, index) => <li key={`${item.productId || item.name}-${index}`} className="flex items-start gap-3 border-t border-user-line py-3 first:border-0">
+    <FallbackImage src={productImageUrl(item.image)} alt={item.name} className="h-11 w-11 shrink-0 rounded-lg border border-user-line object-cover" />
+    <div className="min-w-0 flex-1">
+      <p className="truncate text-xs font-semibold text-user-fg">{item.name}</p>
+      <p className="mt-0.5 text-[0.6875rem] text-user-fg-muted">Qty {item.quantity} · {money(item.unitPrice)} each</p>
+      {isExcluded && <p className="mt-1 text-[0.6875rem] leading-4 text-user-fg-muted">{item.reason || "This product is not eligible for the coupon."}</p>}
+    </div>
+    <p className="shrink-0 pt-0.5 text-xs font-bold text-user-fg">{money(item.subtotal)}</p>
+  </li>);
+  const successMessage = `Coupon applied successfully! You saved ${money(data.discount)}.`;
+  const messageText = status === "success"
+    ? successMessage
+    : code === "COUPON_NOT_APPLICABLE"
+      ? "No products in your cart are eligible for this coupon."
+      : message || "This coupon could not be applied.";
+  return <>
+    <div role={status === "error" ? "alert" : "status"} aria-label="Coupon eligibility details" className={`mt-2 rounded-lg border p-2.5 ${status === "error" ? "border-user-danger/20 bg-user-danger/5" : "border-user-success/20 bg-user-success/5"}`}>
+      {status === "success" && coupon?.code && <p className="text-[0.6875rem] font-bold text-user-fg">{coupon.code}</p>}
+      <p className={`text-[0.6875rem] font-semibold leading-5 ${status === "error" ? "text-user-danger" : "text-user-success"}`}>{messageText}</p>
+      {partial && <p className="mt-0.5 text-[0.625rem] leading-4 text-user-fg-muted">Some products in your cart are not eligible for this coupon.</p>}
+      <div className="mt-2 grid grid-cols-3 gap-1.5 text-[0.5625rem] sm:text-[0.625rem]">
+        <div className="min-w-0 rounded-md bg-user-card/80 p-1.5"><p className="truncate text-user-fg-muted">Minimum order</p><p className="mt-0.5 truncate font-bold text-user-fg">{requiredAmount > 0 ? money(requiredAmount) : "No minimum"}</p></div>
+        <div className="min-w-0 rounded-md bg-user-card/80 p-1.5"><p className="truncate text-user-fg-muted">Eligible subtotal</p><p className="mt-0.5 truncate font-bold text-user-fg">{money(eligibleSubtotal)}</p></div>
+        <div className="min-w-0 rounded-md bg-user-card/80 p-1.5"><p className="truncate text-user-fg-muted">Remaining</p><p className="mt-0.5 truncate font-bold text-user-fg">{money(remainingAmount)}</p></div>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-user-hover" role="progressbar" aria-label="Minimum order progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
+        <div className="h-full rounded-full bg-user-accent transition-[width]" style={{ width: `${progress}%` }} />
+      </div>
+      {(eligible.length > 0 || excluded.length > 0) && <button type="button" onClick={() => setShowProducts(true)} className="mt-2 text-[0.6875rem] font-semibold text-user-accent underline underline-offset-2">View eligible products</button>}
+    </div>
+    {showProducts && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowProducts(false); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="coupon-products-title" className="max-h-[min(80vh,36rem)] w-full max-w-lg overflow-hidden rounded-xl border border-user-line bg-user-card shadow-xl">
+        <header className="flex items-center justify-between border-b border-user-line px-4 py-3">
+          <div className="min-w-0"><h2 id="coupon-products-title" className="truncate text-sm font-bold text-user-fg">Coupon product eligibility</h2>{coupon?.code && <p className="mt-0.5 text-[0.6875rem] text-user-fg-muted">{coupon.code}</p>}</div>
+          <button type="button" onClick={() => setShowProducts(false)} aria-label="Close eligible products" className="rounded-md p-1.5 text-user-fg-muted hover:bg-user-hover"><X size={16} /></button>
+        </header>
+        <div className="max-h-[calc(min(80vh,36rem)-4rem)] overflow-y-auto p-4">
+          {eligible.length > 0 && <section><h3 className="text-xs font-bold text-user-success">Eligible Products ({eligibleCount})</h3><ul className="mt-2">{rows(eligible)}</ul></section>}
+          {excluded.length > 0 && <section className={eligible.length > 0 ? "mt-4 border-t border-user-line pt-4" : ""}><h3 className="text-xs font-bold text-user-fg-secondary">Excluded Products ({excluded.length})</h3><ul className="mt-2">{rows(excluded, true)}</ul></section>}
+        </div>
+      </section>
+    </div>}
+  </>;
+}
+
+/* ==========================================
+   EXPORTS FOR EXISTING IMPORTS
+   ========================================== */
+
+export { StorefrontCouponsContext };
+
+export function StorefrontCouponsProvider({ children }) {
+  const query = useQuery({
+    queryKey: ["storefrontCoupons"],
+    queryFn: couponApi.available,
+    staleTime: 2 * 60 * 1000,
+    retry: 1,
+  });
+  return <StorefrontCouponsContext.Provider value={{ coupons: query.data || [], isLoading: query.isLoading, isError: query.isError }}>{children}</StorefrontCouponsContext.Provider>;
+}
+
+const ENDING_SOON_MS = 3 * 24 * 60 * 60 * 1000;
+const typeLabel = (type) => type === "percentage" ? "Percentage off" : "Unavailable coupon";
+const endTime = (coupon) => coupon.endDate ? new Date(coupon.endDate).getTime() : Infinity;
+const isEndingSoon = (coupon) => endTime(coupon) - Date.now() <= ENDING_SOON_MS;
+
+function offerAmount(coupon) {
+  return coupon.type === "percentage" ? `${Number(coupon.value) || 0}% OFF` : "Unavailable";
+}
+
+function countdownText(endDate, now = Date.now()) {
+  const remaining = new Date(endDate).getTime() - now;
+  if (!Number.isFinite(remaining) || remaining <= 0) return "Ending now";
+  const hours = Math.floor(remaining / 3600000);
+  const days = Math.floor(hours / 24);
+  return days > 0 ? `Ends in ${days}d ${hours % 24}h` : `Ends in ${Math.max(1, hours)}h`;
+}
+
+function VoucherCountdown({ endDate }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!endDate) return null;
+  return <span className="inline-flex items-center gap-1"><Clock3 size={13} aria-hidden="true" />{countdownText(endDate, now)}</span>;
+}
+
+function eligibleCartData(coupon, cartItems = []) {
+  const targetKey = { products: "productIds", categories: "categoryIds", brands: "brandIds" }[coupon.applyTo];
+  const targets = targetKey ? new Set((coupon[targetKey] || []).map(idOf)) : null;
+  const targetValue = (item) => coupon.applyTo === "products"
+    ? item.productId || item.product_id || item.id
+    : coupon.applyTo === "categories"
+      ? item.categoryId || item.category_id || item.category
+      : item.brandId || item.brand_id || item.brand;
+  const targetsKnown = !targetKey || Boolean(targets?.size && cartItems.every((item) => targetValue(item) != null));
+  const eligible = cartItems.filter((item) => {
+    if (!targets) return coupon.applyTo === "all" || !coupon.applyTo;
+    return targetValue(item) != null && targets.has(idOf(targetValue(item)));
+  });
+  const subtotal = eligible.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
+  const quantity = eligible.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+  const minimum = Number(coupon.minOrderAmount) || 0;
+  const requiredQuantity = 0;
+  const minimumMet = minimum === 0 || subtotal >= minimum;
+  const quantityMet = !requiredQuantity || quantity >= requiredQuantity;
+  let savings = null;
+  if (coupon.type === "percentage" && targetsKnown && eligible.length && minimumMet && quantityMet) {
+    savings = Math.min(subtotal * (Number(coupon.value) || 0) / 100, coupon.maxDiscountAmount == null ? Infinity : Number(coupon.maxDiscountAmount));
+  }
+  return { eligible, subtotal, quantity, minimum, requiredQuantity, minimumMet, quantityMet, savings, targetsKnown };
+}
+
+export function QualificationProgress({ coupon, cartItems = [] }) {
+  const data = eligibleCartData(coupon, cartItems);
+  const hasCart = cartItems.length > 0;
+  const conditions = [];
+  if (coupon.applyTo && coupon.applyTo !== "all" && data.targetsKnown) conditions.push({ met: data.eligible.length > 0, text: data.eligible.length ? `Eligible ${coupon.applyTo} in cart` : `Add eligible ${coupon.applyTo}` });
+  if (data.minimum > 0 && data.targetsKnown) conditions.push({ met: data.minimumMet, text: data.minimumMet ? "Minimum eligible spend reached" : `Spend Rs. ${data.minimum.toLocaleString()} on eligible products (Rs. ${Math.max(0, data.minimum - data.subtotal).toLocaleString()} more)` });
+  if (data.requiredQuantity > 0 && data.targetsKnown) conditions.push({ met: data.quantityMet, text: data.quantityMet ? "Eligible quantity reached" : `Add ${data.requiredQuantity - data.quantity} more eligible ${data.requiredQuantity - data.quantity === 1 ? "item" : "items"}` });
+  const progress = data.minimum > 0 && data.requiredQuantity > 0 ? Math.min(data.minimum ? (data.subtotal / data.minimum) * 100 : 100, (data.quantity / data.requiredQuantity) * 100) : data.minimum > 0 ? (data.subtotal / data.minimum) * 100 : data.requiredQuantity > 0 ? (data.quantity / data.requiredQuantity) * 100 : conditions.length && data.eligible.length ? 100 : 0;
+  const showProgress = hasCart && data.targetsKnown && (data.minimum > 0 || data.requiredQuantity > 0);
+  const totalItems = cartItems.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+  const cartSubtotal = cartItems.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
+  return <div className="mt-2 rounded-lg border border-user-line bg-user-page/70 p-2.5">
+    <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold text-user-fg">{hasCart ? "Your progress" : "How to qualify"}</p>{data.targetsKnown && hasCart && (data.minimum > 0 || data.requiredQuantity > 0) && <span className="text-[0.6875rem] font-semibold text-user-fg-secondary">{Math.round(Math.min(progress, 100))}%</span>}</div>
+    {showProgress ? <>
+      <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-user-line"><div className="h-full rounded-full bg-user-accent transition-[width] duration-300" style={{ width: `${Math.min(progress, 100)}%` }} /></div>
+      <p className="mt-1.5 text-[0.6875rem] leading-4 font-medium text-user-fg-secondary">{conditions.find((condition) => !condition.met)?.text || "Your cart meets the listed voucher requirements."}</p>
+    </> : <p className="mt-1.5 text-[0.6875rem] leading-4 text-user-fg-secondary">{hasCart ? !data.targetsKnown ? "Product eligibility is confirmed securely at checkout." : conditions.find((condition) => !condition.met)?.text || "Final product eligibility and discount are confirmed securely at checkout." : requirementsText(coupon)}</p>}
+    {conditions.length > 0 && <ul className="mt-1.5 space-y-0.5">{conditions.map((condition) => <li key={condition.text} className="flex items-start gap-1.5 text-[0.625rem] leading-4 text-user-fg-secondary">{condition.met ? <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-user-success" /> : <Circle size={12} className="mt-0.5 shrink-0 text-user-fg-muted" />}{condition.text}</li>)}</ul>}
+    <div className="mt-2 grid grid-cols-3 gap-2 border-t border-user-line pt-2 text-[0.625rem]">
+      <div><p className="text-user-fg-secondary">Cart items</p><p className="mt-0.5 font-semibold text-user-fg">{totalItems}</p></div>
+      <div><p className="text-user-fg-secondary">Subtotal</p><p className="mt-0.5 font-semibold text-user-fg">Rs. {cartSubtotal.toLocaleString()}</p></div>
+      <div><p className="text-user-fg-secondary">Est. savings</p><p className="mt-0.5 font-semibold text-user-success">{data.savings == null ? "At checkout" : `Rs. ${Math.round(data.savings).toLocaleString()}`}</p></div>
+    </div>
+    {data.savings > 0 && <span className="sr-only" aria-live="polite">Voucher savings estimate updated.</span>}
+  </div>;
+}
+
+function requirementsText(coupon) { return explainCoupon(coupon).join(" "); }
+
+export function VoucherCard({ coupon, featured = false, hot = false, cartItems = [], onViewProducts }) {
+  const [copied, setCopied] = useState(false);
+  const names = targetNames(coupon);
+  const minSpend = Number(coupon.minOrderAmount) || 0;
+  const endingSoon = isEndingSoon(coupon);
+  const scope = coupon.applyTo === "all" ? "All Products" : `Selected ${coupon.applyTo}`;
+  const copy = async () => {
+    const ok = await copyCouponCode(coupon.code);
+    setCopied(ok);
+    if (ok) setTimeout(() => setCopied(false), 2200);
+  };
+  return <article className={`voucher-ticket group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-user-line bg-user-card shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:grid ${featured ? "sm:grid-cols-[150px_minmax(0,1fr)]" : "sm:grid-cols-[120px_minmax(0,1fr)]"}`}>
+    <div className="voucher-ticket-offer relative flex min-h-[92px] flex-col items-center justify-center gap-0.5 bg-user-accent-soft px-3 py-2.5 text-center sm:min-h-0 sm:py-3">
+      {featured && <span className="absolute left-2 top-2 rounded-full bg-user-accent px-2 py-0.5 text-[0.5625rem] font-extrabold tracking-wide text-user-accent-fg">FEATURED</span>}
+      {hot && !featured && <span className="absolute left-2 top-2 rounded-full bg-rose-600 px-2 py-0.5 text-[0.5625rem] font-extrabold tracking-wide text-white">HOT</span>}
+      <TicketPercent size={19} className="text-user-accent" aria-hidden="true" />
+      <p className="max-w-full break-words text-xl font-semibold leading-tight tracking-tight text-user-accent sm:text-2xl">{offerAmount(coupon)}</p>
+      <span className="max-w-full text-[0.6875rem] font-medium uppercase leading-4 tracking-wide text-user-accent">{typeLabel(coupon.type)}</span>
+    </div>
+    <div className="voucher-ticket-details flex min-w-0 flex-1 flex-col p-3 sm:p-3.5">
+      <div className="flex items-start justify-between gap-2"><div className="min-w-0"><h2 className="line-clamp-1 text-[0.9375rem] font-semibold leading-5 text-user-fg">{couponName(coupon)}</h2>{coupon.description && <p className="mt-0.5 line-clamp-2 text-xs leading-4 text-user-fg-secondary">{displayValue(coupon.description)}</p>}</div><span className="max-w-[42%] shrink-0 truncate rounded-full bg-user-hover px-2 py-0.5 text-[0.625rem] font-medium text-user-fg-secondary">{scope}</span></div>
+      <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[0.625rem] leading-4 text-user-fg-secondary">{minSpend > 0 && <span>Min. eligible spend {money(minSpend)}</span>}{coupon.maxDiscountAmount != null && <span>Max discount {money(coupon.maxDiscountAmount)}</span>}{coupon.endDate && <><span>Valid until {new Date(coupon.endDate).toLocaleDateString()}</span><span className={endingSoon ? "font-semibold text-user-accent" : ""}><VoucherCountdown endDate={coupon.endDate} /></span></>}</div>
+      {names && <p className="mt-0.5 truncate text-[0.625rem] leading-4 text-user-fg-secondary" title={names}>Eligible {coupon.applyTo}: {names}</p>}
+      <div className="mt-1.5 flex flex-nowrap items-center gap-1.5"><div className="flex min-w-0 items-center gap-2 rounded-md border border-dashed border-user-accent/40 bg-user-accent-soft px-2 py-1"><span className="shrink-0 text-[0.625rem] text-user-fg-secondary">Code</span><code className="truncate font-mono text-[0.6875rem] font-semibold tracking-wide text-user-accent">{coupon.code}</code></div><button type="button" onClick={copy} aria-label={`Copy voucher code ${coupon.code}`} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[0.6875rem] font-semibold text-user-accent transition hover:bg-user-accent-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-user-accent">{copied ? <><Check size={14} />Copied ✓</> : <><Copy size={14} />Copy</>}</button></div>
+      <QualificationProgress coupon={coupon} cartItems={cartItems} />
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-2"><Link href={`/checkout?coupon=${encodeURIComponent(coupon.code)}`} className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg bg-user-accent px-3 text-[0.6875rem] font-semibold text-user-accent-fg transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-user-accent">Use at checkout <ChevronRight size={13} /></Link><button type="button" onClick={() => onViewProducts?.(coupon)} className="inline-flex min-h-8 items-center gap-1 text-[0.6875rem] font-semibold text-user-fg-secondary underline decoration-user-line underline-offset-4 transition hover:text-user-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-user-accent">View eligible products</button></div>
+    </div>
+  </article>;
+}
+
+export function EligibleProducts({ coupon, onClose }) {
+  const ids = (coupon?.productIds || []).map(idOf).filter(Boolean);
+  const targetIds = (coupon?.applyTo === "categories" ? coupon.categoryIds : coupon?.applyTo === "brands" ? coupon.brandIds : []).map(idOf).filter(Boolean);
+  const categories = coupon?.applyTo === "categories" ? (coupon.categoryIds || []).filter(Boolean) : [];
+  const [page, setPage] = useState(1);
+  const pageSize = 12;
+  const query = useQuery({
+    queryKey: ["voucherEligibleProducts", coupon?._id || coupon?.code, coupon?.applyTo, ids, targetIds, page],
+    enabled: Boolean(coupon),
+    staleTime: 2 * 60 * 1000,
+    queryFn: async () => {
+      const params = { page, limit: pageSize, sort: "featured" };
+      if (coupon.applyTo === "products") {
+        if (!ids.length) return { products: [], pagination: { total: 0, page: 1, pages: 1 } };
+        params.ids = ids;
+      } else if (coupon.applyTo === "categories") {
+        if (!targetIds.length) return { products: [], pagination: { total: 0, page: 1, pages: 1 } };
+        params.category_id = targetIds.join(",");
+      } else if (coupon.applyTo === "brands") {
+        if (!targetIds.length) return { products: [], pagination: { total: 0, page: 1, pages: 1 } };
+        params.brand_id = targetIds.join(",");
+      }
+      return productApi.getTiles(params);
+    },
+  });
+  const categoryCounts = useQueries({
+    queries: categories.map((category) => ({
+      queryKey: ["voucherCategoryProductCount", coupon?._id || coupon?.code, idOf(category)],
+      queryFn: () => productApi.getTiles({ page: 1, limit: 1, category_id: idOf(category) }),
+      enabled: Boolean(coupon && idOf(category)),
+      staleTime: 2 * 60 * 1000,
+    })),
+  });
+  if (!coupon) return null;
+  const products = query.data?.products || [];
+  const pagination = query.data?.pagination || { total: 0, pages: 1 };
+  const discountEstimate = (product) => {
+    const price = Number(product.price) || 0;
+    if (!price) return null;
+    if (coupon.type === "percentage") {
+      const discount = price * (Number(coupon.value) || 0) / 100;
+      return Math.max(0, price - (coupon.maxDiscountAmount == null ? discount : Math.min(discount, Number(coupon.maxDiscountAmount))));
+    }
+    return null;
+  };
+  return <section id="eligible-products" aria-labelledby="eligible-products-title" className="mt-8 scroll-mt-28 rounded-2xl border border-user-line bg-user-card p-4 sm:p-5">
+    <div className="mb-4 flex items-start justify-between gap-4"><div><p className="text-[0.625rem] font-bold uppercase tracking-[0.14em] text-user-accent">{coupon.applyTo === "all" ? "All Products" : `Selected ${coupon.applyTo}`}</p><h2 id="eligible-products-title" className="mt-1 text-lg font-bold text-user-fg">Products eligible for {couponName(coupon)}</h2><p className="mt-1 text-[0.6875rem] text-user-fg-muted">{pagination.total || 0} eligible products · only active products in this store are shown.</p></div><button type="button" onClick={onClose} aria-label="Close eligible products" className="rounded-lg p-2 text-user-fg-muted transition hover:bg-user-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-user-accent"><ChevronDown size={18} /></button></div>
+    {coupon.applyTo === "categories" && categories.length > 0 && <div className="mb-4 flex flex-wrap gap-2">{categories.map((category, index) => {
+      const count = categoryCounts[index];
+      return <span key={idOf(category)} className="rounded-full border border-user-line bg-user-page px-2.5 py-1 text-[0.625rem] text-user-fg-secondary">{category.name || "Selected category"} · {count?.isError ? "count unavailable" : count?.isLoading ? "counting…" : `${count?.data?.pagination?.total || 0} products`}</span>;
+    })}</div>}
+    {coupon.type === "percentage" && <p className="mb-3 text-[0.625rem] text-user-fg-muted">Displayed voucher prices are estimates from listed prices; final savings are calculated on eligible cart items and capped at checkout.</p>}
+    {query.isLoading ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{[0, 1, 2, 3].map((item) => <div key={item} className="h-52 animate-pulse rounded-xl bg-user-hover" />)}</div> : query.isError ? <p role="alert" className="text-sm text-user-fg-muted">Eligible products could not be loaded right now.</p> : !products.length ? <p className="text-sm text-user-fg-muted">No eligible products are currently available.</p> : <>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{products.map((product) => {
+        const estimatedPrice = discountEstimate(product);
+        const brand = product.brand?.name || product.brand_id?.name || "";
+        const category = product.category?.name || product.category_name || "";
+        return <article key={product._id || product.id} className="min-w-0 overflow-hidden rounded-xl border border-user-line bg-user-card">
+          <ProductCard product={product} />
+          <div className="space-y-1 px-3 pb-3 text-[0.625rem]">
+            {brand && <p className="truncate text-user-fg-secondary">Brand: {brand}</p>}
+            {category && <p className="truncate text-user-fg-secondary">Category: {category}</p>}
+            <p className="font-semibold text-user-fg">Original price: {money(product.price)}</p>
+            {estimatedPrice != null && estimatedPrice < Number(product.price) && <p className="font-bold text-user-success">Estimated voucher price: {money(estimatedPrice)}</p>}
+            <span className="inline-flex rounded-full bg-user-success/10 px-2 py-0.5 font-semibold text-user-success">Eligible for this voucher</span>
+          </div>
+        </article>;
+      })}</div>
+      {Number(pagination.pages) > 1 && <nav aria-label="Eligible product pages" className="mt-5 flex items-center justify-center gap-3"><button type="button" disabled={page <= 1 || query.isFetching} onClick={() => setPage((value) => Math.max(1, value - 1))} className="inline-flex h-9 items-center gap-1 rounded-lg border border-user-line px-3 text-xs font-semibold text-user-fg transition hover:bg-user-hover disabled:opacity-40"><ChevronLeft size={15} />Previous</button><span aria-live="polite" className="text-xs text-user-fg-muted">Page {page} of {pagination.pages}</span><button type="button" disabled={page >= pagination.pages || query.isFetching} onClick={() => setPage((value) => Math.min(pagination.pages, value + 1))} className="inline-flex h-9 items-center gap-1 rounded-lg border border-user-line px-3 text-xs font-semibold text-user-fg transition hover:bg-user-hover disabled:opacity-40">Next<ChevronRight size={15} /></button></nav>}
+    </>}
+  </section>;
+}
+
+function bestOfferLabel(coupons) {
+  const percentages = coupons.filter((coupon) => coupon.type === "percentage").sort((a, b) => Number(b.value) - Number(a.value));
+  if (percentages.length) return `${Number(percentages[0].value)}% off`;
+  return "—";
+}
+
+function VoucherHowItWorks() {
+  const steps = [{ icon: Copy, title: "Copy code", text: "Choose an offer and copy its code." }, { icon: ShoppingBag, title: "Add items", text: "Add eligible products to your cart." }, { icon: CheckCircle2, title: "Apply at checkout", text: "Enter the code and review your savings." }];
+  return <section className="voucher-how-section mt-8 rounded-2xl border border-user-line bg-user-card p-4 shadow-sm sm:p-6" aria-labelledby="voucher-how-title">
+    <div className="flex flex-wrap items-end justify-between gap-2"><div><p className="text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-user-accent">Quick guide</p><h2 id="voucher-how-title" className="mt-1 text-lg font-semibold tracking-tight text-user-fg">How vouchers work</h2><p className="mt-1 text-sm text-user-fg-secondary">Three simple steps to enjoy your savings.</p></div></div>
+    <div className="voucher-how-grid mt-5 grid gap-4 sm:grid-cols-3">{steps.map(({ icon: Icon, title, text }, index) => <article key={title} className="voucher-how-step relative rounded-xl border border-user-line bg-user-page/50 p-4 transition duration-200 hover:-translate-y-0.5 hover:border-user-accent/30 hover:shadow-sm sm:p-5">
+      <div className="flex items-center justify-between gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-user-accent-soft text-user-accent"><Icon size={19} strokeWidth={1.8} aria-hidden="true" /></span><span className="rounded-full border border-user-line bg-user-card px-2.5 py-1 text-[0.6875rem] font-semibold tracking-wide text-user-fg-secondary">STEP 0{index + 1}</span></div>
+      <h3 className="mt-4 text-sm font-semibold text-user-fg">{title}</h3><p className="mt-1.5 text-sm leading-5 text-user-fg-secondary">{text}</p>
+      {index < steps.length - 1 && <span className="voucher-how-connector" aria-hidden="true"><ChevronRight size={16} strokeWidth={2} /></span>}
+    </article>)}</div>
+  </section>;
+}
+
+export function VouchersPage() {
+  const { coupons, isLoading, isError } = useContext(StorefrontCouponsContext);
+  const { selectedItems = [] } = useCart() || {};
+  const [page, setPage] = useState(1);
+  const [eligibleCoupon, setEligibleCoupon] = useState(null);
+  const pageSize = 12;
+  const endingSoon = coupons.filter(isEndingSoon);
+  const filtered = useMemo(() => {
+    const result = [...coupons];
+    result.sort((a, b) => {
+      const cartA = eligibleCartData(a, selectedItems).savings || 0;
+      const cartB = eligibleCartData(b, selectedItems).savings || 0;
+      return cartA === cartB ? Number(b.value) - Number(a.value) : cartB - cartA;
+    });
+    return result;
+  }, [coupons, selectedItems]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const spotlight = filtered.length > 6 && currentPage === 1 ? pageRows[0] : null;
+  const rows = spotlight ? pageRows.slice(1) : pageRows;
+  const endingLabel = endingSoon.length ? countdownText(endingSoon.sort((a, b) => endTime(a) - endTime(b))[0].endDate) : "No urgent expiry";
+  useEffect(() => {
+    if (!coupons.length) return;
+    const requestedCode = new URLSearchParams(window.location.search).get("coupon");
+    const matchingCoupon = requestedCode && coupons.find((coupon) => coupon.code.toUpperCase() === requestedCode.toUpperCase());
+    if (!matchingCoupon) return undefined;
+    const timer = window.setTimeout(() => setEligibleCoupon(matchingCoupon), 0);
+    return () => window.clearTimeout(timer);
+  }, [coupons]);
+  useEffect(() => {
+    if (!eligibleCoupon) return undefined;
+    const timer = window.setTimeout(() => document.getElementById("eligible-products")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    return () => window.clearTimeout(timer);
+  }, [eligibleCoupon]);
+  return <div className="min-h-[60vh] w-full px-3 pb-6 pt-5 text-user-fg sm:px-5 sm:pb-8 sm:pt-7 lg:px-8">
+    <header className="voucher-hero relative mb-5 overflow-hidden rounded-2xl border border-user-line px-5 py-5 sm:px-7"><div className="voucher-hero-content relative z-10"><p className="text-[0.625rem] font-extrabold uppercase tracking-[0.16em] text-user-accent">Store offers</p><h1 className="mt-1 text-[1.625rem] font-bold tracking-tight text-user-fg sm:text-[30px]">Vouchers &amp; Offers</h1><p className="mt-2 max-w-xl text-sm leading-5 text-user-fg-secondary">Discover active offers and unlock savings on your next order.</p><div className="voucher-hero-stats mt-4 text-[0.6875rem] text-user-fg-secondary"><span className="voucher-hero-stat"><TicketPercent size={15} /><span><strong className="text-user-fg">{coupons.length}</strong> active vouchers</span></span><span className="voucher-hero-stat"><Sparkles size={15} /><span>Best offer <strong className="text-user-fg">{bestOfferLabel(coupons)}</strong></span></span><span className="voucher-hero-stat"><Clock3 size={15} /><span>Ending soon <strong className="text-user-fg">{endingLabel}</strong></span></span></div></div><span className="voucher-hero-accent" aria-hidden="true" /></header>
+    {isLoading ? <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((item) => <div key={item} className="h-48 animate-pulse rounded-2xl border-user-line bg-user-hover" />)}</div> : isError ? <div role="alert" className="rounded-2xl border border-user-line bg-user-card p-6 text-sm text-user-fg-muted">We couldn’t load vouchers right now. Please refresh the page and try again.</div> : !coupons.length ? <div className="rounded-2xl border border-user-line bg-user-card px-6 py-10 text-center"><span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-user-accent-soft text-user-accent"><Gift size={23} /></span><h2 className="mt-3 text-base font-bold text-user-fg">Good things are on the way</h2><p className="mt-1 text-sm text-user-fg-muted">There are no active public vouchers right now. Check back soon for new offers.</p></div> : <>
+      <div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="text-base font-bold text-user-fg">Available offers</h2><p className="mt-0.5 text-[0.6875rem] text-user-fg-muted">{filtered.length} {filtered.length === 1 ? "voucher" : "vouchers"}{filtered.length > pageSize ? ` · Page ${currentPage} of ${pageCount}` : ""}</p></div><span className="hidden items-center gap-1 text-[0.625rem] text-user-fg-muted sm:inline-flex"><Sparkles size={12} className="text-user-accent" />Best match for your cart</span></div>
+      {!filtered.length ? <div className="rounded-2xl border border-user-line bg-user-card p-8 text-center text-sm text-user-fg-muted">There are no active offers right now.</div> : <div className="grid items-stretch gap-4 md:grid-cols-2">{[...(spotlight ? [spotlight] : []), ...rows].map((coupon, index) => <div key={coupon._id || coupon.code} className={`fade-in-up h-full ${filtered.length === 1 ? "md:col-span-2 md:mx-auto md:w-full md:max-w-3xl" : ""}`} style={{ animationDelay: `${Math.min(index, 3) * 45}ms` }}><VoucherCard coupon={coupon} featured={coupon === spotlight || (filtered.length === 1 && index === 0)} hot={isEndingSoon(coupon)} cartItems={selectedItems} onViewProducts={setEligibleCoupon} /></div>)}</div>}
+      {filtered.length > pageSize && <nav aria-label="Voucher pages" className="mt-5 flex items-center justify-center gap-3"><button type="button" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="inline-flex h-9 items-center gap-1 rounded-lg border border-user-line px-3 text-xs font-semibold text-user-fg transition hover:bg-user-hover disabled:opacity-40"><ChevronLeft size={15} />Previous</button><span aria-live="polite" className="text-xs text-user-fg-muted">Page {currentPage} of {pageCount}</span><button type="button" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} className="inline-flex h-9 items-center gap-1 rounded-lg border border-user-line px-3 text-xs font-semibold text-user-fg transition hover:bg-user-hover disabled:opacity-40">Next<ChevronRight size={15} /></button></nav>}
+      {eligibleCoupon && <EligibleProducts key={eligibleCoupon._id || eligibleCoupon.code} coupon={eligibleCoupon} onClose={() => setEligibleCoupon(null)} />}
+      <VoucherHowItWorks />
+    </>}
+  </div>;
+}
+
+export { VouchersPage as StorefrontVoucherCenter };
+export default VouchersPage;
+
+/* ==========================================
+   ENTRANCE ANIMATIONS
+   ========================================== */

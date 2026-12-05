@@ -1,8 +1,17 @@
 const bcrypt = require("bcryptjs");
+const { OWNER_ROLE, ADMIN_ROLES, STAFF_ROLES, ASSIGNABLE_ROLES, isOwnerRole, isAdminRole, isStaffRole } = require("../utils/roles");
 const User = require("../models/User");
 const Employee = require("../models/Employee");
 const { validatePhone } = require("../utils/phoneValidator");
 const log = require("../utils/logger");
+const { escapeRegex } = require("../utils/escapeRegex");
+const { persistAvatar } = require("../utils/avatarFiles");
+const { parsePagination, paginationMeta } = require("../utils/paginate");
+const { nextSeq, formatNumber, maxNumericSuffix } = require("../utils/counter");
+
+const employeeCodeSeed = () => maxNumericSuffix(Employee, "employeeCode", /^EMP-\d+$/);
+const nextEmployeeCode = async () =>
+  formatNumber("EMP-", await nextSeq("employee", { seed: employeeCodeSeed }), 5);
 
 // =====================================================
 // ACTIVITY HELPER
@@ -121,13 +130,16 @@ const fixPermissions = (oldPerms = {}) => ({
   categories: oldPerms?.categories ?? true,
   profile: oldPerms?.profile ?? true,
   store: oldPerms?.store ?? true,
+  // Store editor — purane records me missing → store permission se fallback
+  storeEditor: oldPerms?.storeEditor ?? oldPerms?.store ?? true,
   discounts: oldPerms?.discounts ?? true,
   deals: oldPerms?.deals ?? true,
   bundles: oldPerms?.bundles ?? true,
   banners: oldPerms?.banners ?? true,
   manageStock: oldPerms?.manageStock ?? true,
   shipping: oldPerms?.shipping ?? true,
-  order: oldPerms?.order ?? true,
+  orders: oldPerms?.orders ?? oldPerms?.order ?? true,
+  order: oldPerms?.order ?? oldPerms?.orders ?? true,
   attribute: oldPerms?.attribute ?? true,
   vendors: oldPerms?.vendors ?? true,
   purchaseOrders: oldPerms?.purchaseOrders ?? true,
@@ -172,6 +184,7 @@ const needsPermissionMigration = (perms) => {
     "banners",
     "manageStock",
     "shipping",
+    "orders",
     "order",
     "attribute",
     "vendors",
@@ -193,23 +206,48 @@ const needsPermissionMigration = (perms) => {
 // GET ALL EMPLOYEES
 // =====================================================
 
+// GET /employees/options — lead/assign dropdowns (§9.3)
+exports.getEmployeeOptions = async (req, res) => {
+  try {
+    const { legacyCap } = require("../utils/legacyListCap");
+    const search = String(req.query.search || "").trim();
+    const limit = legacyCap(req.query.limit, 20);
+    const filter = { is_deleted: false, status: "active" };
+    if (search) {
+      const rx = escapeRegex(search);
+      filter.$or = [
+        { name: { $regex: rx, $options: "i" } },
+        { email: { $regex: rx, $options: "i" } },
+      ];
+    }
+    const employees = await Employee.find(filter)
+      .select("_id name role")
+      .sort({ name: 1 })
+      .limit(limit)
+      .lean();
+    return res.json({ success: true, data: employees });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 exports.getAllEmployees = async (req, res) => {
   try {
     const limitRaw = parseInt(req.query.limit, 10);
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 100) : 0; // 0 = legacy mode
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const search = String(req.query.search || "").trim();
     const statusFilter = String(req.query.status || "all").trim();
     const departmentFilter = String(req.query.department || "all").trim();
 
-    const filter = { is_deleted: false, role: { $ne: "admin" } };
+    const filter = { is_deleted: false, role: { $nin: ADMIN_ROLES } };
     const conditions = [];
     if (search) {
+      const rx = escapeRegex(search);
       conditions.push({
         $or: [
-          { name: { $regex: search, $options: "i" } },
-          { email: { $regex: search, $options: "i" } },
-          { phone: { $regex: search, $options: "i" } },
+          { name: { $regex: rx, $options: "i" } },
+          { email: { $regex: rx, $options: "i" } },
+          { phone: { $regex: rx, $options: "i" } },
         ],
       });
     }
@@ -246,19 +284,20 @@ exports.getAllEmployees = async (req, res) => {
     }
 
     // ---- PAGINATED MODE ----
+    const { page } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 100 });
     const total = await Employee.countDocuments(filter);
     const [activeCount, inactiveCount] = await Promise.all([
-      Employee.countDocuments({ is_deleted: false, role: { $ne: "admin" }, status: "active" }),
-      Employee.countDocuments({ is_deleted: false, role: { $ne: "admin" }, status: "inactive" }),
+      Employee.countDocuments({ is_deleted: false, role: { $nin: ADMIN_ROLES }, status: "active" }),
+      Employee.countDocuments({ is_deleted: false, role: { $nin: ADMIN_ROLES }, status: "inactive" }),
     ]);
-    const pages = Math.max(1, Math.ceil(total / limit));
+    const pages = paginationMeta(page, limit, total).pages;
     const safePage = Math.min(page, pages || 1);
-    const skip = (safePage - 1) * limit;
+    const skipActual = (safePage - 1) * limit;
 
     const employees = await Employee.find(filter)
       .select("name username email phone status department avatar translations translation_source translation_status")
       .sort({ created_at: -1 })
-      .skip(skip)
+      .skip(skipActual)
       .limit(limit)
       .lean();
 
@@ -378,6 +417,12 @@ exports.getEmployeeActivities = async (req, res) => {
 
 exports.createEmployee = async (req, res) => {
   try {
+    const { assertWithinLimit } = require("../utils/planLimits");
+    const planBlock = await assertWithinLimit("staff");
+    if (planBlock) {
+      return res.status(planBlock.status).json({ success: false, code: planBlock.code || "PLAN_LIMIT_REACHED", kind: "staff", message: planBlock.message });
+    }
+
     const {
       name,
       email,
@@ -391,6 +436,11 @@ exports.createEmployee = async (req, res) => {
       avatar,
       preferences,
     } = req.body;
+
+    // Owner role (storehandler) form se assign nahi ho sakta
+    if (!ASSIGNABLE_ROLES.includes(String(role || "").toLowerCase())) {
+      return res.status(400).json({ success: false, message: "Invalid role." });
+    }
 
     if (!name || !email || !password) {
       return res.status(400).json({
@@ -437,16 +487,22 @@ exports.createEmployee = async (req, res) => {
       ? `${autoUsername}_${Math.random().toString(36).substring(2, 6)}`
       : autoUsername;
 
-    const count = await Employee.countDocuments({});
-
     // ✅ Naye employee ko default store se link karo
     // taake uski profile me store name / address blank na aaye
-    let defaultStoreId = null;
+    // Current store host only — pehle Store.findOne() bina context ke kisi bhi store
+    // ko pakad sakta tha (optimizeplan.md §2.3).
+    const defaultStoreId = req.store?._id || null;
+    if (!defaultStoreId) {
+      return res.status(400).json({ success: false, message: "Store context is required to create an employee." });
+    }
+    let avatarUrl = "";
     try {
-      const Store = require("../models/Store");
-      const defaultStore = await Store.findOne().select("_id").lean();
-      if (defaultStore) defaultStoreId = defaultStore._id;
-    } catch (e) { /* ignore */ }
+      avatarUrl = (await persistAvatar(req, avatar)) || "";
+    } catch (avatarError) {
+      return res.status(400).json({ success: false, message: `Profile picture: ${avatarError.message}` });
+    }
+
+    const employeeCode = await nextEmployeeCode();
 
     const newEmployee = await Employee.create({
       name,
@@ -456,10 +512,10 @@ exports.createEmployee = async (req, res) => {
       phone: sanitizedPhone,
       role,
       status,
-      avatar: avatar || "",
+      avatar: avatarUrl,
       permissions: fixPermissions(permissions || {}),
       preferences: preferences || { darkMode: true, notifications: { email: true, push: true, weekly: true } },
-      employeeCode: `EMP-${String(count + 1).padStart(5, "0")}`,
+      employeeCode,
       department: department || "",
       storeId: defaultStoreId,
       createdby: performerId,
@@ -481,11 +537,13 @@ exports.createEmployee = async (req, res) => {
       }
     );
 
-    const result = {
-      ...newEmployee.toObject(),
-      userId: newEmployee.toObject(),
-    };
-    delete result.userId.password;
+    // ⚠️ password hash kabhi response / socket me nahi jana chahiye.
+    // Pehle sirf result.userId.password delete hota tha, result.password (bcrypt hash)
+    // response aur poore store room ke socket broadcast me ja raha tha.
+    const safeEmployee = newEmployee.toObject();
+    delete safeEmployee.password;
+    delete safeEmployee.activities;
+    const result = { ...safeEmployee, userId: { ...safeEmployee } };
 
     if (req.io) {
       req.io.emit("employeeCreated", {
@@ -602,6 +660,14 @@ exports.updateEmployee = async (req, res) => {
     const userFields = ["name", "username", "email", "phone", "status", "role", "avatar"];
     const directUpdates = {};
 
+    // Store owner ka role/status change nahi ho sakta; owner role kisi ko assign nahi ho sakta
+    if (updates.role !== undefined && !ASSIGNABLE_ROLES.includes(String(updates.role || "").toLowerCase())) {
+      return res.status(400).json({ success: false, message: "Invalid role." });
+    }
+    if (isOwnerRole(employee.role) && ((updates.role !== undefined && String(updates.role) !== employee.role) || (updates.status !== undefined && String(updates.status) !== employee.status))) {
+      return res.status(403).json({ success: false, message: "The store owner account cannot be demoted or deactivated." });
+    }
+
     for (const field of userFields) {
       if (
         updates[field] !== undefined &&
@@ -625,7 +691,12 @@ exports.updateEmployee = async (req, res) => {
             oldValue: employee[field] ? "(previous picture)" : "(empty)",
             newValue: updates[field] ? "(new picture)" : "(empty)",
           });
-          directUpdates[field] = updates[field] || "";
+          // data URL → file (§3.6); DB me sirf /uploads/... URL
+          try {
+            directUpdates[field] = (await persistAvatar(req, updates[field])) || "";
+          } catch (avatarError) {
+            return res.status(400).json({ success: false, message: `Profile picture: ${avatarError.message}` });
+          }
         } else {
           changes.push({
             field,
@@ -661,7 +732,7 @@ exports.updateEmployee = async (req, res) => {
       const mergedPermissions = fixPermissions({ ...currentPermissions, ...updates.permissions });
       const permissionKeys = [
         "dashboard", "employees", "products", "featuredProducts", "reviews", "brands", "categories", "profile",
-        "store", "discounts", "deals", "bundles", "banners", "manageStock",
+        "store", "storeEditor", "discounts", "deals", "bundles", "banners", "manageStock",
         "shipping", "order", "attribute", "vendors", "purchaseOrders", "leads", "quotes", "invoices", "finance",
       ];
       for (const key of permissionKeys) {
@@ -680,7 +751,7 @@ exports.updateEmployee = async (req, res) => {
     // Updated by
     if (Object.keys(directUpdates).length > 0 || Object.keys(employeeUpdates).length > 0) {
       const finalUpdates = { ...directUpdates, ...employeeUpdates, updatedby: performerId };
-      await Employee.findByIdAndUpdate(id, { $set: finalUpdates }, { new: true });
+      await Employee.findByIdAndUpdate(id, { $set: finalUpdates }, { returnDocument: "after" });
     }
 
     // Activity
@@ -697,6 +768,7 @@ exports.updateEmployee = async (req, res) => {
     });
 
     const updatedEmployee = await Employee.findById(id)
+      .select("-password -activities") // hash / activity log socket broadcast me nahi
       .populate("createdby", "name email")
       .populate("updatedby", "name email")
       .lean();
@@ -719,6 +791,10 @@ exports.updateEmployee = async (req, res) => {
         req.io.to(`employee:${employee._id}`).emit("authPermissionsUpdated", permissionPayload);
       }
     }
+
+    try {
+      require("../utils/principalCache").invalidateEmployee(employee._id);
+    } catch (_) { /* cache optional */ }
 
     return res.json({
       success: true,
@@ -755,6 +831,14 @@ exports.deleteEmployee = async (
       });
     }
 
+    // Store owner (storehandler) delete nahi ho sakta — store usi ka hai
+    if (isOwnerRole(employee.role)) {
+      return res.status(403).json({
+        success: false,
+        message: "The store owner account cannot be deleted.",
+      });
+    }
+
     const performerId =
       req.user?._id ||
       req.user?.id ||
@@ -765,19 +849,9 @@ exports.deleteEmployee = async (
     employee.updatedby = performerId;
 
     await employee.save();
-
-    if (employee.userId) {
-      await User.findByIdAndUpdate(
-        employee.userId,
-        {
-          $set: {
-            is_deleted: true,
-            deleted_at: new Date(),
-            deletedby: performerId,
-          },
-        }
-      );
-    }
+    try {
+      require("../utils/principalCache").invalidateEmployee(employee._id);
+    } catch (_) { /* cache optional */ }
 
     if (req.io) {
       req.io.emit(
@@ -880,6 +954,7 @@ exports.toggleStatus = async (
       await Employee.findById(
         req.params.id
       )
+        .select("-password -activities") // hash / activity log socket broadcast me nahi
         .populate("createdby", "name email")
         .populate("updatedby", "name email")
         .lean();
